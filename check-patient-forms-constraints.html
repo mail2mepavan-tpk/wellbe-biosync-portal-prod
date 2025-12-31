@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Patient Forms Constraints - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js"></script>
+    <script src="config.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #3e5b3d; }
+        .info { background: #e0f2e0; padding: 15px; border-radius: 8px; margin: 20px 0; }
+        .error { background: #fee; color: #c00; padding: 15px; border-radius: 8px; margin: 10px 0; }
+        .success { background: #d4edda; color: #155724; padding: 15px; border-radius: 8px; margin: 10px 0; }
+        .json-display { background: #2d3748; color: #e2e8f0; padding: 15px; border-radius: 6px; overflow-x: auto; font-family: 'Courier New', monospace; white-space: pre-wrap; }
+        .btn { padding: 10px 20px; background: #3e5b3d; color: white; border: none; border-radius: 5px; cursor: pointer; margin: 5px; }
+        .btn:hover { background: #2d442c; }
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+        th, td { padding: 10px; border: 1px solid #ddd; text-align: left; }
+        th { background: #3e5b3d; color: white; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Check Patient Forms Table Structure</h1>
+        
+        <button class="btn" onclick="checkTableStructure()">Check Table Structure</button>
+        <button class="btn" onclick="checkConstraints()">Check Constraints</button>
+        <button class="btn" onclick="testMinimalInsert()">Test Minimal Insert</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const { createClient } = window.supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        // Check table structure
+        async function checkTableStructure() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Checking patient_forms table structure...</p>';
+            
+            try {
+                // First, try to get column info using a query
+                const { data: columns, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .limit(0); // Just get structure, no data
+                
+                if (error) {
+                    resultsDiv.innerHTML = `<div class="error">Error getting table structure: ${error.message}</div>`;
+                    return;
+                }
+                
+                // Try to insert a minimal record to see what's required
+                const testData = {
+                    form_type: 'test',
+                    patient_id: '00000000-0000-0000-0000-000000000000',
+                    form_data: {},
+                    submitted_at: new Date().toISOString()
+                };
+                
+                const { data: insertTest, error: insertError } = await supabaseClient
+                    .from('patient_forms')
+                    .insert(testData)
+                    .select();
+                
+                let html = '<h2>Table Structure Test Results:</h2>';
+                
+                if (insertError) {
+                    html += `<div class="error">Insert test failed: ${insertError.message}</div>`;
+                    html += '<div class="info">This error tells us what constraints exist on the table.</div>';
+                    
+                    // Parse the error to understand the constraint
+                    if (insertError.message.includes('pattern')) {
+                        html += '<div class="error">❌ Pattern validation error detected! One or more fields have regex constraints.</div>';
+                    }
+                    if (insertError.message.includes('foreign key')) {
+                        html += '<div class="error">❌ Foreign key constraint error - patient_id must exist in master_patients.</div>';
+                    }
+                } else {
+                    html += '<div class="success">✓ Basic insert succeeded</div>';
+                    // Delete the test record
+                    if (insertTest && insertTest[0]) {
+                        await supabaseClient.from('patient_forms').delete().eq('id', insertTest[0].id);
+                    }
+                }
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        // Check constraints
+        async function checkConstraints() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Testing various field formats...</p>';
+            
+            const tests = [
+                {
+                    name: 'Empty string date',
+                    data: { form_type: 'test', patient_id: null, form_data: { date_of_birth: '' } }
+                },
+                {
+                    name: 'Null date',
+                    data: { form_type: 'test', patient_id: null, form_data: { date_of_birth: null } }
+                },
+                {
+                    name: 'Valid date',
+                    data: { form_type: 'test', patient_id: null, form_data: { date_of_birth: '1990-01-01' } }
+                },
+                {
+                    name: 'Boolean as string',
+                    data: { form_type: 'test', patient_id: null, form_data: { consent: 'true' } }
+                },
+                {
+                    name: 'Array field',
+                    data: { form_type: 'test', patient_id: null, form_data: { pain_areas: ['back', 'neck'] } }
+                },
+                {
+                    name: 'Invalid patient ID format',
+                    data: { form_type: 'test', patient_id: 'invalid-uuid', form_data: {} }
+                },
+                {
+                    name: 'Valid UUID patient ID',
+                    data: { form_type: 'test', patient_id: '00000000-0000-0000-0000-000000000000', form_data: {} }
+                }
+            ];
+            
+            let html = '<h2>Constraint Test Results:</h2>';
+            
+            for (const test of tests) {
+                const { error } = await supabaseClient
+                    .from('patient_forms')
+                    .insert({
+                        ...test.data,
+                        submitted_at: new Date().toISOString()
+                    });
+                
+                if (error) {
+                    html += `<div class="error"><strong>${test.name}:</strong> ❌ ${error.message}</div>`;
+                } else {
+                    html += `<div class="success"><strong>${test.name}:</strong> ✓ Accepted</div>`;
+                }
+            }
+            
+            resultsDiv.innerHTML = html;
+        }
+        
+        // Test minimal insert
+        async function testMinimalInsert() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Testing minimal valid insert...</p>';
+            
+            // First create a test patient
+            const { data: patient, error: patientError } = await supabaseClient
+                .from('master_patients')
+                .insert({
+                    first_name: 'Test',
+                    last_name: 'Patient',
+                    email: 'test@example.com',
+                    client_id: 'BWTEST123'
+                })
+                .select()
+                .single();
+            
+            if (patientError) {
+                resultsDiv.innerHTML = `<div class="error">Could not create test patient: ${patientError.message}</div>`;
+                return;
+            }
+            
+            // Now try to insert a form
+            const formData = {
+                patient_id: patient.id,
+                form_type: 'chiropractic-intake',
+                form_data: {
+                    first_name: 'Test',
+                    last_name: 'Patient',
+                    email: 'test@example.com'
+                },
+                submitted_at: new Date().toISOString(),
+                status: 'completed'
+            };
+            
+            const { data: form, error: formError } = await supabaseClient
+                .from('patient_forms')
+                .insert(formData)
+                .select();
+            
+            let html = '<h2>Minimal Insert Test:</h2>';
+            
+            if (formError) {
+                html += `<div class="error">Insert failed: ${formError.message}</div>`;
+                html += '<div class="json-display">Attempted data:\n' + JSON.stringify(formData, null, 2) + '</div>';
+            } else {
+                html += '<div class="success">✓ Insert succeeded!</div>';
+                html += '<div class="json-display">Inserted data:\n' + JSON.stringify(form, null, 2) + '</div>';
+                
+                // Clean up
+                await supabaseClient.from('patient_forms').delete().eq('id', form[0].id);
+                await supabaseClient.from('master_patients').delete().eq('id', patient.id);
+            }
+            
+            resultsDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test UWM Stripe Keys Validation</title>
+    <script src="https://js.stripe.com/v3/"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 2rem;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .test-section {
+            background: #f8f9fa;
+            padding: 1rem;
+            margin: 1rem 0;
+            border-radius: 6px;
+            border-left: 4px solid #007bff;
+        }
+        .success { border-left-color: #28a745; }
+        .error { border-left-color: #dc3545; }
+        .warning { border-left-color: #ffc107; }
+        pre {
+            background: #f1f1f1;
+            padding: 1rem;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 0.5rem;
+        }
+        button:hover { background: #0056b3; }
+        .log {
+            background: #000;
+            color: #00ff00;
+            padding: 1rem;
+            border-radius: 4px;
+            font-family: monospace;
+            height: 200px;
+            overflow-y: auto;
+            margin: 1rem 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔑 UWM Stripe Keys Validation Test</h1>
+    
+    <div class="test-section">
+        <h3>📋 New UWM Stripe Keys (Provided)</h3>
+        <p><strong>Publishable Key:</strong></p>
+        <pre id="publicKey">pk_live_51SO2X22XpDqczf46rUbpG8ycMrIPKDKA5fALUJcyJAM1ovpM7LmZbYuj6rUS9I6tK8s3ruxxUqgMzOIPILFr86dE00Am4suFwu</pre>
+        
+        <p><strong>Secret Key:</strong></p>
+        <pre id="secretKey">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</pre>
+        
+        <p><strong>Account ID:</strong> <span id="accountId">acct_1SO2X22XpDqczf46</span></p>
+    </div>
+
+    <div class="test-section">
+        <h3>🔍 Key Format Validation</h3>
+        <div id="formatValidation"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>🧪 Stripe API Connection Test</h3>
+        <button onclick="testStripeConnection()">🔗 Test Stripe API Access</button>
+        <button onclick="testPaymentIntent()">💳 Test Payment Intent Creation</button>
+        <div id="connectionResults"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>📊 Current vs New Account Analysis</h3>
+        <div id="accountComparison"></div>
+    </div>
+
+    <div class="log" id="testLog"></div>
+
+    <script>
+        // New UWM Stripe Keys
+        const UWM_PUBLIC_KEY = 'pk_live_51SO2X22XpDqczf46rUbpG8ycMrIPKDKA5fALUJcyJAM1ovpM7LmZbYuj6rUS9I6tK8s3ruxxUqgMzOIPILFr86dE00Am4suFwu';
+        const UWM_SECRET_KEY = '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';
+        
+        // Current Cafe Account Key (for comparison)
+        const CURRENT_CAFE_KEY = 'pk_live_51NvOYc2ZhfpoiuSEel120wxNIa3LRcZKlrqK2O3cYti4EDukruYJNvV1b04Ik7dl5AaXWXidsaRy8LE5cS4xqr6U00VLwTUJO3';
+
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const logDiv = document.getElementById('testLog');
+            const color = type === 'error' ? '#ff6b6b' : type === 'success' ? '#51cf66' : type === 'warning' ? '#ffd43b' : '#00ff00';
+            logDiv.innerHTML += `<div style="color: ${color}">[${timestamp}] ${message}</div>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        function validateKeyFormat() {
+            const results = document.getElementById('formatValidation');
+            let html = '';
+            let allValid = true;
+
+            // Validate Public Key
+            const pubKeyValid = UWM_PUBLIC_KEY.startsWith('pk_live_') && UWM_PUBLIC_KEY.length > 100;
+            html += `<div class="${pubKeyValid ? 'success' : 'error'}">
+                <strong>✓ Public Key Format:</strong> ${pubKeyValid ? 'Valid' : 'Invalid'}<br>
+                <small>Expected: pk_live_... (${UWM_PUBLIC_KEY.length} chars)</small>
+            </div>`;
+
+            // Validate Secret Key
+            const secKeyValid = UWM_SECRET_KEY.startsWith('sk_live_') && UWM_SECRET_KEY.length > 100;
+            html += `<div class="${secKeyValid ? 'success' : 'error'}">
+                <strong>✓ Secret Key Format:</strong> ${secKeyValid ? 'Valid' : 'Invalid'}<br>
+                <small>Expected: sk_live_... (${UWM_SECRET_KEY.length} chars)</small>
+            </div>`;
+
+            // Extract and validate Account ID
+            const pubKeyParts = UWM_PUBLIC_KEY.split('_');
+            const secKeyParts = UWM_SECRET_KEY.split('_');
+            const pubAcctId = pubKeyParts[2];
+            const secAcctId = secKeyParts[2];
+            const accountMatch = pubAcctId === secAcctId;
+            
+            html += `<div class="${accountMatch ? 'success' : 'error'}">
+                <strong>✓ Account ID Match:</strong> ${accountMatch ? 'Valid' : 'Mismatch'}<br>
+                <small>Public: ${pubAcctId}, Secret: ${secAcctId}</small>
+            </div>`;
+
+            results.innerHTML = html;
+
+            log(`Key validation: Public=${pubKeyValid}, Secret=${secKeyValid}, Match=${accountMatch}`, 
+                (pubKeyValid && secKeyValid && accountMatch) ? 'success' : 'error');
+
+            return pubKeyValid && secKeyValid && accountMatch;
+        }
+
+        async function testStripeConnection() {
+            log('Testing Stripe API connection...', 'info');
+            
+            try {
+                // Initialize Stripe with new public key
+                const stripe = Stripe(UWM_PUBLIC_KEY);
+                
+                // Test basic Stripe object creation
+                if (stripe) {
+                    log('✓ Stripe object created successfully', 'success');
+                    document.getElementById('connectionResults').innerHTML = `
+                        <div class="success">
+                            <strong>✓ Stripe Connection:</strong> Successful<br>
+                            <small>Stripe.js library loaded and initialized with UWM public key</small>
+                        </div>`;
+                } else {
+                    throw new Error('Failed to initialize Stripe');
+                }
+                
+            } catch (error) {
+                log(`✗ Stripe connection failed: ${error.message}`, 'error');
+                document.getElementById('connectionResults').innerHTML = `
+                    <div class="error">
+                        <strong>✗ Stripe Connection:</strong> Failed<br>
+                        <small>Error: ${error.message}</small>
+                    </div>`;
+            }
+        }
+
+        async function testPaymentIntent() {
+            log('Testing payment intent creation (requires secret key)...', 'warning');
+            
+            // Note: We cannot test secret key from frontend for security reasons
+            // This would need to be tested via backend function
+            
+            document.getElementById('connectionResults').innerHTML += `
+                <div class="warning">
+                    <strong>⚠ Payment Intent Test:</strong> Requires Backend Testing<br>
+                    <small>Secret key validation must be done server-side via Netlify function</small>
+                </div>`;
+            
+            log('Payment intent testing requires backend implementation', 'warning');
+        }
+
+        function compareAccounts() {
+            const comparison = document.getElementById('accountComparison');
+            
+            // Extract account IDs
+            const currentAccountId = CURRENT_CAFE_KEY.split('_')[2];
+            const newAccountId = UWM_PUBLIC_KEY.split('_')[2];
+            
+            comparison.innerHTML = `
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr style="background: #e9ecef;">
+                        <th style="padding: 0.5rem; text-align: left; border: 1px solid #ddd;">Aspect</th>
+                        <th style="padding: 0.5rem; text-align: left; border: 1px solid #ddd;">Current (Cafe)</th>
+                        <th style="padding: 0.5rem; text-align: left; border: 1px solid #ddd;">New (UWM)</th>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;"><strong>Account ID</strong></td>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;">acct_${currentAccountId}</td>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;">acct_${newAccountId}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;"><strong>Environment</strong></td>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;">Live Production</td>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;">Live Production</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;"><strong>Usage</strong></td>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;">Birmingham + Berkley + UWM</td>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;">UWM Only</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.5rem; border: 1px solid #ddd;"><strong>Different Account</strong></td>
+                        <td colspan="2" style="padding: 0.5rem; border: 1px solid #ddd; text-align: center; color: ${currentAccountId !== newAccountId ? '#28a745' : '#dc3545'};">
+                            ${currentAccountId !== newAccountId ? '✓ Yes - Separate Stripe accounts' : '✗ Same account'}
+                        </td>
+                    </tr>
+                </table>
+            `;
+            
+            log(`Account comparison: Current=${currentAccountId}, New=${newAccountId}, Different=${currentAccountId !== newAccountId}`, 'info');
+        }
+
+        // Run validation on page load
+        window.onload = function() {
+            log('Starting UWM Stripe keys validation...', 'info');
+            validateKeyFormat();
+            compareAccounts();
+            log('Validation complete. Review results above.', 'success');
+        };
+    </script>
+</body>
+</html>

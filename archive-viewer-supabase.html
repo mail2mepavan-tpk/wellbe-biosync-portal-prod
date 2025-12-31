@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Archive Viewer (Supabase) - BeWell</title>
+    <link rel="stylesheet" href="https://unpkg.com/@fortawesome/fontawesome-free@6.0.0/css/all.min.css" crossorigin="anonymous">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #f5f5f5;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { 
+            color: #333; 
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        .controls input, .controls select, .controls button {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            cursor: pointer;
+            border: none;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        button:hover { background: #8B6548; }
+        button:disabled { 
+            background: #ccc; 
+            cursor: not-allowed; 
+        }
+        .archive-list {
+            margin: 20px 0;
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+        }
+        .archive-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px;
+            margin: 5px 0;
+            background: white;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        .archive-content {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            text-align: left;
+            padding: 8px;
+            border-bottom: 1px solid #ddd;
+        }
+        th { background: #e9ecef; font-weight: bold; }
+        tr:hover { background: #f8f9fa; }
+        .status { 
+            margin: 10px 0; 
+            padding: 10px; 
+            border-radius: 4px; 
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        .warning { background: #fff3cd; color: #856404; }
+        .service-tag {
+            display: inline-block;
+            padding: 2px 8px;
+            margin: 2px;
+            background: #e9ecef;
+            border-radius: 3px;
+            font-size: 0.85em;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-card {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+        }
+        .stat-label {
+            color: #666;
+            font-size: 14px;
+        }
+        .loading {
+            display: inline-block;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .source-indicator {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 3px;
+            font-size: 12px;
+            margin-left: 10px;
+        }
+        .source-cloud { background: #e3f2fd; color: #1976d2; }
+        .source-local { background: #f3e5f5; color: #7b1fa2; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>
+            <i class="fas fa-cloud"></i>
+            Archive Viewer (Supabase Cloud Storage)
+        </h1>
+        
+        <div class="controls">
+            <input type="date" id="startDate">
+            <span>to</span>
+            <input type="date" id="endDate">
+            <select id="locationFilter">
+                <option value="ALL_LOCATIONS">All Locations</option>
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+            <select id="typeFilter">
+                <option value="all">All Types</option>
+                <option value="accounting_archive">Accounting Archives</option>
+                <option value="accounting_export">Accounting Exports</option>
+                <option value="daily_report">Daily Reports</option>
+                <option value="patient_checkins">Patient Check-ins</option>
+            </select>
+            <button onclick="listArchives()" id="listBtn">
+                <i class="fas fa-list"></i> List Archives
+            </button>
+            <button onclick="loadSelectedArchive()" id="loadBtn">
+                <i class="fas fa-download"></i> Load Archive
+            </button>
+            <button onclick="showMigrationTool()" id="migrateBtn">
+                <i class="fas fa-cloud-upload-alt"></i> Migrate from LocalStorage
+            </button>
+            <button onclick="getStorageStats()" id="statsBtn">
+                <i class="fas fa-chart-bar"></i> Storage Stats
+            </button>
+        </div>
+        
+        <div id="status"></div>
+        <div id="statsDisplay" class="stats-grid" style="display:none;"></div>
+        <div id="archiveList" class="archive-list" style="display:none;"></div>
+        <div id="archiveContent" class="archive-content" style="display:none;"></div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/bewell-config.js"></script>
+    <script src="/js/archive-supabase.js"></script>
+    <script>
+        // Wait for scripts to load
+        window.addEventListener('DOMContentLoaded', function() {
+            // Initialize archive manager if not already done
+            if (!window.archiveManager && window.ArchiveManager) {
+                window.archiveManager = new ArchiveManager();
+                console.log('[Archive Viewer] Archive manager initialized');
+            }
+        });
+        let selectedArchive = null;
+        
+        // Initialize dates
+        window.onload = function() {
+            const today = new Date();
+            const thirtyDaysAgo = new Date();
+            thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+            
+            document.getElementById('startDate').value = thirtyDaysAgo.toISOString().split('T')[0];
+            document.getElementById('endDate').value = today.toISOString().split('T')[0];
+        };
+        
+        function setStatus(message, type = 'info') {
+            const icon = {
+                'success': 'fa-check-circle',
+                'error': 'fa-exclamation-circle',
+                'info': 'fa-info-circle',
+                'warning': 'fa-exclamation-triangle'
+            }[type];
+            
+            document.getElementById('status').innerHTML = `
+                <div class="status ${type}">
+                    <i class="fas ${icon}"></i>
+                    ${message}
+                </div>
+            `;
+        }
+        
+        async function listArchives() {
+            const startDate = document.getElementById('startDate').value;
+            const endDate = document.getElementById('endDate').value;
+            const location = document.getElementById('locationFilter').value;
+            const type = document.getElementById('typeFilter').value;
+            
+            if (!startDate || !endDate) {
+                setStatus('Please select a date range', 'error');
+                return;
+            }
+            
+            setStatus('Loading archives from cloud...', 'info');
+            document.getElementById('listBtn').disabled = true;
+            
+            try {
+                let archives = await window.archiveManager.listArchives(startDate, endDate, 
+                    location === 'ALL_LOCATIONS' ? null : location);
+                
+                // Filter by type if specified
+                if (type !== 'all') {
+                    archives = archives.filter(a => a.archive_type === type);
+                }
+                
+                displayArchiveList(archives);
+                setStatus(`Found ${archives.length} archives`, 'success');
+            } catch (error) {
+                setStatus('Failed to load archives: ' + error.message, 'error');
+            } finally {
+                document.getElementById('listBtn').disabled = false;
+            }
+        }
+        
+        function displayArchiveList(archives) {
+            const listDiv = document.getElementById('archiveList');
+            listDiv.style.display = 'block';
+            
+            if (archives.length === 0) {
+                listDiv.innerHTML = '<p>No archives found for the selected criteria.</p>';
+                return;
+            }
+            
+            let html = '<h3>Available Archives:</h3>';
+            archives.forEach(archive => {
+                const date = new Date(archive.archive_date).toLocaleDateString();
+                const patientCount = archive.metadata?.patientCount || 0;
+                
+                html += `
+                    <div class="archive-item">
+                        <div>
+                            <strong>${date}</strong> - ${archive.location} 
+                            <span class="source-indicator source-cloud">Cloud</span>
+                            <br>
+                            <small>Type: ${archive.archive_type} | Patients: ${patientCount}</small>
+                        </div>
+                        <button onclick="selectArchive('${archive.id}', '${archive.archive_date}', '${archive.location}', '${archive.archive_type}')">
+                            <i class="fas fa-eye"></i> View
+                        </button>
+                    </div>
+                `;
+            });
+            
+            listDiv.innerHTML = html;
+        }
+        
+        function selectArchive(id, date, location, type) {
+            selectedArchive = { id, date, location, type };
+            document.getElementById('startDate').value = date;
+            document.getElementById('endDate').value = date;
+            document.getElementById('locationFilter').value = location;
+            loadSelectedArchive();
+        }
+        
+        async function loadSelectedArchive() {
+            const date = document.getElementById('startDate').value;
+            const location = document.getElementById('locationFilter').value;
+            
+            if (!date) {
+                setStatus('Please select a date', 'error');
+                return;
+            }
+            
+            setStatus('Loading archive data...', 'info');
+            document.getElementById('loadBtn').disabled = true;
+            
+            try {
+                const archive = await window.archiveManager.getArchive(date, location);
+                
+                if (!archive) {
+                    setStatus('No archive found for this date and location', 'warning');
+                    return;
+                }
+                
+                displayArchiveContent(archive);
+                const source = archive.metadata?.source === 'localStorage' ? 'localStorage' : 'cloud';
+                setStatus(`Archive loaded successfully from ${source}`, 'success');
+            } catch (error) {
+                setStatus('Failed to load archive: ' + error.message, 'error');
+            } finally {
+                document.getElementById('loadBtn').disabled = false;
+            }
+        }
+        
+        function displayArchiveContent(archive) {
+            const contentDiv = document.getElementById('archiveContent');
+            contentDiv.style.display = 'block';
+            
+            const checkins = archive.data.checkins || archive.data;
+            const source = archive.metadata?.source === 'localStorage' ? 
+                '<span class="source-indicator source-local">LocalStorage</span>' : 
+                '<span class="source-indicator source-cloud">Cloud</span>';
+            
+            let html = `
+                <h3>Archive Content ${source}</h3>
+                <p>Date: ${archive.archive_date || archive.date} | Location: ${archive.location} | Total Records: ${checkins.length}</p>
+            `;
+            
+            if (checkins.length === 0) {
+                html += '<p>No check-ins found in this archive.</p>';
+            } else {
+                html += '<table>';
+                html += '<thead><tr>';
+                html += '<th>Time</th>';
+                html += '<th>Name</th>';
+                html += '<th>Phone</th>';
+                html += '<th>Location</th>';
+                html += '<th>Services</th>';
+                html += '<th>Status</th>';
+                html += '</tr></thead>';
+                html += '<tbody>';
+                
+                checkins.forEach(checkin => {
+                    const time = checkin.time_in || checkin.timeIn || checkin.checkInTime || '--';
+                    const name = checkin.name || checkin.patientName || '--';
+                    const phone = checkin.phone || '--';
+                    const location = checkin.location || '--';
+                    const status = checkin.status || '--';
+                    
+                    // Get services
+                    let services = [];
+                    if (checkin.reason) services.push(checkin.reason);
+                    if (checkin.sub_reason && checkin.sub_reason !== checkin.reason) {
+                        services.push(checkin.sub_reason);
+                    }
+                    
+                    html += '<tr>';
+                    html += `<td>${time}</td>`;
+                    html += `<td>${name}</td>`;
+                    html += `<td>${phone}</td>`;
+                    html += `<td>${location}</td>`;
+                    html += `<td>${services.map(s => `<span class="service-tag">${s}</span>`).join(' ')}</td>`;
+                    html += `<td>${status}</td>`;
+                    html += '</tr>';
+                });
+                
+                html += '</tbody></table>';
+            }
+            
+            contentDiv.innerHTML = html;
+        }
+        
+        async function showMigrationTool() {
+            if (!confirm('This will migrate all localStorage archives to Supabase cloud storage. Continue?')) {
+                return;
+            }
+            
+            setStatus('Starting migration... This may take a few minutes.', 'info');
+            document.getElementById('migrateBtn').disabled = true;
+            
+            try {
+                const result = await window.archiveManager.migrateLocalArchives();
+                
+                let message = `Migration complete!<br>`;
+                message += `Successfully migrated: ${result.migrated.length} archives<br>`;
+                if (result.failed.length > 0) {
+                    message += `Failed: ${result.failed.length} archives`;
+                    console.error('Failed archives:', result.failed);
+                }
+                
+                setStatus(message, result.failed.length === 0 ? 'success' : 'warning');
+                
+                // Refresh the list
+                await listArchives();
+            } catch (error) {
+                setStatus('Migration failed: ' + error.message, 'error');
+            } finally {
+                document.getElementById('migrateBtn').disabled = false;
+            }
+        }
+        
+        async function getStorageStats() {
+            setStatus('Loading storage statistics...', 'info');
+            document.getElementById('statsBtn').disabled = true;
+            
+            try {
+                const stats = await window.archiveManager.getStorageStats();
+                
+                if (!stats) {
+                    setStatus('No statistics available', 'warning');
+                    return;
+                }
+                
+                displayStats(stats);
+                setStatus('Storage statistics loaded', 'success');
+            } catch (error) {
+                setStatus('Failed to load statistics: ' + error.message, 'error');
+            } finally {
+                document.getElementById('statsBtn').disabled = false;
+            }
+        }
+        
+        function displayStats(stats) {
+            const statsDiv = document.getElementById('statsDisplay');
+            statsDiv.style.display = 'grid';
+            
+            let html = '';
+            
+            // Total archives
+            html += `
+                <div class="stat-card">
+                    <div class="stat-value">${stats.totalArchives}</div>
+                    <div class="stat-label">Total Archives</div>
+                </div>
+            `;
+            
+            // Date range
+            if (stats.oldestArchive && stats.newestArchive) {
+                const days = Math.floor((new Date(stats.newestArchive) - new Date(stats.oldestArchive)) / (1000 * 60 * 60 * 24));
+                html += `
+                    <div class="stat-card">
+                        <div class="stat-value">${days} days</div>
+                        <div class="stat-label">Archive Span</div>
+                    </div>
+                `;
+            }
+            
+            // By location
+            Object.entries(stats.byLocation).forEach(([location, count]) => {
+                html += `
+                    <div class="stat-card">
+                        <div class="stat-value">${count}</div>
+                        <div class="stat-label">${location}</div>
+                    </div>
+                `;
+            });
+            
+            statsDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Completed Orders Fix</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 2rem;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .test-section {
+            background: #f8f9fa;
+            padding: 1rem;
+            margin: 1rem 0;
+            border-radius: 6px;
+            border-left: 4px solid #007bff;
+        }
+        .success { border-left-color: #28a745; background: #d4edda; }
+        .error { border-left-color: #dc3545; background: #f8d7da; }
+        .warning { border-left-color: #ffc107; background: #fff3cd; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 0.5rem;
+        }
+        button:hover { background: #0056b3; }
+        .log {
+            background: #000;
+            color: #00ff00;
+            padding: 1rem;
+            border-radius: 4px;
+            font-family: monospace;
+            height: 300px;
+            overflow-y: auto;
+            margin: 1rem 0;
+        }
+        pre {
+            background: #f1f1f1;
+            padding: 1rem;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 Test Completed Orders Fix</h1>
+    
+    <div class="test-section">
+        <h3>📋 Quick Test Instructions</h3>
+        <p><strong>1. Test Backend Functions:</strong></p>
+        <button onclick="testCompletedOrdersAPI()">🔧 Test Completed Orders API</button>
+        <button onclick="testOrderStatusUpdate()">🔄 Test Order Status Update</button>
+        
+        <p><strong>2. Test Frontend Display:</strong></p>
+        <button onclick="window.open('/staff/cafe-kitchen-completed.html', '_blank')">📱 Open Completed Orders KDS</button>
+        <button onclick="window.open('/staff/cafe-kitchen.html', '_blank')">🍽️ Open Main Kitchen KDS</button>
+    </div>
+
+    <div class="test-section">
+        <h3>🔍 Database Status Check</h3>
+        <button onclick="checkDatabaseStatus()">📊 Check Completed Orders in Database</button>
+        <div id="dbStatus"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>⚡ SQL Fix for Existing Orders</h3>
+        <p>Run this SQL in Supabase SQL Editor to fix existing completed orders:</p>
+        <pre id="sqlFix">UPDATE cafe_orders 
+SET completed_at = updated_at 
+WHERE status = 'completed' 
+  AND completed_at IS NULL;</pre>
+        <button onclick="copySQL()">📋 Copy SQL</button>
+        <button onclick="window.open('https://supabase.com/dashboard/project/tozmpjamwvrujemzyuzr/sql', '_blank')">🗄️ Open Supabase SQL Editor</button>
+    </div>
+
+    <div class="log" id="testLog"></div>
+
+    <script>
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const logDiv = document.getElementById('testLog');
+            const color = type === 'error' ? '#ff6b6b' : type === 'success' ? '#51cf66' : type === 'warning' ? '#ffd43b' : '#00ff00';
+            logDiv.innerHTML += `<div style="color: ${color}">[${timestamp}] ${message}</div>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        async function testCompletedOrdersAPI() {
+            log('🔧 Testing completed orders API...', 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/cafe-kitchen-orders?status=completed');
+                const data = await response.json();
+                
+                if (response.ok && data.success) {
+                    log(`✅ API Success: Found ${data.orders.length} completed orders`, 'success');
+                    
+                    if (data.orders.length > 0) {
+                        const ordersWithTimestamp = data.orders.filter(o => o.completed_at).length;
+                        log(`📊 Orders with completed_at: ${ordersWithTimestamp}/${data.orders.length}`, 'info');
+                        
+                        // Show sample order
+                        const sample = data.orders[0];
+                        log(`📋 Sample order: #${sample.order_number} - Status: ${sample.status}`, 'info');
+                        log(`⏰ Completed at: ${sample.completed_at || 'NOT SET'}`, sample.completed_at ? 'success' : 'warning');
+                    } else {
+                        log('⚠️ No completed orders found - try completing an order first', 'warning');
+                    }
+                } else {
+                    throw new Error(data.error || 'API call failed');
+                }
+            } catch (error) {
+                log(`❌ API Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testOrderStatusUpdate() {
+            log('🔄 Testing order status update mechanism...', 'info');
+            
+            // This would normally test with a real order ID
+            // For now, just test the API endpoint
+            log('⚠️ This test requires a real order ID from your POS system', 'warning');
+            log('💡 To test: Mark an order as completed in the main KDS and check if it appears in completed section', 'info');
+        }
+
+        async function checkDatabaseStatus() {
+            log('📊 Checking database status for completed orders...', 'info');
+            
+            // Since we can't directly query the database from frontend,
+            // we'll use the API to get insights
+            try {
+                const response = await fetch('/.netlify/functions/cafe-kitchen-orders?status=completed');
+                const data = await response.json();
+                
+                if (response.ok && data.success) {
+                    const completedOrders = data.orders;
+                    const totalCompleted = completedOrders.length;
+                    const withTimestamp = completedOrders.filter(o => o.completed_at).length;
+                    const withoutTimestamp = totalCompleted - withTimestamp;
+                    
+                    document.getElementById('dbStatus').innerHTML = `
+                        <div style="margin-top: 1rem;">
+                            <strong>Database Status:</strong><br>
+                            📊 Total completed orders: ${totalCompleted}<br>
+                            ✅ With completed_at timestamp: ${withTimestamp}<br>
+                            ❌ Missing completed_at timestamp: ${withoutTimestamp}<br>
+                            ${withoutTimestamp > 0 ? '<span style="color: #dc3545;">⚠️ Run the SQL fix above!</span>' : '<span style="color: #28a745;">✅ All orders have proper timestamps</span>'}
+                        </div>
+                    `;
+                    
+                    log(`📊 Database check: ${totalCompleted} completed orders, ${withoutTimestamp} need timestamp fix`, withoutTimestamp > 0 ? 'warning' : 'success');
+                } else {
+                    throw new Error('Database check failed');
+                }
+            } catch (error) {
+                log(`❌ Database check error: ${error.message}`, 'error');
+            }
+        }
+
+        function copySQL() {
+            const sql = document.getElementById('sqlFix').textContent;
+            navigator.clipboard.writeText(sql).then(() => {
+                log('📋 SQL copied to clipboard! Paste it in Supabase SQL Editor', 'success');
+            }).catch(() => {
+                log('❌ Failed to copy SQL to clipboard', 'error');
+            });
+        }
+
+        // Auto-run initial test on page load
+        window.onload = function() {
+            log('🚀 Completed Orders Fix Test Tool loaded', 'success');
+            log('💡 Click "Test Completed Orders API" to check if the fix is working', 'info');
+        };
+    </script>
+</body>
+</html>

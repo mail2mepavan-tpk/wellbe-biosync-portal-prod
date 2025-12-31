@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Migrate QR Codes to Database</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 4px;
+        }
+        .status.info {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+        .status.success {
+            background: #e8f5e9;
+            color: #388e3c;
+        }
+        .status.error {
+            background: #ffebee;
+            color: #c62828;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:disabled {
+            background: #cccccc;
+            cursor: not-allowed;
+        }
+        .qr-list {
+            margin: 20px 0;
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .qr-item {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+        }
+        .qr-item:last-child {
+            border-bottom: none;
+        }
+        .progress {
+            width: 100%;
+            height: 20px;
+            background: #f0f0f0;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 20px 0;
+        }
+        .progress-bar {
+            height: 100%;
+            background: #4CAF50;
+            width: 0%;
+            transition: width 0.3s;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Migrate QR Codes to Database</h1>
+        <p>This tool will migrate your QR codes from browser localStorage to the cloud database, making them available across all devices.</p>
+        
+        <div id="status" class="status info">
+            Checking for QR codes in localStorage...
+        </div>
+        
+        <div id="qr-count"></div>
+        
+        <div id="qr-list" class="qr-list" style="display: none;"></div>
+        
+        <div id="progress-container" style="display: none;">
+            <div class="progress">
+                <div id="progress-bar" class="progress-bar"></div>
+            </div>
+            <p id="progress-text">0 of 0 migrated</p>
+        </div>
+        
+        <div id="actions" style="margin-top: 20px;">
+            <button id="migrate-btn" onclick="migrateQRCodes()" style="display: none;">
+                Migrate to Database
+            </button>
+            <button id="clear-btn" onclick="clearLocalStorage()" style="display: none; background: #f44336;">
+                Clear Local Storage
+            </button>
+            <button onclick="window.location.href='/staff/qr-code-generator.html'">
+                Back to QR Generator
+            </button>
+        </div>
+        
+        <div id="results" style="margin-top: 20px;"></div>
+    </div>
+
+    <script>
+        let localQRCodes = [];
+        
+        // Check for QR codes on page load
+        window.onload = function() {
+            checkLocalStorage();
+        };
+        
+        function checkLocalStorage() {
+            try {
+                localQRCodes = JSON.parse(localStorage.getItem('savedQRCodes') || '[]');
+                const count = localQRCodes.length;
+                
+                if (count === 0) {
+                    document.getElementById('status').className = 'status info';
+                    document.getElementById('status').textContent = 'No QR codes found in localStorage.';
+                    document.getElementById('qr-count').textContent = '';
+                } else {
+                    document.getElementById('status').className = 'status info';
+                    document.getElementById('status').textContent = `Found ${count} QR code${count > 1 ? 's' : ''} in localStorage.`;
+                    document.getElementById('qr-count').innerHTML = `<p><strong>QR Codes to migrate:</strong></p>`;
+                    
+                    // Show QR code list
+                    const listHtml = localQRCodes.map((qr, index) => {
+                        const name = qr.name || qr.title || 'Unnamed QR Code';
+                        const type = qr.type || 'Unknown';
+                        const date = qr.savedDate || 'Unknown date';
+                        return `
+                            <div class="qr-item">
+                                <strong>${index + 1}. ${name}</strong><br>
+                                Type: ${type} | Saved: ${date}
+                            </div>
+                        `;
+                    }).join('');
+                    
+                    document.getElementById('qr-list').innerHTML = listHtml;
+                    document.getElementById('qr-list').style.display = 'block';
+                    document.getElementById('migrate-btn').style.display = 'inline-block';
+                }
+            } catch (error) {
+                document.getElementById('status').className = 'status error';
+                document.getElementById('status').textContent = 'Error reading localStorage: ' + error.message;
+            }
+        }
+        
+        async function migrateQRCodes() {
+            if (localQRCodes.length === 0) return;
+            
+            const migrateBtn = document.getElementById('migrate-btn');
+            migrateBtn.disabled = true;
+            migrateBtn.textContent = 'Migrating...';
+            
+            document.getElementById('progress-container').style.display = 'block';
+            
+            let successCount = 0;
+            let failCount = 0;
+            const results = [];
+            
+            // Get current user info
+            const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
+            const userId = currentUser.username || currentUser.email || 'migrated';
+            
+            for (let i = 0; i < localQRCodes.length; i++) {
+                const qr = localQRCodes[i];
+                
+                // Update progress
+                const progress = ((i + 1) / localQRCodes.length) * 100;
+                document.getElementById('progress-bar').style.width = progress + '%';
+                document.getElementById('progress-text').textContent = `${i + 1} of ${localQRCodes.length} migrated`;
+                
+                try {
+                    // Prepare data for database
+                    const dbData = {
+                        type: qr.type || 'unknown',
+                        owner_type: 'staff',
+                        owner_id: qr.data?.employeeTracking || qr.employeeName || userId,
+                        title: qr.title || qr.name || 'Migrated QR Code',
+                        name: qr.name || qr.data?.name || 
+                              ((qr.data?.firstName || '') + ' ' + (qr.data?.lastName || '')).trim() ||
+                              'Unknown',
+                        data: qr.data || qr.formData || {},
+                        vcard_text: qr.vcard || qr.vcardText || null,
+                        url: qr.url || null,
+                        employee_name: qr.employeeName || null,
+                        image_data: qr.qrImage || qr.image || ''
+                    };
+                    
+                    // Save to database
+                    const response = await fetch('/.netlify/functions/qr-codes-handler', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-User-Id': userId
+                        },
+                        body: JSON.stringify(dbData)
+                    });
+                    
+                    if (response.ok) {
+                        successCount++;
+                        results.push(`✅ ${qr.name || qr.title || 'QR Code ' + (i + 1)}`);
+                    } else {
+                        const error = await response.json();
+                        failCount++;
+                        results.push(`❌ ${qr.name || qr.title || 'QR Code ' + (i + 1)}: ${error.error}`);
+                    }
+                } catch (error) {
+                    failCount++;
+                    results.push(`❌ ${qr.name || qr.title || 'QR Code ' + (i + 1)}: ${error.message}`);
+                }
+                
+                // Small delay to avoid overwhelming the server
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            
+            // Show results
+            document.getElementById('status').className = successCount > 0 ? 'status success' : 'status error';
+            document.getElementById('status').textContent = `Migration complete: ${successCount} succeeded, ${failCount} failed`;
+            
+            document.getElementById('results').innerHTML = `
+                <h3>Migration Results:</h3>
+                <div style="max-height: 300px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 4px;">
+                    ${results.join('<br>')}
+                </div>
+            `;
+            
+            if (successCount > 0) {
+                document.getElementById('clear-btn').style.display = 'inline-block';
+            }
+            
+            migrateBtn.textContent = 'Migration Complete';
+        }
+        
+        function clearLocalStorage() {
+            if (confirm('Are you sure you want to clear all QR codes from localStorage? This cannot be undone.')) {
+                localStorage.removeItem('savedQRCodes');
+                document.getElementById('status').className = 'status success';
+                document.getElementById('status').textContent = 'localStorage cleared successfully!';
+                document.getElementById('clear-btn').style.display = 'none';
+                document.getElementById('migrate-btn').style.display = 'none';
+                document.getElementById('qr-list').style.display = 'none';
+                document.getElementById('qr-count').textContent = '';
+            }
+        }
+    </script>
+</body>
+</html>

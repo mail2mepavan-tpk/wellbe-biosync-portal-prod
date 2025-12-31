@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Auto Setup Billing Attachments - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            margin-bottom: 20px;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        .status.checking {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .status.warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+        .btn {
+            background: #6B46C1;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        .btn:hover {
+            background: #5936A1;
+        }
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .step {
+            margin: 15px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        .log {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            margin: 10px 0;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #6B46C1;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-right: 10px;
+            vertical-align: middle;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Auto Setup Billing Attachments</h1>
+        
+        <div class="status warning">
+            <strong>⚠️ Important:</strong> This page will automatically set up the billing attachments feature. Make sure you're logged into the staff portal before proceeding.
+        </div>
+
+        <div id="statusContainer"></div>
+        <div id="logContainer" class="log" style="display: none;"></div>
+
+        <div id="buttonContainer">
+            <button class="btn" onclick="startSetup()">🚀 Start Automatic Setup</button>
+            <button class="btn" onclick="window.location.href='billing-inquiries.html'">↩️ Back to Billing Inquiries</button>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTc4MDExOTYsImV4cCI6MjAzMzM3NzE5Nn0.EBYFMxVOUKdVk5pPKhEY_5mQ-SDM5gfJfZG-6pPdLHI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        let logs = [];
+        
+        function addLog(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            logs.push(`[${timestamp}] ${type.toUpperCase()}: ${message}`);
+            updateLogDisplay();
+        }
+        
+        function updateLogDisplay() {
+            const logContainer = document.getElementById('logContainer');
+            logContainer.style.display = 'block';
+            logContainer.innerHTML = logs.join('\n');
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+        
+        function updateStatus(message, type = 'checking') {
+            const container = document.getElementById('statusContainer');
+            const div = document.createElement('div');
+            div.className = `status ${type}`;
+            if (type === 'checking') {
+                div.innerHTML = `<span class="spinner"></span>${message}`;
+            } else {
+                div.innerHTML = message;
+            }
+            container.appendChild(div);
+        }
+        
+        async function checkAndCreateBucket() {
+            addLog('Checking for storage bucket...');
+            updateStatus('Checking storage bucket...', 'checking');
+            
+            try {
+                // Try to list files in the bucket to check if it exists
+                const { data, error } = await supabase.storage
+                    .from('billing-attachments')
+                    .list('test', { limit: 1 });
+                
+                if (error && error.message.includes('bucket')) {
+                    addLog('Bucket does not exist, attempting to create...', 'warning');
+                    updateStatus('Storage bucket not found. Please create it manually in Supabase dashboard.', 'warning');
+                    
+                    // Provide instructions since bucket creation requires admin access
+                    const instructions = `
+                        <div class="step">
+                            <h3>Manual Step Required: Create Storage Bucket</h3>
+                            <ol>
+                                <li>Open your Supabase dashboard</li>
+                                <li>Go to Storage section</li>
+                                <li>Click "New bucket"</li>
+                                <li>Name: <strong>billing-attachments</strong></li>
+                                <li>Toggle "Public bucket" to ON</li>
+                                <li>Click "Save"</li>
+                            </ol>
+                            <button class="btn" onclick="window.open('https://app.supabase.com/project/atkfcwdmmwayzyixlpum/storage/buckets', '_blank')">
+                                Open Supabase Storage
+                            </button>
+                        </div>
+                    `;
+                    document.getElementById('statusContainer').insertAdjacentHTML('beforeend', instructions);
+                    return false;
+                } else {
+                    addLog('Storage bucket exists!', 'success');
+                    updateStatus('✅ Storage bucket "billing-attachments" found!', 'success');
+                    return true;
+                }
+            } catch (error) {
+                addLog('Error checking bucket: ' + error.message, 'error');
+                updateStatus('❌ Error checking storage bucket: ' + error.message, 'error');
+                return false;
+            }
+        }
+        
+        async function createDatabaseTable() {
+            addLog('Checking/creating database table...');
+            updateStatus('Setting up database table...', 'checking');
+            
+            const sql = `
+                -- Create table for billing inquiry file attachments
+                CREATE TABLE IF NOT EXISTS billing_inquiry_attachments (
+                    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+                    inquiry_id UUID NOT NULL REFERENCES billing_inquiries(id) ON DELETE CASCADE,
+                    file_name VARCHAR(255) NOT NULL,
+                    file_size INTEGER,
+                    file_type VARCHAR(100),
+                    file_url TEXT NOT NULL,
+                    uploaded_by VARCHAR(255),
+                    uploaded_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                    notes TEXT
+                );
+
+                -- Create indexes for better performance
+                CREATE INDEX IF NOT EXISTS idx_billing_attachments_inquiry_id 
+                ON billing_inquiry_attachments(inquiry_id);
+
+                CREATE INDEX IF NOT EXISTS idx_billing_attachments_uploaded_at 
+                ON billing_inquiry_attachments(uploaded_at);
+
+                -- Grant permissions
+                GRANT ALL ON billing_inquiry_attachments TO authenticated;
+                GRANT ALL ON billing_inquiry_attachments TO anon;
+            `;
+            
+            try {
+                // First check if table exists
+                const { data: checkData, error: checkError } = await supabase
+                    .from('billing_inquiry_attachments')
+                    .select('id')
+                    .limit(1);
+                
+                if (checkError && checkError.code === '42P01') {
+                    // Table doesn't exist, create it
+                    addLog('Table does not exist, creating...', 'info');
+                    
+                    // Run the SQL through RPC call
+                    const { data, error } = await supabase.rpc('exec_sql', { 
+                        sql_query: sql 
+                    }).single();
+                    
+                    if (error) {
+                        // If RPC doesn't exist, show manual instructions
+                        addLog('Cannot create table automatically', 'warning');
+                        updateStatus('Database table needs to be created manually', 'warning');
+                        
+                        const instructions = `
+                            <div class="step">
+                                <h3>Manual Step Required: Create Database Table</h3>
+                                <p>Copy the SQL below and run it in Supabase SQL Editor:</p>
+                                <div class="log" style="user-select: all;">
+${sql}
+                                </div>
+                                <button class="btn" onclick="copySQL()">📋 Copy SQL</button>
+                                <button class="btn" onclick="window.open('https://app.supabase.com/project/atkfcwdmmwayzyixlpum/sql/new', '_blank')">
+                                    Open SQL Editor
+                                </button>
+                            </div>
+                        `;
+                        document.getElementById('statusContainer').insertAdjacentHTML('beforeend', instructions);
+                        
+                        // Add copy function
+                        window.copySQL = function() {
+                            navigator.clipboard.writeText(sql).then(() => {
+                                alert('SQL copied to clipboard!');
+                            });
+                        };
+                        
+                        return false;
+                    } else {
+                        addLog('Table created successfully!', 'success');
+                        updateStatus('✅ Database table created!', 'success');
+                        return true;
+                    }
+                } else {
+                    addLog('Table already exists!', 'success');
+                    updateStatus('✅ Database table "billing_inquiry_attachments" exists!', 'success');
+                    return true;
+                }
+            } catch (error) {
+                addLog('Error with database setup: ' + error.message, 'error');
+                updateStatus('❌ Error setting up database: ' + error.message, 'error');
+                return false;
+            }
+        }
+        
+        async function testFileUpload() {
+            addLog('Testing file upload functionality...');
+            updateStatus('Testing file upload...', 'checking');
+            
+            try {
+                // Create a test file
+                const testContent = 'Test file for billing attachments setup';
+                const blob = new Blob([testContent], { type: 'text/plain' });
+                const testFile = new File([blob], 'test-setup.txt', { type: 'text/plain' });
+                
+                // Try to upload
+                const timestamp = Date.now();
+                const testFileName = `test/${timestamp}-test-setup.txt`;
+                
+                const { data: uploadData, error: uploadError } = await supabase.storage
+                    .from('billing-attachments')
+                    .upload(testFileName, testFile);
+                
+                if (uploadError) {
+                    addLog('Upload test failed: ' + uploadError.message, 'error');
+                    updateStatus('❌ Upload test failed: ' + uploadError.message, 'error');
+                    return false;
+                }
+                
+                // Clean up test file
+                await supabase.storage
+                    .from('billing-attachments')
+                    .remove([testFileName]);
+                
+                addLog('Upload test successful!', 'success');
+                updateStatus('✅ File upload test successful!', 'success');
+                return true;
+                
+            } catch (error) {
+                addLog('Test error: ' + error.message, 'error');
+                updateStatus('❌ Test failed: ' + error.message, 'error');
+                return false;
+            }
+        }
+        
+        async function startSetup() {
+            logs = [];
+            document.getElementById('statusContainer').innerHTML = '';
+            document.getElementById('buttonContainer').querySelector('button').disabled = true;
+            
+            addLog('Starting automatic setup...');
+            updateStatus('Starting setup process...', 'checking');
+            
+            // Step 1: Check/create bucket
+            const bucketReady = await checkAndCreateBucket();
+            
+            // Step 2: Create database table
+            const tableReady = await createDatabaseTable();
+            
+            // Step 3: Test if both are ready
+            if (bucketReady && tableReady) {
+                const testPassed = await testFileUpload();
+                
+                if (testPassed) {
+                    updateStatus('🎉 Setup completed successfully! File uploads are now ready to use.', 'success');
+                    addLog('Setup completed successfully!', 'success');
+                    
+                    setTimeout(() => {
+                        if (confirm('Setup complete! Would you like to go back to Billing Inquiries?')) {
+                            window.location.href = 'billing-inquiries.html';
+                        }
+                    }, 2000);
+                }
+            } else {
+                updateStatus('⚠️ Manual steps required. Please complete the steps above and then refresh this page.', 'warning');
+                addLog('Manual intervention required', 'warning');
+            }
+            
+            document.getElementById('buttonContainer').querySelector('button').disabled = false;
+        }
+    </script>
+</body>
+</html>

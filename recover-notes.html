@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Recover Administrative Notes</title>
+    <link rel="stylesheet" href="https://unpkg.com/@fortawesome/fontawesome-free@6.0.0/css/all.min.css" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .header {
+            background: #1a472a;
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .note-preview {
+            background: #fffacd;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 4px;
+            border-left: 4px solid #ffd700;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        button {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #218838;
+        }
+        .btn-secondary {
+            background: #6c757d;
+        }
+        .btn-secondary:hover {
+            background: #5a6268;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1><i class="fas fa-sticky-note"></i> Recover Administrative Notes</h1>
+        <p>This tool will help you recover your missing administrative notes</p>
+    </div>
+
+    <div class="section">
+        <h2>Recovery Status</h2>
+        <div id="status">Checking for notes...</div>
+    </div>
+
+    <div class="section" id="localStorageSection" style="display: none;">
+        <h2>Notes Found in Browser Storage</h2>
+        <div id="localStorageNotes"></div>
+        <button onclick="exportLocalNotes()"><i class="fas fa-download"></i> Export as JSON</button>
+        <button onclick="migrateLocalNotes()"><i class="fas fa-database"></i> Migrate to Current Database</button>
+    </div>
+
+    <div class="section" id="supabaseSection" style="display: none;">
+        <h2>Notes Found in Databases</h2>
+        <div id="supabaseNotes"></div>
+    </div>
+
+    <div class="section">
+        <h2>Actions</h2>
+        <button onclick="location.reload()"><i class="fas fa-sync"></i> Refresh</button>
+        <button onclick="window.location.href='notes.html'" class="btn-secondary"><i class="fas fa-arrow-left"></i> Back to Notes</button>
+    </div>
+
+    <script>
+        let allNotes = [];
+        let currentSupabase = null;
+
+        async function init() {
+            document.getElementById('status').innerHTML = '<div class="success">Searching for your notes...</div>';
+            
+            // Check localStorage
+            checkLocalStorage();
+            
+            // Check all Supabase instances
+            await checkAllSupabaseInstances();
+        }
+
+        function checkLocalStorage() {
+            const sources = ['stickyNotes', 'bewell_notes'];
+            let found = false;
+            
+            sources.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    try {
+                        const notes = JSON.parse(data);
+                        if (notes && notes.length > 0) {
+                            found = true;
+                            displayLocalNotes(notes, key);
+                        }
+                    } catch (e) {
+                        console.error(`Error parsing ${key}:`, e);
+                    }
+                }
+            });
+            
+            if (found) {
+                document.getElementById('localStorageSection').style.display = 'block';
+            }
+        }
+
+        function displayLocalNotes(notes, source) {
+            const container = document.getElementById('localStorageNotes');
+            container.innerHTML += `<h3>From ${source} (${notes.length} notes)</h3>`;
+            
+            notes.forEach(note => {
+                allNotes.push(note);
+                container.innerHTML += `
+                    <div class="note-preview">
+                        <strong>${note.title || 'Untitled'}</strong><br>
+                        ${note.content || note.text || '(No content)'}<br>
+                        <small>${note.color || 'yellow'} - ${new Date(note.timestamp || note.created_at || Date.now()).toLocaleDateString()}</small>
+                    </div>
+                `;
+            });
+        }
+
+        async function checkAllSupabaseInstances() {
+            const instances = [
+                { url: 'https://vkxtmqpghgsrzitmwaon.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZreHRtcXBnaGdzcnppdG13YW9uIiwicm9sZSI6ImFub24iLCJpYXQiOjE2OTMzNTAxNjAsImV4cCI6MjAwODkyNjE2MH0.R_K_LdQBIKxHugr0Y7eVl2xKXKH-mYa-7P2qvvZ7cFw', name: 'Old Instance (v3.4.18-19)' },
+                { url: 'https://ecobmlezbqjbmsmhjwgi.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjb2JtbGV6YnFqYm1zbWhqd2dpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjE4NDQyNTAsImV4cCI6MjAzNzQyMDI1MH0.cEBqPURjQXjJqQUZP6tFKTYTRVSPGIBNfLt8WgA8PUw', name: 'Notes Instance' },
+                { url: 'https://atkfcwdmmwayzyixlpum.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDgzODMxMDIsImV4cCI6MjAyMzk1OTEwMn0.GYBz6KQkFaAWnbWWvQYSHdP4gLPZO-I4CdPRP7T8MqY', name: 'Current Instance' }
+            ];
+            
+            let found = false;
+            const container = document.getElementById('supabaseNotes');
+            
+            for (const instance of instances) {
+                container.innerHTML += `<h3>Checking ${instance.name}...</h3>`;
+                
+                try {
+                    const { createClient } = supabase;
+                    const client = createClient(instance.url, instance.key);
+                    
+                    // Try different user IDs
+                    const userIds = ['default-user', 'admin', 'silvio', 'scozzetto', 'sjc543'];
+                    
+                    for (const userId of userIds) {
+                        const { data, error } = await client
+                            .from('admin_notes')
+                            .select('*')
+                            .eq('user_id', userId)
+                            .order('created_at', { ascending: false });
+                        
+                        if (data && data.length > 0) {
+                            found = true;
+                            container.innerHTML += `<h4>Found ${data.length} notes for user: ${userId}</h4>`;
+                            
+                            data.forEach(note => {
+                                allNotes.push(note);
+                                container.innerHTML += `
+                                    <div class="note-preview">
+                                        <strong>${note.title || 'Untitled'}</strong><br>
+                                        ${note.content || '(No content)'}<br>
+                                        <small>${note.color || 'yellow'} - ${new Date(note.created_at).toLocaleDateString()}</small>
+                                    </div>
+                                `;
+                            });
+                            
+                            // Save reference to current Supabase for migration
+                            if (instance.name === 'Current Instance') {
+                                currentSupabase = client;
+                            }
+                        }
+                    }
+                } catch (e) {
+                    container.innerHTML += `<div class="error">Error checking ${instance.name}: ${e.message}</div>`;
+                }
+            }
+            
+            if (found) {
+                document.getElementById('supabaseSection').style.display = 'block';
+            }
+            
+            if (allNotes.length === 0) {
+                document.getElementById('status').innerHTML = '<div class="error">No notes found in any location</div>';
+            } else {
+                document.getElementById('status').innerHTML = `<div class="success">Found ${allNotes.length} total notes!</div>`;
+            }
+        }
+
+        function exportLocalNotes() {
+            const dataStr = JSON.stringify(allNotes, null, 2);
+            const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+            
+            const exportFileDefaultName = `admin-notes-backup-${new Date().toISOString().split('T')[0]}.json`;
+            
+            const linkElement = document.createElement('a');
+            linkElement.setAttribute('href', dataUri);
+            linkElement.setAttribute('download', exportFileDefaultName);
+            linkElement.click();
+        }
+
+        async function migrateLocalNotes() {
+            if (!currentSupabase) {
+                // Initialize current Supabase
+                const { createClient } = supabase;
+                currentSupabase = createClient(
+                    'https://atkfcwdmmwayzyixlpum.supabase.co',
+                    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDgzODMxMDIsImV4cCI6MjAyMzk1OTEwMn0.GYBz6KQkFaAWnbWWvQYSHdP4gLPZO-I4CdPRP7T8MqY'
+                );
+            }
+            
+            const userId = 'silvio'; // You can change this if needed
+            let migrated = 0;
+            
+            for (const note of allNotes) {
+                try {
+                    const { error } = await currentSupabase
+                        .from('admin_notes')
+                        .insert({
+                            user_id: userId,
+                            title: note.title || '',
+                            content: note.content || note.text || '',
+                            color: note.color || 'yellow',
+                            is_deleted: false
+                        });
+                    
+                    if (!error) {
+                        migrated++;
+                    }
+                } catch (e) {
+                    console.error('Migration error:', e);
+                }
+            }
+            
+            if (migrated > 0) {
+                alert(`Successfully migrated ${migrated} notes! Redirecting to notes page...`);
+                window.location.href = 'notes.html';
+            } else {
+                alert('Migration failed. Please try exporting as JSON instead.');
+            }
+        }
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>

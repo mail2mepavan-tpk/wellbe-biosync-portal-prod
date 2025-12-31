@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complete Payment System Setup</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            margin-bottom: 10px;
+        }
+        .warning {
+            background: #fef3c7;
+            border: 1px solid #f59e0b;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .success {
+            background: #d1fae5;
+            border: 1px solid #10b981;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .error {
+            background: #fee2e2;
+            border: 1px solid #ef4444;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #5a3ca8;
+        }
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+        pre {
+            background: #f3f4f6;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            font-size: 12px;
+        }
+        .step {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #e5e7eb;
+            border-radius: 5px;
+            background: #f9fafb;
+        }
+        .step h3 {
+            margin-top: 0;
+            color: #1f2937;
+        }
+        .status {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            margin-left: 10px;
+        }
+        .status.exists {
+            background: #34d399;
+            color: #065f46;
+        }
+        .status.missing {
+            background: #f87171;
+            color: #991b1b;
+        }
+        .sql-section {
+            margin-top: 20px;
+            padding: 20px;
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 5px;
+        }
+        .copy-btn {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            float: right;
+        }
+        .copy-btn:hover {
+            background: #2563eb;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Complete Payment System Setup</h1>
+        <p>This page will help you set up all the necessary database tables and columns for the payment system.</p>
+        
+        <div class="error">
+            <strong>Current Issue:</strong> The <code>patient_check_ins</code> table is missing. This is required for the payment system to work.
+        </div>
+
+        <div class="step">
+            <h3>Step 1: Check Database Status</h3>
+            <p>Let's check which tables and columns exist in your database.</p>
+            <button onclick="checkDatabase()" id="check-btn">Check Database Status</button>
+            <div id="check-results" style="margin-top: 20px;"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 2: Create Missing Tables and Columns</h3>
+            <p>Based on the check above, run the necessary SQL commands in your Supabase SQL Editor.</p>
+            
+            <div class="sql-section">
+                <h4>1. Create patient_check_ins Table <span id="checkins-status" class="status missing">Missing</span></h4>
+                <button class="copy-btn" onclick="copySQL('checkins-sql')">Copy SQL</button>
+                <pre id="checkins-sql">${getCheckInsTableSQL()}</pre>
+            </div>
+
+            <div class="sql-section">
+                <h4>2. Add Payment Columns to Appointments <span id="appointments-status" class="status missing">Missing</span></h4>
+                <button class="copy-btn" onclick="copySQL('appointments-sql')">Copy SQL</button>
+                <pre id="appointments-sql">${getAppointmentsColumnsSQL()}</pre>
+            </div>
+
+            <div class="sql-section">
+                <h4>3. Create payment_transactions Table <span id="transactions-status" class="status missing">Missing</span></h4>
+                <button class="copy-btn" onclick="copySQL('transactions-sql')">Copy SQL</button>
+                <pre id="transactions-sql">${getTransactionsTableSQL()}</pre>
+            </div>
+
+            <div class="sql-section">
+                <h4>4. Enable Anonymous Access (Required for Testing)</h4>
+                <button class="copy-btn" onclick="copySQL('policies-sql')">Copy SQL</button>
+                <pre id="policies-sql">${getPoliciesSQL()}</pre>
+            </div>
+        </div>
+
+        <div class="step">
+            <h3>Step 3: Test Payment System</h3>
+            <p>After running the SQL commands above, test the payment system:</p>
+            <button onclick="testPaymentModal()">Test Payment Modal</button>
+            <div id="test-results" style="margin-top: 20px;"></div>
+        </div>
+
+        <div class="warning">
+            <h4>Important Notes:</h4>
+            <ul>
+                <li>Run each SQL block separately in Supabase SQL Editor</li>
+                <li>If a table already exists, the CREATE TABLE IF NOT EXISTS will skip it</li>
+                <li>The anonymous access policies are for testing - you may want to restrict these in production</li>
+                <li>After running the SQL, refresh this page and check the database status again</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE2OTk3MzgzMDMsImV4cCI6MjAxNTMxNDMwM307._sH5KisMkVdRAe-dv6XkMhPXBpP0NBZXRJ7nQPuNvY';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        // Mock data
+        window.allPatients = [
+            { id: 'test-patient-123', first_name: 'Test', last_name: 'Patient' }
+        ];
+
+        // Override showToast
+        window.showToast = function(message, type) {
+            alert(`${type.toUpperCase()}: ${message}`);
+        };
+
+        async function checkDatabase() {
+            document.getElementById('check-results').innerHTML = '<div class="warning">Checking database...</div>';
+            
+            const results = {
+                patient_check_ins: { exists: false, error: null },
+                appointments_columns: { payment_status: false, payment_amount: false, payment_method: false, balance_due: false },
+                payment_transactions: { exists: false, error: null }
+            };
+            
+            // Check patient_check_ins table
+            try {
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('id')
+                    .limit(1);
+                
+                results.patient_check_ins.exists = !error || error.code !== '42P01';
+                results.patient_check_ins.error = error;
+            } catch (e) {
+                results.patient_check_ins.error = e;
+            }
+            
+            // Check appointments columns
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('id, payment_status, payment_amount, payment_method, balance_due')
+                    .limit(1);
+                
+                if (!error) {
+                    results.appointments_columns.payment_status = true;
+                    results.appointments_columns.payment_amount = true;
+                    results.appointments_columns.payment_method = true;
+                    results.appointments_columns.balance_due = true;
+                }
+            } catch (e) {
+                // Columns don't exist
+            }
+            
+            // Check payment_transactions table
+            try {
+                const { data, error } = await supabase
+                    .from('payment_transactions')
+                    .select('id')
+                    .limit(1);
+                
+                results.payment_transactions.exists = !error || error.code !== '42P01';
+                results.payment_transactions.error = error;
+            } catch (e) {
+                results.payment_transactions.error = e;
+            }
+            
+            // Display results
+            let html = '<h4>Database Status:</h4><ul>';
+            
+            // patient_check_ins status
+            if (results.patient_check_ins.exists) {
+                html += '<li>✅ patient_check_ins table exists</li>';
+                document.getElementById('checkins-status').className = 'status exists';
+                document.getElementById('checkins-status').textContent = 'Exists';
+            } else {
+                html += '<li>❌ patient_check_ins table is MISSING - Run SQL #1 below</li>';
+            }
+            
+            // appointments columns status
+            const allColumnsExist = Object.values(results.appointments_columns).every(v => v);
+            if (allColumnsExist) {
+                html += '<li>✅ All payment columns exist in appointments table</li>';
+                document.getElementById('appointments-status').className = 'status exists';
+                document.getElementById('appointments-status').textContent = 'Exists';
+            } else {
+                html += '<li>❌ Payment columns missing in appointments table - Run SQL #2 below</li>';
+                const missingCols = Object.entries(results.appointments_columns)
+                    .filter(([col, exists]) => !exists)
+                    .map(([col]) => col);
+                html += '<ul><li>Missing columns: ' + missingCols.join(', ') + '</li></ul>';
+            }
+            
+            // payment_transactions status
+            if (results.payment_transactions.exists) {
+                html += '<li>✅ payment_transactions table exists</li>';
+                document.getElementById('transactions-status').className = 'status exists';
+                document.getElementById('transactions-status').textContent = 'Exists';
+            } else {
+                html += '<li>❌ payment_transactions table is MISSING - Run SQL #3 below</li>';
+            }
+            
+            html += '</ul>';
+            
+            if (results.patient_check_ins.exists && allColumnsExist && results.payment_transactions.exists) {
+                html += '<div class="success">✅ All database components are installed! The payment system should work.</div>';
+            } else {
+                html += '<div class="error">❌ Some components are missing. Run the SQL commands below to fix.</div>';
+            }
+            
+            document.getElementById('check-results').innerHTML = html;
+        }
+
+        function copySQL(elementId) {
+            const sqlText = document.getElementById(elementId).textContent;
+            navigator.clipboard.writeText(sqlText).then(() => {
+                alert('SQL copied to clipboard! Paste it in your Supabase SQL Editor.');
+            }).catch(err => {
+                console.error('Failed to copy:', err);
+                alert('Failed to copy. Please select and copy manually.');
+            });
+        }
+
+        function testPaymentModal() {
+            // Load the script if not already loaded
+            if (!window.openPaymentEditor) {
+                const script = document.createElement('script');
+                script.src = '/js/patient-appointments-modal.js';
+                script.onload = function() {
+                    window.openPaymentEditor('test-appointment-123', 'test-patient-123');
+                };
+                document.head.appendChild(script);
+            } else {
+                window.openPaymentEditor('test-appointment-123', 'test-patient-123');
+            }
+            
+            document.getElementById('test-results').innerHTML = '<div class="success">Opening payment modal with test data...</div>';
+        }
+
+        function getCheckInsTableSQL() {
+            return `-- Create patient_check_ins table
+CREATE TABLE IF NOT EXISTS patient_check_ins (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    patient_id UUID NOT NULL,
+    appointment_id UUID,
+    date_in DATE NOT NULL DEFAULT CURRENT_DATE,
+    time_in TIME NOT NULL DEFAULT CURRENT_TIME,
+    time_out TIME,
+    location VARCHAR(100),
+    reason VARCHAR(255),
+    sub_reason VARCHAR(255),
+    ack_by VARCHAR(100),
+    status VARCHAR(50) DEFAULT 'checked_in',
+    
+    -- Payment tracking columns
+    payment_status VARCHAR(50) DEFAULT 'unpaid',
+    payment_amount DECIMAL(10,2) DEFAULT 0,
+    payment_method VARCHAR(50),
+    payment_date TIMESTAMP,
+    balance_due DECIMAL(10,2) DEFAULT 0,
+    total_service_cost DECIMAL(10,2) DEFAULT 0,
+    payment_notes TEXT,
+    
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Create indexes
+CREATE INDEX IF NOT EXISTS idx_patient_check_ins_patient_id ON patient_check_ins(patient_id);
+CREATE INDEX IF NOT EXISTS idx_patient_check_ins_appointment_id ON patient_check_ins(appointment_id);
+CREATE INDEX IF NOT EXISTS idx_patient_check_ins_payment_status ON patient_check_ins(payment_status);
+
+-- Enable RLS
+ALTER TABLE patient_check_ins ENABLE ROW LEVEL SECURITY;
+
+-- Create policies
+CREATE POLICY "Allow all access to patient_check_ins" 
+ON patient_check_ins FOR ALL 
+USING (true);`;
+        }
+
+        function getAppointmentsColumnsSQL() {
+            return `-- Add payment columns to appointments table
+ALTER TABLE appointments 
+ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50),
+ADD COLUMN IF NOT EXISTS payment_status VARCHAR(20) DEFAULT 'unpaid',
+ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(10,2),
+ADD COLUMN IF NOT EXISTS balance_due DECIMAL(10,2) DEFAULT 0;
+
+-- Create indexes
+CREATE INDEX IF NOT EXISTS idx_appointments_payment_status ON appointments(payment_status);
+CREATE INDEX IF NOT EXISTS idx_appointments_balance_due ON appointments(balance_due);`;
+        }
+
+        function getTransactionsTableSQL() {
+            return `-- Create payment_transactions table
+CREATE TABLE IF NOT EXISTS payment_transactions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    patient_id UUID,
+    appointment_id UUID,
+    checkin_id UUID,
+    amount DECIMAL(10,2) NOT NULL,
+    payment_method VARCHAR(50) NOT NULL,
+    transaction_type VARCHAR(50) DEFAULT 'payment',
+    notes TEXT,
+    created_by VARCHAR(100),
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Create indexes
+CREATE INDEX IF NOT EXISTS idx_payment_transactions_patient_id ON payment_transactions(patient_id);
+CREATE INDEX IF NOT EXISTS idx_payment_transactions_appointment_id ON payment_transactions(appointment_id);
+
+-- Enable RLS
+ALTER TABLE payment_transactions ENABLE ROW LEVEL SECURITY;
+
+-- Create policy
+CREATE POLICY "Allow all access to payment_transactions" 
+ON payment_transactions FOR ALL 
+USING (true);`;
+        }
+
+        function getPoliciesSQL() {
+            return `-- Enable anonymous read access for testing
+-- IMPORTANT: Review these policies for production use
+
+-- Appointments table
+ALTER TABLE appointments ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow read access to appointments" 
+ON appointments FOR SELECT 
+USING (true);
+
+-- Patient check-ins table  
+CREATE POLICY "Allow read access to patient_check_ins" 
+ON patient_check_ins FOR SELECT 
+USING (true);
+
+-- Payment transactions table
+CREATE POLICY "Allow read access to payment_transactions" 
+ON payment_transactions FOR SELECT 
+USING (true);`;
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Modifier Assignments</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1000px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .warning {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            color: #856404;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .success {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .error {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Fix Modifier Assignments</h1>
+        
+        <div class="warning">
+            <strong>⚠️ Important:</strong> This tool will help reconnect your modifier groups to items. 
+            It will read your saved selections from the unified item manager and ensure they're properly saved to the database.
+        </div>
+
+        <button onclick="checkCurrentState()">1. Check Current State</button>
+        <button onclick="createLinkingTable()">2. Create/Fix Linking Table</button>
+        <button onclick="findAcaiBowlAssignments()">3. Check Açaí Bowl Assignments</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://kcyytunmjqonxzlfvpla.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtjeXl0dW5tanFvbnh6bGZ2cGxhIiwicm9sZSI6ImFub24iLCJpYXQiOjE2ODc4MjY5MDQsImV4cCI6MjAwMzQwMjkwNH0._Sad5fBtn9i6fCnCfz7z8Xpd7dNn32e_nNjI3HY21HQ';
+        
+        async function supabaseRequest(endpoint, options = {}) {
+            const response = await fetch(`${SUPABASE_URL}${endpoint}`, {
+                ...options,
+                headers: {
+                    'apikey': SUPABASE_ANON_KEY,
+                    'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                    'Content-Type': 'application/json',
+                    ...options.headers
+                }
+            });
+            
+            if (!response.ok) {
+                const error = await response.text();
+                throw new Error(`HTTP ${response.status}: ${error}`);
+            }
+            
+            return await response.json();
+        }
+        
+        async function checkCurrentState() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h3>Checking current state...</h3>';
+            
+            try {
+                // Check if item_modifier_groups table exists
+                const tables = await supabaseRequest('/rest/v1/');
+                const hasTable = Object.keys(tables).includes('item_modifier_groups');
+                
+                resultsDiv.innerHTML += `
+                    <div class="section">
+                        <h4>Table Status</h4>
+                        <p>item_modifier_groups table exists: ${hasTable ? '✅ YES' : '❌ NO'}</p>
+                    </div>
+                `;
+                
+                if (hasTable) {
+                    // Get count of assignments
+                    const assignments = await supabaseRequest('/rest/v1/item_modifier_groups?select=*');
+                    resultsDiv.innerHTML += `
+                        <div class="section">
+                            <h4>Current Assignments</h4>
+                            <p>Total assignments in database: ${assignments.length}</p>
+                            ${assignments.length > 0 ? 
+                                `<pre>${JSON.stringify(assignments.slice(0, 5), null, 2)}</pre>` : 
+                                '<p class="error">No assignments found - this is why modifiers aren\'t showing!</p>'
+                            }
+                        </div>
+                    `;
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML += `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function createLinkingTable() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h3>Creating/verifying linking table...</h3>';
+            
+            const sql = `
+                -- Create item_modifier_groups table if it doesn't exist
+                CREATE TABLE IF NOT EXISTS item_modifier_groups (
+                    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+                    item_id UUID REFERENCES cafe_items(id) ON DELETE CASCADE,
+                    modifier_group_id UUID REFERENCES cafe_modifier_groups(id) ON DELETE CASCADE,
+                    sort_order INTEGER DEFAULT 0,
+                    is_required BOOLEAN DEFAULT false,
+                    is_active BOOLEAN DEFAULT true,
+                    created_at TIMESTAMPTZ DEFAULT NOW(),
+                    updated_at TIMESTAMPTZ DEFAULT NOW(),
+                    UNIQUE(item_id, modifier_group_id)
+                );
+                
+                -- Create indexes
+                CREATE INDEX IF NOT EXISTS idx_item_modifier_groups_item ON item_modifier_groups(item_id);
+                CREATE INDEX IF NOT EXISTS idx_item_modifier_groups_group ON item_modifier_groups(modifier_group_id);
+                
+                -- Enable RLS
+                ALTER TABLE item_modifier_groups ENABLE ROW LEVEL SECURITY;
+                
+                -- Create policies
+                CREATE POLICY "Enable read for all" ON item_modifier_groups FOR SELECT USING (true);
+                CREATE POLICY "Enable insert for all" ON item_modifier_groups FOR INSERT WITH CHECK (true);
+                CREATE POLICY "Enable update for all" ON item_modifier_groups FOR UPDATE USING (true);
+                CREATE POLICY "Enable delete for all" ON item_modifier_groups FOR DELETE USING (true);
+            `;
+            
+            resultsDiv.innerHTML += `
+                <div class="section">
+                    <h4>SQL to create linking table:</h4>
+                    <pre>${sql}</pre>
+                    <p class="warning">Copy this SQL and run it in your Supabase SQL editor to create the table.</p>
+                </div>
+            `;
+        }
+        
+        async function findAcaiBowlAssignments() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h3>Checking Açaí Bowl assignments...</h3>';
+            
+            try {
+                // Find Açaí Bowl
+                const items = await supabaseRequest('/rest/v1/cafe_items?name=ilike.*acai*');
+                
+                if (items.length === 0) {
+                    resultsDiv.innerHTML += '<div class="error">No Açaí Bowl found!</div>';
+                    return;
+                }
+                
+                const acaiBowl = items[0];
+                resultsDiv.innerHTML += `
+                    <div class="section">
+                        <h4>Açaí Bowl Item</h4>
+                        <p><strong>ID:</strong> ${acaiBowl.id}</p>
+                        <p><strong>Name:</strong> ${acaiBowl.name}</p>
+                        <p><strong>SKU:</strong> ${acaiBowl.sku}</p>
+                    </div>
+                `;
+                
+                // Based on your screenshot, these are the modifier groups you selected:
+                const selectedGroups = ['Bowls', 'Burgers & Tots', 'Combos', 'Grab N Go', 'Hot & Cold Drinks', 'Pita', 'Salads', 'Smoothies', 'Wraps'];
+                
+                resultsDiv.innerHTML += `
+                    <div class="section">
+                        <h4>Modifier Groups from Your Screenshot</h4>
+                        <p>You selected these groups for Açaí Bowl:</p>
+                        <ul>
+                            ${selectedGroups.map(g => `<li>${g}</li>`).join('')}
+                        </ul>
+                        <p class="warning">To properly save these assignments, we need to create the linking records in the database.</p>
+                    </div>
+                `;
+                
+                // Generate SQL to insert these assignments
+                resultsDiv.innerHTML += `
+                    <div class="section">
+                        <h4>SQL to Save Your Assignments</h4>
+                        <p>First, run this query to get the modifier group IDs:</p>
+                        <pre>SELECT id, name FROM cafe_modifier_groups WHERE name IN (${selectedGroups.map(g => `'${g}'`).join(', ')});</pre>
+                        
+                        <p>Then use those IDs to create assignments (example):</p>
+                        <pre>
+-- Insert assignments for Açaí Bowl
+INSERT INTO item_modifier_groups (item_id, modifier_group_id, sort_order)
+VALUES 
+  ('${acaiBowl.id}', '[BOWLS_GROUP_ID]', 1),
+  ('${acaiBowl.id}', '[BURGERS_GROUP_ID]', 2),
+  -- ... continue for each group
+ON CONFLICT (item_id, modifier_group_id) DO UPDATE
+SET updated_at = NOW();
+                        </pre>
+                    </div>
+                `;
+                
+            } catch (error) {
+                resultsDiv.innerHTML += `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

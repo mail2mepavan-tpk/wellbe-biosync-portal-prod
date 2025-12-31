@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Safe Delete Fix</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        button {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px;
+        }
+        button:hover {
+            background: #218838;
+        }
+        .warning {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 20px 0;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🛡️ Safe Delete Function</h1>
+        
+        <div class="warning">
+            <p><strong>This will replace the buggy delete function with a safer version.</strong></p>
+            <p>The new function will:</p>
+            <ul>
+                <li>Preserve other patients' statuses</li>
+                <li>Maintain array integrity</li>
+                <li>Prevent accidental data corruption</li>
+            </ul>
+        </div>
+        
+        <button onclick="installSafeDelete()">Install Safe Delete Function</button>
+        
+        <div id="result"></div>
+        
+        <h2>Test the Fix</h2>
+        <p>After installing, try deleting a test patient to ensure it works correctly.</p>
+    </div>
+    
+    <script>
+        function installSafeDelete() {
+            const resultDiv = document.getElementById('result');
+            
+            // Override the deletePatient function globally
+            window.deletePatient = async function(id) {
+                console.log('🛡️ Safe Delete Function v2 - Starting delete for ID:', id);
+                
+                // Get all check-ins
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                
+                // Find the patient to delete
+                const patientIndex = allCheckins.findIndex(c => String(c.id) === String(id));
+                
+                if (patientIndex === -1) {
+                    alert('Patient not found');
+                    return;
+                }
+                
+                const patient = allCheckins[patientIndex];
+                const patientName = patient.name || patient.patient_name || 'Unknown Patient';
+                
+                // Confirm deletion
+                if (!confirm(`Delete ${patientName}?\n\nThis cannot be undone.`)) {
+                    return;
+                }
+                
+                // Create a backup before deletion
+                const backup = JSON.stringify(allCheckins);
+                sessionStorage.setItem('lastDeleteBackup', backup);
+                
+                // Remove ONLY this patient using splice (safer than filter)
+                allCheckins.splice(patientIndex, 1);
+                
+                // Save the updated array
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                
+                // Track deletion
+                const deletedToday = JSON.parse(localStorage.getItem('deletedToday') || '[]');
+                deletedToday.push({
+                    id: id,
+                    name: patientName,
+                    timestamp: new Date().toISOString()
+                });
+                localStorage.setItem('deletedToday', JSON.stringify(deletedToday));
+                
+                console.log('✅ Patient deleted safely');
+                console.log('Remaining patients:', allCheckins.length);
+                
+                // Sync to cloud (async, don't wait)
+                fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        action: 'delete',
+                        id: id 
+                    })
+                }).catch(err => console.log('Cloud sync failed:', err));
+                
+                // Reload the page (safer than partial refresh)
+                setTimeout(() => {
+                    window.location.reload();
+                }, 100);
+            };
+            
+            resultDiv.innerHTML = `
+                <h2>✅ Safe Delete Function Installed!</h2>
+                <p>The new delete function:</p>
+                <ul>
+                    <li>✅ Uses array.splice() instead of filter (preserves array integrity)</li>
+                    <li>✅ Creates a backup before deletion</li>
+                    <li>✅ Reloads the entire page (prevents state corruption)</li>
+                    <li>✅ Tracks deletions with timestamps</li>
+                </ul>
+                <p><strong>The delete bug should no longer affect other patients!</strong></p>
+                
+                <h3>Backup Recovery</h3>
+                <p>If something goes wrong, the last deletion is backed up in sessionStorage.</p>
+                <pre>
+// To recover last deletion:
+const backup = sessionStorage.getItem('lastDeleteBackup');
+if (backup) {
+    localStorage.setItem('allCheckins', backup);
+    location.reload();
+}
+                </pre>
+            `;
+        }
+    </script>
+</body>
+</html>

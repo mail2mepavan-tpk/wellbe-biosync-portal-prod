@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Bagel Modifiers Issue</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h2 {
+            color: #333;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            border: 1px solid #dee2e6;
+            font-size: 12px;
+        }
+        .code-section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #5a3fc0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            text-align: left;
+            padding: 8px;
+            border: 1px solid #ddd;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: bold;
+        }
+        .modifier-test {
+            border: 2px solid #ddd;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .modifier-test.selected {
+            border-color: #667eea;
+            background: #f0f4ff;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h2>🥯 Bagel Modifiers Diagnostic</h2>
+        
+        <div class="status warning">
+            <strong>Issue:</strong> Required modifiers on bagels are preventing "Add to Cart" functionality
+        </div>
+
+        <div class="card">
+            <h3>📊 Bagel Analysis</h3>
+            <button onclick="analyzeBagels()">🥯 Analyze All Bagel Items</button>
+            <button onclick="testSpecificBagel()">🎯 Test Specific Bagel</button>
+            <button onclick="simulatePOSFlow()">🛒 Simulate POS Flow</button>
+        </div>
+
+        <div id="results" class="test-results"></div>
+    </div>
+
+    <script>
+        let bagelItems = [];
+        let testBagel = null;
+        let selectedModifiers = {};
+
+        async function analyzeBagels() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h3>🥯 Analyzing Bagel Items...</h3>';
+            
+            try {
+                // Fetch catalog data
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=Birmingham');
+                const data = await response.json();
+                
+                // Find all bagel items
+                bagelItems = data.all_items.filter(item => 
+                    item.name.toLowerCase().includes('bagel') || 
+                    (item.category_ids && data.categories.some(cat => 
+                        cat.name.toLowerCase().includes('bagel') && 
+                        item.category_ids.includes(cat.id)
+                    ))
+                );
+
+                results.innerHTML += `
+                    <div class="status info">
+                        <strong>Total Bagel Items Found:</strong> ${bagelItems.length}
+                    </div>
+                `;
+
+                // Analyze each bagel
+                bagelItems.forEach((bagel, index) => {
+                    const hasModifierGroups = bagel.modifier_groups && Object.keys(bagel.modifier_groups).length > 0;
+                    const requiredGroups = hasModifierGroups ? 
+                        Object.entries(bagel.modifier_groups).filter(([name, group]) => group.is_required) : [];
+                    
+                    results.innerHTML += `
+                        <div class="card">
+                            <h4>${index + 1}. ${bagel.name}</h4>
+                            <div class="status ${hasModifierGroups ? 'info' : 'warning'}">
+                                <strong>Has Modifier Groups:</strong> ${hasModifierGroups ? 'Yes' : 'No'}<br>
+                                <strong>Required Groups:</strong> ${requiredGroups.length}
+                                ${requiredGroups.length > 0 ? '<br><strong>Required:</strong> ' + requiredGroups.map(([name]) => name).join(', ') : ''}
+                            </div>
+                            ${hasModifierGroups ? `
+                                <div class="code-section">
+                                    <strong>Modifier Groups Structure:</strong>
+                                    <pre>${JSON.stringify(bagel.modifier_groups, null, 2)}</pre>
+                                </div>
+                            ` : ''}
+                            ${index === 0 && hasModifierGroups ? `
+                                <button onclick="testSpecificBagel('${bagel.id}')">Test This Bagel</button>
+                            ` : ''}
+                        </div>
+                    `;
+                });
+
+                if (bagelItems.length === 0) {
+                    results.innerHTML += `
+                        <div class="status error">
+                            No bagel items found. Checking categories...
+                        </div>
+                    `;
+                    
+                    // Show all categories to help identify bagels
+                    results.innerHTML += `
+                        <div class="code-section">
+                            <strong>Available Categories:</strong>
+                            <ul>
+                                ${data.categories.map(cat => `<li>${cat.name} (${cat.id})</li>`).join('')}
+                            </ul>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                results.innerHTML += `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function testSpecificBagel(bagelId) {
+            const results = document.getElementById('results');
+            
+            if (!bagelId && bagelItems.length > 0) {
+                testBagel = bagelItems[0];
+            } else if (bagelId) {
+                testBagel = bagelItems.find(b => b.id === bagelId);
+            }
+            
+            if (!testBagel) {
+                results.innerHTML = '<div class="status error">Please run "Analyze All Bagel Items" first</div>';
+                return;
+            }
+
+            results.innerHTML = `<h3>🎯 Testing: ${testBagel.name}</h3>`;
+            
+            // Reset selectedModifiers
+            selectedModifiers = {};
+            
+            // Show modifier groups
+            if (testBagel.modifier_groups) {
+                Object.entries(testBagel.modifier_groups).forEach(([groupName, groupData]) => {
+                    results.innerHTML += `
+                        <div class="card">
+                            <h4>${groupName} ${groupData.is_required ? '<span style="color: red;">*Required</span>' : ''}</h4>
+                            <div class="status info">
+                                Max Selections: ${groupData.max_selections || 1}
+                            </div>
+                            <div>
+                                ${(groupData.modifiers || []).map(mod => `
+                                    <div class="modifier-test" id="mod_${mod.id}" onclick="toggleTestModifier('${groupName}', '${mod.id}', ${mod.price_delta_cents || mod.price_cents || 0})">
+                                        <strong>${mod.name}</strong> - 
+                                        ${(mod.price_delta_cents || mod.price_cents || 0) === 0 ? 'FREE' : 
+                                          '$' + ((mod.price_delta_cents || mod.price_cents || 0) / 100).toFixed(2)}
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                });
+                
+                results.innerHTML += `
+                    <button onclick="runValidation()">Test Validation</button>
+                `;
+            }
+        }
+
+        function toggleTestModifier(groupName, modifierId, price) {
+            const optionId = `${groupName}_${modifierId}`;
+            const element = document.getElementById(`mod_${modifierId}`);
+            
+            if (selectedModifiers[optionId]) {
+                delete selectedModifiers[optionId];
+                element.classList.remove('selected');
+            } else {
+                // Clear other selections in this group if max_selections = 1
+                const group = testBagel.modifier_groups[groupName];
+                if (group && group.max_selections === 1) {
+                    Object.keys(selectedModifiers).forEach(key => {
+                        if (selectedModifiers[key].groupName === groupName) {
+                            delete selectedModifiers[key];
+                            document.querySelectorAll('.modifier-test').forEach(el => {
+                                el.classList.remove('selected');
+                            });
+                        }
+                    });
+                }
+                
+                selectedModifiers[optionId] = {
+                    groupName: groupName,
+                    modifierId: modifierId,
+                    price: price
+                };
+                element.classList.add('selected');
+            }
+            
+            updateSelectedDisplay();
+        }
+
+        function updateSelectedDisplay() {
+            const existingDisplay = document.getElementById('selected-display');
+            if (existingDisplay) {
+                existingDisplay.remove();
+            }
+            
+            const results = document.getElementById('results');
+            results.innerHTML += `
+                <div id="selected-display" class="code-section">
+                    <strong>Current selectedModifiers:</strong>
+                    <pre>${JSON.stringify(selectedModifiers, null, 2)}</pre>
+                </div>
+            `;
+        }
+
+        function runValidation() {
+            const results = document.getElementById('results');
+            let validationResult = document.getElementById('validation-result');
+            
+            if (!validationResult) {
+                validationResult = document.createElement('div');
+                validationResult.id = 'validation-result';
+                results.appendChild(validationResult);
+            }
+            
+            // Run the exact validation logic from POS
+            let isValid = true;
+            const validationDetails = [];
+            
+            Object.entries(testBagel.modifier_groups).forEach(([groupName, groupData]) => {
+                const hasRequired = groupData.is_required || false;
+                if (hasRequired) {
+                    // Check if any modifiers from this group are selected
+                    const groupSelections = Object.keys(selectedModifiers).filter(key => 
+                        selectedModifiers[key] && selectedModifiers[key].groupName === groupName
+                    );
+                    
+                    const groupValid = groupSelections.length > 0;
+                    if (!groupValid) {
+                        isValid = false;
+                    }
+                    
+                    validationDetails.push({
+                        group: groupName,
+                        required: true,
+                        selections: groupSelections,
+                        valid: groupValid
+                    });
+                }
+            });
+            
+            validationResult.innerHTML = `
+                <div class="status ${isValid ? 'success' : 'error'}">
+                    <h4>Validation Result: ${isValid ? '✅ VALID' : '❌ INVALID'}</h4>
+                    ${validationDetails.map(detail => `
+                        <div>
+                            ${detail.group}: ${detail.valid ? '✅' : '❌'} 
+                            (${detail.selections.length} selected)
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        async function simulatePOSFlow() {
+            await analyzeBagels();
+            setTimeout(() => {
+                if (bagelItems.length > 0) {
+                    testSpecificBagel();
+                }
+            }, 1000);
+        }
+
+        // Initial message
+        document.getElementById('results').innerHTML = `
+            <div class="status info">
+                <h4>Ready to diagnose bagel modifier issues</h4>
+                <p>Click "Analyze All Bagel Items" to start</p>
+            </div>
+        `;
+    </script>
+</body>
+</html>

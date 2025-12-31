@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔧 Apply Staff Schema Fix - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            border: 3px solid #2196F3;
+        }
+        .fix-header {
+            background: #2196F3;
+            color: white;
+            padding: 15px;
+            margin: -30px -30px 20px -30px;
+            border-radius: 5px 5px 0 0;
+            text-align: center;
+        }
+        h1 {
+            margin: 0;
+            font-size: 24px;
+        }
+        .problem-box {
+            background: #ffebee;
+            border: 2px solid #f44336;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+        .solution-box {
+            background: #e8f5e8;
+            border: 2px solid #4caf50;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+        .sql-box {
+            background: #f0f0f0;
+            border: 1px solid #ddd;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 14px;
+            white-space: pre-wrap;
+            max-height: 300px;
+            overflow-y: auto;
+            margin: 15px 0;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .copy-btn {
+            background: #2196F3;
+            padding: 5px 10px;
+            font-size: 12px;
+        }
+        .status {
+            margin-top: 15px;
+            padding: 10px;
+            border-radius: 4px;
+            text-align: center;
+            display: none;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="fix-header">
+            <h1>🔧 Staff Schema Fix</h1>
+        </div>
+        
+        <div class="problem-box">
+            <h3>🔍 Problem Identified:</h3>
+            <p>Your staff table is missing critical columns:</p>
+            <ul>
+                <li><code>password_hash</code> - for storing encrypted passwords</li>
+                <li><code>role</code> - for user permissions</li>
+                <li><code>username</code> - for login identities</li>
+                <li>Other authentication columns</li>
+            </ul>
+            <p><strong>Error:</strong> "Could not find the 'role' column of 'staff' in the schema cache"</p>
+        </div>
+        
+        <div class="solution-box">
+            <h3>✅ Solution:</h3>
+            <p>Run the SQL script below in your Supabase SQL Editor. This script:</p>
+            <ul>
+                <li>Uses <code>ADD COLUMN IF NOT EXISTS</code> - safe for existing tables</li>
+                <li>Adds all missing authentication columns</li>
+                <li>Creates password hashing functions</li>
+                <li>Sets up an admin user: username <code>admin</code>, password <code>BeWell2024!ADMIN</code></li>
+            </ul>
+        </div>
+        
+        <h3>📋 Instructions:</h3>
+        <ol>
+            <li>Go to your <a href="https://supabase.com/dashboard" target="_blank">Supabase Dashboard</a></li>
+            <li>Navigate to "SQL Editor"</li>
+            <li>Copy the SQL below and paste it</li>
+            <li>Click "Run" to execute</li>
+            <li>Come back here and test the fix</li>
+        </ol>
+        
+        <h3>📜 SQL Script:</h3>
+        <button class="copy-btn" onclick="copySQL()">📋 Copy SQL</button>
+        <div class="sql-box" id="sqlScript">-- SUPABASE STAFF AUTHENTICATION FIX
+-- This script adds the missing columns needed for staff authentication
+-- Run this in your Supabase SQL Editor
+
+-- 1. Add missing columns to staff table
+ALTER TABLE staff 
+ADD COLUMN IF NOT EXISTS username TEXT UNIQUE,
+ADD COLUMN IF NOT EXISTS password_hash TEXT,
+ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'staff',
+ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '{}',
+ADD COLUMN IF NOT EXISTS created_by TEXT,
+ADD COLUMN IF NOT EXISTS updated_by TEXT,
+ADD COLUMN IF NOT EXISTS last_login TIMESTAMPTZ,
+ADD COLUMN IF NOT EXISTS login_attempts INTEGER DEFAULT 0,
+ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+
+-- 2. Update the role constraint to include management
+ALTER TABLE staff DROP CONSTRAINT IF EXISTS staff_role_check;
+ALTER TABLE staff ADD CONSTRAINT staff_role_check 
+CHECK (role IN ('staff', 'admin', 'management', 'custom'));
+
+-- 3. Create unique index on username (if not exists)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_staff_username ON staff(username);
+
+-- 4. Add password hashing function
+CREATE OR REPLACE FUNCTION hash_password(password TEXT)
+RETURNS TEXT AS $$
+BEGIN
+    -- Simple SHA-256 hash for compatibility with existing system
+    RETURN encode(digest(password, 'sha256'), 'hex');
+END;
+$$ LANGUAGE plpgsql;
+
+-- 5. Create staff user creation function
+CREATE OR REPLACE FUNCTION create_staff_user(
+    p_username TEXT,
+    p_email TEXT,
+    p_full_name TEXT,
+    p_password TEXT,
+    p_role TEXT DEFAULT 'staff',
+    p_permissions JSONB DEFAULT '{}',
+    p_created_by TEXT DEFAULT 'system'
+)
+RETURNS JSONB AS $$
+DECLARE
+    new_user_id UUID;
+    result JSONB;
+BEGIN
+    -- Check if username already exists
+    IF EXISTS (SELECT 1 FROM staff WHERE username = p_username) THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'Username already exists'
+        );
+    END IF;
+    
+    -- Check if email already exists
+    IF EXISTS (SELECT 1 FROM staff WHERE email = p_email) THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'Email already exists'
+        );
+    END IF;
+    
+    -- Insert new user
+    INSERT INTO staff (
+        username, 
+        email, 
+        full_name, 
+        password_hash, 
+        role, 
+        permissions,
+        created_by,
+        active
+    ) VALUES (
+        p_username,
+        p_email,
+        p_full_name,
+        hash_password(p_password),
+        p_role,
+        p_permissions,
+        p_created_by,
+        true
+    ) RETURNING id INTO new_user_id;
+    
+    -- Return success
+    RETURN jsonb_build_object(
+        'success', true,
+        'user_id', new_user_id,
+        'username', p_username,
+        'message', 'Staff user created successfully'
+    );
+    
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', SQLERRM
+        );
+END;
+$$ LANGUAGE plpgsql;
+
+-- 6. Create default admin user if not exists
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM staff WHERE username = 'admin') THEN
+        PERFORM create_staff_user(
+            'admin',
+            'admin@bewelllifestylecenters.com',
+            'System Administrator',
+            'BeWell2024!ADMIN',
+            'management',
+            '{"admin": "delete", "staff-management": "delete"}'::jsonb,
+            'system'
+        );
+    END IF;
+END $$;
+
+-- Success message
+SELECT 'Staff authentication system setup complete!' as message,
+       COUNT(*) as total_staff,
+       COUNT(*) FILTER (WHERE active = true) as active_staff
+FROM staff;</div>
+        
+        <div style="text-align: center; margin-top: 30px;">
+            <button onclick="testConnection()">🧪 Test Database Connection</button>
+            <button onclick="testStaffCreation()">👤 Test Staff Creation</button>
+            <button onclick="checkColumns()">🔍 Check Current Columns</button>
+        </div>
+        
+        <div id="status" class="status"></div>
+        
+        <div style="margin-top: 30px; padding: 15px; background: #f9f9f9; border-radius: 5px;">
+            <h4>🎯 After Running the SQL:</h4>
+            <p><strong>You'll be able to login with:</strong></p>
+            <ul>
+                <li>Username: <code>admin</code></li>
+                <li>Password: <code>BeWell2024!ADMIN</code></li>
+            </ul>
+            <p>Then you can create other staff users through the staff management interface.</p>
+        </div>
+    </div>
+
+    <script>
+        function copySQL() {
+            const sqlScript = document.getElementById('sqlScript').textContent;
+            navigator.clipboard.writeText(sqlScript).then(() => {
+                showStatus('✅ SQL script copied to clipboard!', 'success');
+            });
+        }
+        
+        function showStatus(message, type) {
+            const status = document.getElementById('status');
+            status.className = `status ${type}`;
+            status.textContent = message;
+            status.style.display = 'block';
+            
+            if (type === 'success') {
+                setTimeout(() => {
+                    status.style.display = 'none';
+                }, 5000);
+            }
+        }
+        
+        async function testConnection() {
+            showStatus('🔍 Testing database connection...', 'warning');
+            
+            try {
+                const response = await fetch('/.netlify/functions/get-actual-columns', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                
+                const result = await response.json();
+                console.log('Connection test result:', result);
+                
+                if (result.success) {
+                    showStatus('✅ Database connection successful!', 'success');
+                } else {
+                    showStatus('❌ Database connection failed: ' + result.error, 'error');
+                }
+            } catch (error) {
+                showStatus('❌ Connection error: ' + error.message, 'error');
+            }
+        }
+        
+        async function testStaffCreation() {
+            showStatus('👤 Testing staff creation...', 'warning');
+            
+            try {
+                const response = await fetch('/.netlify/functions/staff-management-simple', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'create',
+                        staffData: {
+                            username: 'test_user_' + Date.now(),
+                            name: 'Test User',
+                            email: 'test@test.com',
+                            password: 'TestPassword123',
+                            role: 'staff'
+                        }
+                    })
+                });
+                
+                const result = await response.json();
+                console.log('Staff creation test result:', result);
+                
+                if (result.success) {
+                    showStatus('✅ Staff creation successful! Schema is fixed.', 'success');
+                } else {
+                    showStatus('❌ Staff creation failed: ' + result.error, 'error');
+                    console.log('Failed methods:', result.attemptedMethods);
+                }
+            } catch (error) {
+                showStatus('❌ Test error: ' + error.message, 'error');
+            }
+        }
+        
+        async function checkColumns() {
+            showStatus('🔍 Checking current table columns...', 'warning');
+            
+            try {
+                const response = await fetch('/.netlify/functions/get-actual-columns', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                
+                const result = await response.json();
+                console.log('Column check result:', result);
+                
+                if (result.success && result.investigation.existingData.columns.length > 0) {
+                    const columns = result.investigation.existingData.columns;
+                    showStatus(`✅ Found columns: ${columns.join(', ')}`, 'success');
+                } else {
+                    showStatus('❌ No columns found or empty table', 'warning');
+                    console.log('Investigation details:', result.investigation);
+                }
+            } catch (error) {
+                showStatus('❌ Column check error: ' + error.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

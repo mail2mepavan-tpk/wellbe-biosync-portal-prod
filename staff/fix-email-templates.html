@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Email Templates - Be Well</title>
+    <link rel="stylesheet" href="/assets/css/styles.css">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background-color: #f5f5f5;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1a5490;
+            margin-bottom: 10px;
+        }
+        .template-item {
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+            background: #f9f9f9;
+        }
+        .active-template {
+            background: #e8f5e9;
+            border-color: #4caf50;
+        }
+        .inactive-template {
+            background: #ffebee;
+            border-color: #f44336;
+        }
+        .button {
+            padding: 8px 16px;
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .activate-btn {
+            background: #4caf50;
+            color: white;
+        }
+        .deactivate-btn {
+            background: #f44336;
+            color: white;
+        }
+        .delete-btn {
+            background: #ff5722;
+            color: white;
+        }
+        h2 {
+            margin-top: 30px;
+            color: #333;
+        }
+        .stats {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+        .error {
+            color: #f44336;
+            padding: 10px;
+            background: #ffebee;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .loading {
+            color: #666;
+            font-style: italic;
+        }
+        h4 {
+            margin: 0 0 10px 0;
+            color: #1a5490;
+        }
+        p {
+            margin: 5px 0;
+            color: #555;
+        }
+        strong {
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Email Templates Diagnostic Tool</h1>
+        
+        <div class="stats" id="stats">
+            <h3>Loading statistics...</h3>
+        </div>
+        
+        <h2>All Templates</h2>
+        <div id="all-templates">
+            <p class="loading">Loading templates...</p>
+        </div>
+        
+        <h2>Actions</h2>
+        <div>
+            <button class="button" onclick="reloadTemplates()" style="background: #2196f3; color: white;">
+                Reload All Templates
+            </button>
+            <button class="button" onclick="window.location.href='email-marketing.html'" style="background: #673ab7; color: white;">
+                Back to Email Marketing
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Use the Netlify function endpoint
+        async function loadAllTemplates() {
+            const templatesDiv = document.getElementById('all-templates');
+            const statsDiv = document.getElementById('stats');
+            
+            try {
+                templatesDiv.innerHTML = '<p class="loading">Loading templates...</p>';
+                
+                // Fetch all templates (both active and inactive)
+                const response = await fetch('/.netlify/functions/email-marketing-templates', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        action: 'list'
+                        // Removed is_active filter to get all templates
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const result = await response.json();
+                console.log('Templates loaded:', result);
+                
+                const allTemplates = result.templates || [];
+                
+                // Separate active and inactive
+                const activeTemplates = allTemplates.filter(t => t.is_active);
+                const inactiveTemplates = allTemplates.filter(t => !t.is_active);
+                
+                // Update stats
+                statsDiv.innerHTML = `
+                    <h3>Template Statistics</h3>
+                    <p><strong>Total Templates:</strong> ${allTemplates.length}</p>
+                    <p><strong>Active Templates:</strong> ${activeTemplates.length}</p>
+                    <p><strong>Inactive Templates:</strong> ${inactiveTemplates.length}</p>
+                    <p><strong>Last Update:</strong> ${new Date().toLocaleString()}</p>
+                `;
+                
+                // Display all templates
+                if (allTemplates.length === 0) {
+                    templatesDiv.innerHTML = '<p>No templates found in the database.</p>';
+                } else {
+                    let html = '';
+                    
+                    // Show active templates first
+                    if (activeTemplates.length > 0) {
+                        html += '<h3>Active Templates</h3>';
+                        html += activeTemplates.map(template => createTemplateHTML(template, true)).join('');
+                    }
+                    
+                    // Then show inactive templates
+                    if (inactiveTemplates.length > 0) {
+                        html += '<h3 style="margin-top: 30px;">Inactive Templates</h3>';
+                        html += inactiveTemplates.map(template => createTemplateHTML(template, false)).join('');
+                    }
+                    
+                    templatesDiv.innerHTML = html;
+                }
+                
+            } catch (error) {
+                console.error('Error loading templates:', error);
+                templatesDiv.innerHTML = `<div class="error">Error loading templates: ${error.message}</div>`;
+                statsDiv.innerHTML = `<div class="error">Failed to load template statistics</div>`;
+            }
+        }
+        
+        function createTemplateHTML(template, isActive) {
+            return `
+                <div class="template-item ${isActive ? 'active-template' : 'inactive-template'}">
+                    <h4>${escapeHtml(template.name)}</h4>
+                    <p><strong>ID:</strong> ${template.id}</p>
+                    <p><strong>Type:</strong> ${template.template_type}</p>
+                    <p><strong>Subject:</strong> ${escapeHtml(template.subject)}</p>
+                    <p><strong>Created:</strong> ${new Date(template.created_at).toLocaleString()}</p>
+                    <p><strong>Created By:</strong> ${escapeHtml(template.created_by)}</p>
+                    ${isActive ? 
+                        `<button class="button deactivate-btn" onclick="toggleTemplate('${template.id}', false)">
+                            Deactivate
+                        </button>` :
+                        `<button class="button activate-btn" onclick="toggleTemplate('${template.id}', true)">
+                            Reactivate
+                        </button>`
+                    }
+                </div>
+            `;
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text || '';
+            return div.innerHTML;
+        }
+        
+        async function toggleTemplate(id, activate) {
+            try {
+                const response = await fetch('/.netlify/functions/email-marketing-templates', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        action: 'update',
+                        id: id,
+                        is_active: activate
+                    })
+                });
+                
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.error || 'Failed to update template');
+                }
+                
+                alert(`Template ${activate ? 'activated' : 'deactivated'} successfully!`);
+                loadAllTemplates();
+            } catch (error) {
+                alert(`Error: ${error.message}`);
+            }
+        }
+        
+        function reloadTemplates() {
+            loadAllTemplates();
+        }
+        
+        // Load on page load
+        loadAllTemplates();
+    </script>
+</body>
+</html>

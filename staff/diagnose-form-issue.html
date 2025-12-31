@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Form Issue - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        
+        h1 {
+            color: #333;
+            border-bottom: 2px solid #6B46C1;
+            padding-bottom: 10px;
+        }
+        
+        .form-input {
+            margin-bottom: 20px;
+        }
+        
+        input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        
+        button:hover {
+            background: #5936A1;
+        }
+        
+        .results {
+            margin-top: 20px;
+            padding: 20px;
+            border-radius: 4px;
+        }
+        
+        .success {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+        
+        .error {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+        
+        .info {
+            background: #d1ecf1;
+            border: 1px solid #bee5eb;
+            color: #0c5460;
+        }
+        
+        pre {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        
+        .table-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 8px;
+        }
+        
+        .table-section h3 {
+            margin-top: 0;
+            color: #6B46C1;
+        }
+        
+        .loading {
+            color: #6B46C1;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Diagnose Patient Form Issue</h1>
+        
+        <div class="form-input">
+            <label>Enter Form ID to Check:</label>
+            <input type="text" id="formId" placeholder="e.g., eaa7f22d-245b-49fa-a613-122cab5070ef" 
+                   value="eaa7f22d-245b-49fa-a613-122cab5070ef">
+            <br><br>
+            <button onclick="checkForm()">Check Form in All Tables</button>
+            <button onclick="checkAllTables()">List All Tables</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+        
+        async function checkForm() {
+            const formId = document.getElementById('formId').value.trim();
+            if (!formId) {
+                alert('Please enter a form ID');
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="loading">Checking form across all tables...</div>';
+            
+            // List of tables to check
+            const tablesToCheck = [
+                'patient_forms',
+                'unified_patient_forms',
+                'intake_forms', 
+                'form_submissions',
+                'biosync_reports',
+                'tt_intakes',
+                'master_patients'
+            ];
+            
+            let html = `<h2>Results for Form ID: ${formId}</h2>`;
+            let formFound = false;
+            
+            for (const table of tablesToCheck) {
+                html += `<div class="table-section">`;
+                html += `<h3>Table: ${table}</h3>`;
+                
+                try {
+                    // First, try to query the table to see if it exists
+                    const { data, error } = await supabase
+                        .from(table)
+                        .select('*')
+                        .eq('id', formId)
+                        .limit(1);
+                    
+                    if (error) {
+                        if (error.code === '42P01') {
+                            html += `<div class="error">Table does not exist</div>`;
+                        } else {
+                            html += `<div class="error">Error: ${error.message}</div>`;
+                        }
+                    } else if (data && data.length > 0) {
+                        formFound = true;
+                        html += `<div class="success">✅ FORM FOUND!</div>`;
+                        html += `<pre>${JSON.stringify(data[0], null, 2)}</pre>`;
+                    } else {
+                        // Also check for form_submission_id or other ID fields
+                        let altData = null;
+                        let altError = null;
+                        
+                        if (table === 'biosync_reports') {
+                            const result = await supabase
+                                .from(table)
+                                .select('*')
+                                .eq('form_submission_id', formId)
+                                .limit(1);
+                            altData = result.data;
+                            altError = result.error;
+                        }
+                        
+                        if (altData && altData.length > 0) {
+                            formFound = true;
+                            html += `<div class="success">✅ FORM FOUND (via form_submission_id)!</div>`;
+                            html += `<pre>${JSON.stringify(altData[0], null, 2)}</pre>`;
+                        } else {
+                            html += `<div class="info">No matching records found</div>`;
+                        }
+                    }
+                } catch (err) {
+                    html += `<div class="error">JavaScript Error: ${err.message}</div>`;
+                }
+                
+                html += `</div>`;
+            }
+            
+            // Also check if it might be a patient ID
+            html += `<div class="table-section">`;
+            html += `<h3>Checking as Patient ID in patient_forms</h3>`;
+            try {
+                const { data, error } = await supabase
+                    .from('patient_forms')
+                    .select('*')
+                    .eq('patient_id', formId)
+                    .limit(5);
+                
+                if (!error && data && data.length > 0) {
+                    html += `<div class="success">✅ Found ${data.length} forms for this patient ID</div>`;
+                    data.forEach((form, index) => {
+                        html += `<div class="info">Form ${index + 1}: ID = ${form.id}, Type = ${form.form_type}, Date = ${form.submitted_at || form.created_at}</div>`;
+                    });
+                } else {
+                    html += `<div class="info">No forms found with this as patient_id</div>`;
+                }
+            } catch (err) {
+                html += `<div class="error">Error: ${err.message}</div>`;
+            }
+            html += `</div>`;
+            
+            if (!formFound) {
+                html += `<div class="error"><h3>⚠️ Form not found in any table!</h3>`;
+                html += `<p>This could mean:</p>`;
+                html += `<ul>`;
+                html += `<li>The form was deleted</li>`;
+                html += `<li>The form ID is incorrect</li>`;
+                html += `<li>The form is stored in a different database/table not checked</li>`;
+                html += `<li>There's a permission issue preventing access</li>`;
+                html += `</ul></div>`;
+            }
+            
+            resultsDiv.innerHTML = html;
+        }
+        
+        async function checkAllTables() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="loading">Listing all accessible tables...</div>';
+            
+            try {
+                // Get table information using Supabase's introspection
+                const { data, error } = await supabase.rpc('get_tables_list', {});
+                
+                if (error) {
+                    // If RPC doesn't exist, try a different approach
+                    resultsDiv.innerHTML = `
+                        <div class="error">
+                            <h3>Could not list tables automatically</h3>
+                            <p>Known tables in the system:</p>
+                            <ul>
+                                <li>patient_forms</li>
+                                <li>master_patients</li>
+                                <li>biosync_reports</li>
+                                <li>tt_intakes</li>
+                                <li>patient_check_ins</li>
+                                <li>appointments</li>
+                                <li>billing_inquiries</li>
+                                <li>marketing_campaigns</li>
+                            </ul>
+                        </div>
+                    `;
+                } else {
+                    let html = '<h2>Available Tables</h2>';
+                    html += '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+                    resultsDiv.innerHTML = html;
+                }
+            } catch (err) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${err.message}</div>`;
+            }
+        }
+        
+        // Check form on page load if ID is in URL
+        window.onload = function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const formId = urlParams.get('id');
+            if (formId) {
+                document.getElementById('formId').value = formId;
+                checkForm();
+            }
+        };
+    </script>
+</body>
+</html>

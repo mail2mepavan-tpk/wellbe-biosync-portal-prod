@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Silvio's Appointments - Simple</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 2rem; }
+        button { padding: 10px 20px; margin: 10px 5px; cursor: pointer; background: #3E5B3D; color: white; border: none; border-radius: 5px; }
+        .result { margin: 1rem 0; padding: 1rem; border: 1px solid #ddd; border-radius: 5px; }
+        .success { border-color: green; color: green; }
+        .error { border-color: red; color: red; }
+        .info { border-color: blue; color: blue; }
+        .appointment { background: #f9f9f9; padding: 10px; margin: 10px 0; border: 1px solid #ddd; border-radius: 5px; }
+        .recent { background: #e8f5e8; border-color: #4CAF50; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <h1>Check Silvio's Appointments - Simple Diagnostic</h1>
+    <p>Simple tool to find Silvio's appointments and patient record</p>
+    
+    <button onclick="checkSilvioByEmail()">Find Silvio's Appointments (by Email)</button>
+    <button onclick="checkSilvioPatientRecord()">Find Silvio's Patient Record</button>
+    <button onclick="checkRecentAppointments()">Show All Recent Appointments</button>
+    
+    <div id="results"></div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        async function checkSilvioByEmail() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Looking for Silvio\'s appointments by email...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .eq('email', 'sjc543@gmail.com')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                let html = `<div class="result info"><h3>📧 Found ${data.length} appointment(s) for sjc543@gmail.com</h3></div>`;
+                
+                if (data.length === 0) {
+                    html += `
+                        <div class="result error">
+                            <h3>❌ No Appointments Found</h3>
+                            <p>No appointments found for Silvio's email address.</p>
+                        </div>
+                    `;
+                } else {
+                    data.forEach((apt, index) => {
+                        const isRecent = new Date(apt.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000);
+                        const isOctober30 = apt.appointment_date?.includes('2025-10-30') || apt.start_time?.includes('2025-10-30');
+                        
+                        html += `
+                            <div class="appointment ${isRecent ? 'recent' : ''}">
+                                <h4>${isRecent ? '🔥 ' : ''}${isOctober30 ? '🎯 ' : ''}Appointment #${index + 1}</h4>
+                                <strong>Created:</strong> ${apt.created_at}<br>
+                                <strong>Status:</strong> ${apt.status}<br>
+                                <strong>Name:</strong> ${apt.first_name || 'N/A'} ${apt.last_name || 'N/A'}<br>
+                                <strong>Email:</strong> ${apt.email || 'N/A'}<br>
+                                <strong>Service:</strong> ${apt.service_name || 'N/A'}<br>
+                                <strong>Date:</strong> ${apt.appointment_date || 'N/A'}<br>
+                                <strong>Time:</strong> ${apt.appointment_time || 'N/A'}<br>
+                                <strong>Start Time (DB):</strong> ${apt.start_time || 'N/A'}<br>
+                                <strong>End Time (DB):</strong> ${apt.end_time || 'N/A'}<br>
+                                <strong>Location:</strong> ${apt.location || 'N/A'}<br>
+                                <strong>Patient ID:</strong> ${apt.patient_id || 'N/A'}<br>
+                                <strong>Appointment ID:</strong> ${apt.id}<br>
+                                ${isOctober30 ? '<strong style="color: orange;">🎯 THIS IS THE OCTOBER 30TH APPOINTMENT!</strong>' : ''}
+                            </div>
+                        `;
+                    });
+                }
+                
+                results.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Error</h3>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+
+        async function checkSilvioPatientRecord() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Looking for Silvio\'s patient record...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('email', 'sjc543@gmail.com');
+                
+                if (error) throw error;
+                
+                if (data.length === 0) {
+                    results.innerHTML = `
+                        <div class="result error">
+                            <h3>❌ Patient Record Not Found</h3>
+                            <p>No patient record found for sjc543@gmail.com in master_patients table.</p>
+                        </div>
+                    `;
+                } else {
+                    let html = `<div class="result success"><h3>✅ Found Silvio's Patient Record</h3></div>`;
+                    
+                    data.forEach((patient, index) => {
+                        html += `
+                            <div class="appointment">
+                                <h4>Patient Record #${index + 1}</h4>
+                                <strong>Patient ID (UUID):</strong> ${patient.id}<br>
+                                <strong>Client ID:</strong> ${patient.client_id || 'N/A'}<br>
+                                <strong>Legacy ID:</strong> ${patient.legacy_id || 'N/A'}<br>
+                                <strong>Name:</strong> ${patient.first_name} ${patient.last_name}<br>
+                                <strong>Email:</strong> ${patient.email}<br>
+                                <strong>Phone:</strong> ${patient.phone}<br>
+                                <strong>Status:</strong> ${patient.status || 'N/A'}<br>
+                                <strong>Date Added:</strong> ${patient.created_at}<br>
+                                <p><em>This is the UUID that appointments should be linked to!</em></p>
+                            </div>
+                        `;
+                    });
+                    
+                    results.innerHTML = html;
+                }
+                
+            } catch (error) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Error</h3>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+
+        async function checkRecentAppointments() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Loading recent appointments...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                let html = `<div class="result info"><h3>📅 Last 10 Appointments in Database</h3></div>`;
+                
+                data.forEach((apt, index) => {
+                    const isRecent = new Date(apt.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000);
+                    const isSilvio = apt.email === 'sjc543@gmail.com' || apt.first_name?.toLowerCase().includes('silvio');
+                    
+                    html += `
+                        <div class="appointment ${isRecent ? 'recent' : ''}" style="background: ${isSilvio ? '#d4edda' : '#f9f9f9'};">
+                            <h4>${isRecent ? '🔥 ' : ''}${isSilvio ? '👤 ' : ''}Appointment #${index + 1} ${isSilvio ? '(SILVIO)' : ''}</h4>
+                            <strong>Created:</strong> ${apt.created_at}<br>
+                            <strong>Status:</strong> ${apt.status}<br>
+                            <strong>Name:</strong> ${apt.first_name || 'N/A'} ${apt.last_name || 'N/A'}<br>
+                            <strong>Email:</strong> ${apt.email || 'N/A'}<br>
+                            <strong>Service:</strong> ${apt.service_name || 'N/A'}<br>
+                            <strong>Date:</strong> ${apt.appointment_date || 'N/A'}<br>
+                            <strong>Time:</strong> ${apt.appointment_time || 'N/A'}<br>
+                            <strong>Location:</strong> ${apt.location || 'N/A'}<br>
+                            <strong>Patient ID:</strong> ${apt.patient_id || 'N/A'}<br>
+                        </div>
+                    `;
+                });
+                
+                results.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Error</h3>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+    </script>
+</body>
+</html>

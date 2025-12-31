@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Patient Lookup</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        .result {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        .error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        .success {
+            background: #d1fae5;
+            color: #065f46;
+        }
+        input {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 300px;
+            margin-right: 10px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Patient Lookup Test</h1>
+    
+    <div>
+        <input type="text" id="searchTerm" placeholder="Search by name or email" value="silvio">
+        <button onclick="searchPatients()">Search Patients</button>
+        <button onclick="listAllPatients()">List First 20 Patients</button>
+        <button onclick="searchByFirstName()">Search First Name Only</button>
+        <button onclick="searchByLastName()">Search Last Name Only</button>
+    </div>
+    
+    <div id="result" class="result"></div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        function showResult(message, isError = false) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.textContent = message;
+            resultDiv.className = 'result ' + (isError ? 'error' : 'success');
+        }
+        
+        async function searchPatients() {
+            const searchTerm = document.getElementById('searchTerm').value.trim();
+            if (!searchTerm) {
+                showResult('Please enter a search term', true);
+                return;
+            }
+            
+            showResult('Searching...');
+            
+            try {
+                // First try exact email match
+                const { data: emailMatch, error: emailError } = await supabase
+                    .from('patients')
+                    .select('id, first_name, last_name, email, phone, created_at')
+                    .eq('email', searchTerm);
+                
+                if (emailMatch && emailMatch.length > 0) {
+                    showResult(`Found by email (exact match):\n\n${JSON.stringify(emailMatch, null, 2)}`);
+                    return;
+                }
+                
+                // Try partial email match
+                const { data: emailPartial, error: emailPartialError } = await supabase
+                    .from('patients')
+                    .select('id, first_name, last_name, email, phone, created_at')
+                    .ilike('email', `%${searchTerm}%`);
+                
+                if (emailPartial && emailPartial.length > 0) {
+                    showResult(`Found by email (partial match):\n\n${JSON.stringify(emailPartial, null, 2)}`);
+                    return;
+                }
+                
+                // Try name search with ilike
+                const { data: nameMatch, error: nameError } = await supabase
+                    .from('patients')
+                    .select('id, first_name, last_name, email, phone, created_at')
+                    .or(`first_name.ilike.%${searchTerm}%,last_name.ilike.%${searchTerm}%`);
+                
+                if (nameMatch && nameMatch.length > 0) {
+                    showResult(`Found by name:\n\nTotal: ${nameMatch.length} patients\n\n${JSON.stringify(nameMatch, null, 2)}`);
+                } else {
+                    showResult('No patients found', true);
+                }
+                
+            } catch (error) {
+                showResult(`Error: ${error.message}`, true);
+            }
+        }
+        
+        async function listAllPatients() {
+            showResult('Loading patients...');
+            
+            try {
+                const { data: patients, error } = await supabase
+                    .from('patients')
+                    .select('id, first_name, last_name, email, phone, created_at')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+                
+                if (error) throw error;
+                
+                if (patients && patients.length > 0) {
+                    showResult(`First 20 patients (newest first):\n\nTotal shown: ${patients.length}\n\n${JSON.stringify(patients, null, 2)}`);
+                } else {
+                    showResult('No patients found in database', true);
+                }
+                
+            } catch (error) {
+                showResult(`Error: ${error.message}`, true);
+            }
+        }
+        
+        async function searchByFirstName() {
+            const searchTerm = document.getElementById('searchTerm').value.trim();
+            if (!searchTerm) {
+                showResult('Please enter a search term', true);
+                return;
+            }
+            
+            showResult('Searching first names...');
+            
+            try {
+                const { data: patients, error } = await supabase
+                    .from('patients')
+                    .select('id, first_name, last_name, email, phone')
+                    .ilike('first_name', `%${searchTerm}%`);
+                
+                if (error) throw error;
+                
+                if (patients && patients.length > 0) {
+                    showResult(`Found by first name:\n\nTotal: ${patients.length} patients\n\n${JSON.stringify(patients, null, 2)}`);
+                } else {
+                    showResult('No patients found with that first name', true);
+                }
+                
+            } catch (error) {
+                showResult(`Error: ${error.message}`, true);
+            }
+        }
+        
+        async function searchByLastName() {
+            const searchTerm = document.getElementById('searchTerm').value.trim();
+            if (!searchTerm) {
+                showResult('Please enter a search term', true);
+                return;
+            }
+            
+            showResult('Searching last names...');
+            
+            try {
+                const { data: patients, error } = await supabase
+                    .from('patients')
+                    .select('id, first_name, last_name, email, phone')
+                    .ilike('last_name', `%${searchTerm}%`);
+                
+                if (error) throw error;
+                
+                if (patients && patients.length > 0) {
+                    showResult(`Found by last name:\n\nTotal: ${patients.length} patients\n\n${JSON.stringify(patients, null, 2)}`);
+                } else {
+                    showResult('No patients found with that last name', true);
+                }
+                
+            } catch (error) {
+                showResult(`Error: ${error.message}`, true);
+            }
+        }
+        
+        // Auto-search on load
+        window.onload = function() {
+            searchPatients();
+        };
+    </script>
+</body>
+</html>

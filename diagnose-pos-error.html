@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Diagnose POS Error</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .test-section { margin: 20px 0; padding: 10px; border: 1px solid #ccc; }
+        .result { background: #f0f0f0; padding: 10px; margin: 10px 0; }
+        .error { background: #fee; color: red; }
+        .success { background: #efe; color: green; }
+    </style>
+</head>
+<body>
+    <h1>Diagnose POS Order Creation Error</h1>
+    
+    <div class="test-section">
+        <h3>Test 1: Check Cafe Locations</h3>
+        <button onclick="testLocations()">Test Locations</button>
+        <div id="locationResult" class="result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h3>Test 2: Check Cafe Items for Birmingham</h3>
+        <button onclick="testItems()">Test Items</button>
+        <div id="itemResult" class="result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h3>Test 3: Find "Chips in a cup" Item</h3>
+        <button onclick="findChipsItem()">Find Chips Item</button>
+        <div id="chipsResult" class="result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h3>Test 4: Simple Order Creation Test</h3>
+        <button onclick="testSimpleOrder()">Test Simple Order</button>
+        <div id="orderResult" class="result"></div>
+    </div>
+
+    <script>
+        async function testLocations() {
+            const resultDiv = document.getElementById('locationResult');
+            resultDiv.innerHTML = 'Testing locations...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/get-cafe-locations');
+                const result = await response.json();
+                
+                resultDiv.className = 'result success';
+                resultDiv.innerHTML = `
+                    <strong>✓ Locations found:</strong><br>
+                    ${JSON.stringify(result, null, 2)}
+                `;
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `✗ Error: ${error.message}`;
+            }
+        }
+
+        async function testItems() {
+            const resultDiv = document.getElementById('itemResult');
+            resultDiv.innerHTML = 'Testing items...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/get-cafe-menu?location=BIRMINGHAM');
+                const result = await response.json();
+                
+                if (result.items && result.items.length > 0) {
+                    resultDiv.className = 'result success';
+                    resultDiv.innerHTML = `
+                        <strong>✓ Found ${result.items.length} items for Birmingham:</strong><br>
+                        First 3 items:<br>
+                        ${result.items.slice(0, 3).map(item => 
+                            `ID: ${item.id}, Name: "${item.name}", Price: $${(item.price_cents/100).toFixed(2)}`
+                        ).join('<br>')}
+                    `;
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.innerHTML = `✗ No items found for Birmingham`;
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `✗ Error: ${error.message}`;
+            }
+        }
+
+        async function findChipsItem() {
+            const resultDiv = document.getElementById('chipsResult');
+            resultDiv.innerHTML = 'Looking for Chips item...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/get-cafe-menu?location=BIRMINGHAM');
+                const result = await response.json();
+                
+                const chipsItem = result.items?.find(item => 
+                    item.name.toLowerCase().includes('chips')
+                );
+                
+                if (chipsItem) {
+                    resultDiv.className = 'result success';
+                    resultDiv.innerHTML = `
+                        <strong>✓ Found chips item:</strong><br>
+                        ID: ${chipsItem.id}<br>
+                        Name: "${chipsItem.name}"<br>
+                        Price: $${(chipsItem.price_cents/100).toFixed(2)}<br>
+                        Full data: ${JSON.stringify(chipsItem, null, 2)}
+                    `;
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.innerHTML = `✗ No chips item found. Available items: ${result.items?.map(i => i.name).join(', ')}`;
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `✗ Error: ${error.message}`;
+            }
+        }
+
+        async function testSimpleOrder() {
+            const resultDiv = document.getElementById('orderResult');
+            resultDiv.innerHTML = 'Testing simple order creation...';
+            
+            try {
+                // First get a real item ID
+                const menuResponse = await fetch('/.netlify/functions/get-cafe-menu?location=BIRMINGHAM');
+                const menuResult = await menuResponse.json();
+                
+                if (!menuResult.items || menuResult.items.length === 0) {
+                    throw new Error('No items available for testing');
+                }
+                
+                const testItem = menuResult.items[0];
+                
+                const testData = {
+                    location: 'BIRMINGHAM',
+                    items: [{
+                        item_id: testItem.id,
+                        quantity: 1,
+                        modifiers: []
+                    }],
+                    customer: {
+                        name: 'Test Customer',
+                        phone: '123-456-7890'
+                    },
+                    notes: 'Diagnostic test order',
+                    service_type: 'for_here',
+                    preparation_time: 'now',
+                    prep_time_display: 'Prepare Now',
+                    channel: 'pos'
+                };
+
+                const response = await fetch('/.netlify/functions/cafe-pos-order-create', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(testData)
+                });
+
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    resultDiv.className = 'result success';
+                    resultDiv.innerHTML = `
+                        <strong>✓ Order creation successful!</strong><br>
+                        Using item: ${testItem.name} (ID: ${testItem.id})<br>
+                        Order number: ${result.order?.order_number}<br>
+                        Status: ${result.order?.status}
+                    `;
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.innerHTML = `
+                        <strong>✗ Order creation failed:</strong><br>
+                        Status: ${response.status}<br>
+                        Error: ${result.error || 'Unknown error'}<br>
+                        Details: ${result.details || 'No details'}
+                    `;
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `✗ Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>

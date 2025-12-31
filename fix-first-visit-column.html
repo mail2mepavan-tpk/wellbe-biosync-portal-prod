@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix First Visit Column - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f0f2f5;
+        }
+        .container {
+            background: white;
+            border-radius: 12px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            margin-bottom: 10px;
+        }
+        .status {
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+            font-family: monospace;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #553C9A;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .sql-code {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 6px;
+            padding: 15px;
+            font-family: monospace;
+            font-size: 14px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>Fix First Visit Column</h1>
+        <p>This tool will add the missing 'first_visit' column to the patient_check_ins table so you can update first visit status from the front desk dashboard.</p>
+        
+        <div id="status" class="status info">
+            Ready to check and fix the database...
+        </div>
+        
+        <div class="sql-code">
+            ALTER TABLE patient_check_ins
+            ADD COLUMN IF NOT EXISTS first_visit text DEFAULT 'NO';
+        </div>
+        
+        <button onclick="checkColumn()">Check if Column Exists</button>
+        <button onclick="addColumn()">Add First Visit Column</button>
+        <button onclick="window.location.href='/staff/front-desk-dashboard.html'">Back to Dashboard</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+        
+        async function checkColumn() {
+            const statusEl = document.getElementById('status');
+            const resultsEl = document.getElementById('results');
+            
+            statusEl.className = 'status info';
+            statusEl.textContent = 'Checking database schema...';
+            
+            try {
+                // Try to query the first_visit column
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('id, first_visit')
+                    .limit(1);
+                
+                if (error) {
+                    if (error.message.includes('first_visit')) {
+                        statusEl.className = 'status error';
+                        statusEl.textContent = 'Column does not exist. Click "Add First Visit Column" to fix.';
+                        resultsEl.innerHTML = `<p><strong>Error details:</strong> ${error.message}</p>`;
+                    } else {
+                        throw error;
+                    }
+                } else {
+                    statusEl.className = 'status success';
+                    statusEl.textContent = '✓ Column already exists! The first_visit field should work now.';
+                    resultsEl.innerHTML = `<p>The column exists. If you're still having issues, try refreshing the front desk dashboard.</p>`;
+                }
+            } catch (err) {
+                statusEl.className = 'status error';
+                statusEl.textContent = 'Error checking database: ' + err.message;
+            }
+        }
+        
+        async function addColumn() {
+            const statusEl = document.getElementById('status');
+            const resultsEl = document.getElementById('results');
+            
+            statusEl.className = 'status info';
+            statusEl.textContent = 'Adding first_visit column...';
+            
+            try {
+                // Note: This approach attempts to use the column to trigger its creation
+                // In a production environment, you'd run the SQL migration directly
+                const { error: checkError } = await supabase
+                    .from('patient_check_ins')
+                    .select('first_visit')
+                    .limit(1);
+                
+                if (checkError && checkError.message.includes('first_visit')) {
+                    // Column doesn't exist, inform user to run SQL manually
+                    statusEl.className = 'status error';
+                    statusEl.innerHTML = `
+                        <strong>Manual Action Required:</strong><br>
+                        The column needs to be added via SQL. Please run this SQL command in your Supabase SQL Editor:<br><br>
+                        <code>ALTER TABLE patient_check_ins ADD COLUMN IF NOT EXISTS first_visit text DEFAULT 'NO';</code>
+                    `;
+                    
+                    resultsEl.innerHTML = `
+                        <h3>How to add the column:</h3>
+                        <ol>
+                            <li>Go to your Supabase dashboard</li>
+                            <li>Navigate to SQL Editor</li>
+                            <li>Copy and run the SQL command shown above</li>
+                            <li>Come back here and click "Check if Column Exists" to verify</li>
+                        </ol>
+                        <p>Or run the full migration script located at: <code>/sql/add-missing-patient-checkin-columns.sql</code></p>
+                    `;
+                } else {
+                    // Column already exists
+                    statusEl.className = 'status success';
+                    statusEl.textContent = '✓ Column already exists! No action needed.';
+                    resultsEl.innerHTML = `<p>The first_visit column is already in your database. You can now use it from the front desk dashboard.</p>`;
+                }
+            } catch (err) {
+                statusEl.className = 'status error';
+                statusEl.textContent = 'Error: ' + err.message;
+            }
+        }
+        
+        // Check on page load
+        window.addEventListener('load', () => {
+            checkColumn();
+        });
+    </script>
+</body>
+</html>

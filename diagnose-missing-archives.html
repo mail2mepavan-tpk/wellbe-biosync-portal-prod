@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Diagnose Missing Archives</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; max-width: 1200px; margin: 0 auto; }
+        .diagnostic { background: #f0f0f0; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .found { background: #d4edda; border: 1px solid #28a745; }
+        .missing { background: #f8d7da; border: 1px solid #dc3545; }
+        .partial { background: #fff3cd; border: 1px solid #ffc107; }
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #f5f5f5; }
+        .key-list { font-size: 12px; color: #666; }
+        button { padding: 10px 20px; margin: 10px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+    </style>
+</head>
+<body>
+    <h1>Archive Diagnostic Tool</h1>
+    
+    <button onclick="runDiagnostic()">Run Full Diagnostic</button>
+    <button onclick="fixMissingArchives()">Attempt to Fix Missing Archives</button>
+    
+    <div id="results"></div>
+    
+    <script>
+        function runDiagnostic() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>Running diagnostic...</h2>';
+            
+            // Dates to check
+            const dates = ['2025-08-04', '2025-08-05', '2025-08-06'];
+            const locations = ['Birmingham', 'Berkley', 'UWM'];
+            
+            let html = '<h2>Archive Status by Date and Location</h2>';
+            html += '<table>';
+            html += '<tr><th>Date</th><th>Location</th><th>Status</th><th>Patient Count</th><th>Archive Keys Found</th></tr>';
+            
+            dates.forEach(date => {
+                locations.forEach(location => {
+                    const status = checkArchiveStatus(date, location);
+                    const rowClass = status.count > 0 ? 'found' : 'missing';
+                    
+                    html += `<tr class="${rowClass}">`;
+                    html += `<td>${date}</td>`;
+                    html += `<td>${location}</td>`;
+                    html += `<td>${status.count > 0 ? '✅ Found' : '❌ Missing'}</td>`;
+                    html += `<td>${status.count}</td>`;
+                    html += `<td class="key-list">${status.keys.join(', ') || 'None'}</td>`;
+                    html += '</tr>';
+                });
+            });
+            
+            html += '</table>';
+            
+            // Check for orphaned data
+            html += '<h2>Orphaned Archive Keys</h2>';
+            const orphaned = findOrphanedArchives();
+            if (orphaned.length > 0) {
+                html += '<div class="diagnostic partial">';
+                html += '<p>Found archive keys that don\'t match expected patterns:</p>';
+                html += '<ul>';
+                orphaned.forEach(key => {
+                    html += `<li>${key}</li>`;
+                });
+                html += '</ul>';
+                html += '</div>';
+            } else {
+                html += '<div class="diagnostic found">No orphaned archives found.</div>';
+            }
+            
+            // Check allCheckins
+            html += '<h2>Current allCheckins Data</h2>';
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const checkinsByDate = {};
+            
+            allCheckins.forEach(checkin => {
+                const date = checkin.dateIn || checkin.date_in;
+                const location = checkin.location;
+                if (date) {
+                    const key = `${date}_${location}`;
+                    checkinsByDate[key] = (checkinsByDate[key] || 0) + 1;
+                }
+            });
+            
+            html += '<div class="diagnostic">';
+            html += `<p>Total patients in allCheckins: ${allCheckins.length}</p>`;
+            html += '<table>';
+            html += '<tr><th>Date</th><th>Location</th><th>Count</th></tr>';
+            Object.entries(checkinsByDate).sort().forEach(([key, count]) => {
+                const [date, location] = key.split('_');
+                html += `<tr><td>${date}</td><td>${location}</td><td>${count}</td></tr>`;
+            });
+            html += '</table>';
+            html += '</div>';
+            
+            results.innerHTML = html;
+        }
+        
+        function checkArchiveStatus(date, location) {
+            const keysToCheck = [
+                `accounting_archive_${location}_${date}`,
+                `accounting_archive_${date}`,
+                `archive_${location}_${date}`,
+                `archive_${date}_${location}`,
+                `archive_${date}`,
+                `daily_report_${location}_${date}`,
+                `daily_report_${date}`,
+                `accounting_export_${date}`,
+                `accounting_final_${date}`,
+                `archive_${date}_ALL_LOCATIONS`
+            ];
+            
+            let totalCount = 0;
+            const foundKeys = [];
+            
+            keysToCheck.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        const checkins = parsed.checkins || parsed.patients || (Array.isArray(parsed) ? parsed : []);
+                        
+                        // Count only patients for this location
+                        const locationCount = checkins.filter(c => {
+                            const patientLocation = c.location || parsed.location_name;
+                            return patientLocation === location || !patientLocation;
+                        }).length;
+                        
+                        if (locationCount > 0) {
+                            totalCount += locationCount;
+                            foundKeys.push(`${key} (${locationCount})`);
+                        }
+                    } catch (e) {
+                        console.error(`Error parsing ${key}:`, e);
+                    }
+                }
+            });
+            
+            return { count: totalCount, keys: foundKeys };
+        }
+        
+        function findOrphanedArchives() {
+            const keys = Object.keys(localStorage);
+            const orphaned = [];
+            const expectedPatterns = [
+                /^accounting_archive_/,
+                /^archive_\d{4}-\d{2}-\d{2}/,
+                /^daily_report_/,
+                /^accounting_export_/,
+                /^accounting_final_/
+            ];
+            
+            keys.forEach(key => {
+                // Check if it looks like an archive key but doesn't match expected patterns
+                if (key.includes('archive') || key.includes('report') || key.includes('accounting')) {
+                    let matches = false;
+                    expectedPatterns.forEach(pattern => {
+                        if (pattern.test(key)) matches = true;
+                    });
+                    
+                    if (!matches && key.includes('2025-08')) {
+                        orphaned.push(key);
+                    }
+                }
+            });
+            
+            return orphaned;
+        }
+        
+        function fixMissingArchives() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>Attempting to fix missing archives...</h2>';
+            
+            let html = '<div class="diagnostic">';
+            
+            // Try to reconstruct archives from allCheckins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const checkinsByDateLocation = {};
+            
+            allCheckins.forEach(checkin => {
+                const date = checkin.dateIn || checkin.date_in;
+                const location = checkin.location;
+                
+                if (date && location) {
+                    const key = `${date}_${location}`;
+                    if (!checkinsByDateLocation[key]) {
+                        checkinsByDateLocation[key] = [];
+                    }
+                    checkinsByDateLocation[key].push(checkin);
+                }
+            });
+            
+            html += '<h3>Reconstructing archives from allCheckins data:</h3>';
+            html += '<ul>';
+            
+            Object.entries(checkinsByDateLocation).forEach(([key, checkins]) => {
+                const [date, location] = key.split('_');
+                
+                // Create a proper archive structure
+                const archive = {
+                    date: date,
+                    location_name: location,
+                    checkins: checkins,
+                    created_at: new Date().toISOString(),
+                    source: 'reconstructed_from_allCheckins'
+                };
+                
+                // Save as accounting_archive for compatibility
+                const archiveKey = `accounting_archive_${location}_${date}`;
+                try {
+                    localStorage.setItem(archiveKey, JSON.stringify(archive));
+                    html += `<li>✅ Created ${archiveKey} with ${checkins.length} patients</li>`;
+                } catch (e) {
+                    html += `<li>❌ Failed to create ${archiveKey}: ${e.message}</li>`;
+                }
+            });
+            
+            html += '</ul>';
+            html += '<p><strong>Refresh the archive viewer to see the reconstructed archives.</strong></p>';
+            html += '</div>';
+            
+            results.innerHTML += html;
+            
+            // Run diagnostic again to show new status
+            setTimeout(runDiagnostic, 1000);
+        }
+        
+        // Run diagnostic on load
+        window.addEventListener('DOMContentLoaded', runDiagnostic);
+    </script>
+</body>
+</html>

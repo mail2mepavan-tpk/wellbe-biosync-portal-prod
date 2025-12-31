@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Search All Patients</title>
+    <style>
+        body { font-family: Arial; padding: 20px; }
+        button { padding: 10px 20px; margin: 5px; background: #2196F3; color: white; border: none; cursor: pointer; }
+        input { padding: 8px; margin: 5px; width: 200px; }
+        #output { background: #f0f0f0; padding: 20px; margin-top: 20px; font-family: monospace; white-space: pre; overflow: auto; max-height: 600px; }
+        .highlight { background: yellow; }
+    </style>
+</head>
+<body>
+    <h1>Search All Patients</h1>
+    <input type="text" id="searchTerm" placeholder="Search name (e.g. LAMIA)" value="LAMIA">
+    <button onclick="searchAll()">Search All Names</button>
+    <button onclick="showToday()">Show Today's Birmingham Patients</button>
+    <button onclick="showBirminghamKeys()">Show Birmingham Storage Keys</button>
+    <div id="output">Enter a search term and click Search...</div>
+    
+    <script>
+        function searchAll() {
+            const out = document.getElementById('output');
+            const searchTerm = document.getElementById('searchTerm').value.toUpperCase();
+            out.textContent = 'Searching for: ' + searchTerm + '\n\n';
+            
+            const allCheckins = localStorage.getItem('allCheckins');
+            if (!allCheckins) {
+                out.textContent = 'No allCheckins found!';
+                return;
+            }
+            
+            try {
+                const data = JSON.parse(allCheckins);
+                const matches = data.filter(c => 
+                    c.name && c.name.toUpperCase().includes(searchTerm)
+                );
+                
+                out.textContent += 'Total patients in system: ' + data.length + '\n';
+                out.textContent += 'Found ' + matches.length + ' matches for "' + searchTerm + '"\n\n';
+                
+                if (matches.length > 0) {
+                    // Group by date
+                    const byDate = {};
+                    matches.forEach(m => {
+                        const date = m.dateIn || 'No date';
+                        if (!byDate[date]) byDate[date] = [];
+                        byDate[date].push(m);
+                    });
+                    
+                    Object.keys(byDate).sort().reverse().forEach(date => {
+                        out.textContent += '=== ' + date + ' ===\n';
+                        byDate[date].forEach(entry => {
+                            out.textContent += '  Name: ' + entry.name + '\n';
+                            out.textContent += '  Location: ' + entry.location + '\n';
+                            out.textContent += '  Time: ' + entry.timeIn + '\n';
+                            out.textContent += '  Phone: ' + (entry.phone || 'No phone') + '\n';
+                            out.textContent += '  ID: ' + entry.id + '\n\n';
+                        });
+                    });
+                } else {
+                    // Show some sample names
+                    out.textContent += '\nShowing first 10 patient names as examples:\n';
+                    data.slice(0, 10).forEach((p, i) => {
+                        out.textContent += (i+1) + '. ' + p.name + ' (' + p.location + ', ' + p.dateIn + ')\n';
+                    });
+                }
+            } catch (e) {
+                out.textContent = 'Error: ' + e.message;
+            }
+        }
+        
+        function showToday() {
+            const out = document.getElementById('output');
+            const today = new Date().toISOString().split('T')[0];
+            out.textContent = 'Birmingham patients for ' + today + ':\n\n';
+            
+            const allCheckins = localStorage.getItem('allCheckins');
+            if (!allCheckins) {
+                out.textContent = 'No allCheckins found!';
+                return;
+            }
+            
+            try {
+                const data = JSON.parse(allCheckins);
+                const todayBirmingham = data.filter(c => 
+                    c.dateIn === today && c.location === 'Birmingham'
+                );
+                
+                out.textContent += 'Found ' + todayBirmingham.length + ' patients:\n\n';
+                
+                todayBirmingham.forEach((p, i) => {
+                    out.textContent += (i+1) + '. ' + p.name + '\n';
+                    out.textContent += '   Time: ' + p.timeIn + '\n';
+                    out.textContent += '   Phone: ' + (p.phone || 'No phone') + '\n';
+                    out.textContent += '   Services: ' + (p.service1 || '-') + ', ' + (p.service2 || '-') + '\n\n';
+                });
+                
+                // Check if any contain LAMIA
+                const lamiaLike = todayBirmingham.filter(p => 
+                    p.name && (p.name.includes('LAMIA') || p.name.includes('Lamia'))
+                );
+                if (lamiaLike.length > 0) {
+                    out.textContent += '\nFound entries containing LAMIA:\n';
+                    lamiaLike.forEach(p => {
+                        out.textContent += '  >>> ' + p.name + ' <<<\n';
+                    });
+                }
+            } catch (e) {
+                out.textContent = 'Error: ' + e.message;
+            }
+        }
+        
+        function showBirminghamKeys() {
+            const out = document.getElementById('output');
+            out.textContent = 'Checking Birmingham-related storage keys:\n\n';
+            
+            const keys = Object.keys(localStorage);
+            const birminghamKeys = keys.filter(k => 
+                k.includes('Birmingham') || k.includes('checkins_')
+            );
+            
+            out.textContent += 'Found ' + birminghamKeys.length + ' Birmingham keys:\n\n';
+            
+            birminghamKeys.forEach(key => {
+                const value = localStorage.getItem(key);
+                out.textContent += 'Key: ' + key + '\n';
+                
+                try {
+                    if (value && value.startsWith('[')) {
+                        const data = JSON.parse(value);
+                        out.textContent += '  Type: Array with ' + data.length + ' items\n';
+                        if (data.length > 0 && data[0].name) {
+                            out.textContent += '  First patient: ' + data[0].name + '\n';
+                        }
+                    } else {
+                        out.textContent += '  Value: ' + (value ? value.substring(0, 50) + '...' : 'empty') + '\n';
+                    }
+                } catch (e) {
+                    out.textContent += '  Value: ' + (value ? value.substring(0, 50) + '...' : 'empty') + '\n';
+                }
+                out.textContent += '\n';
+            });
+            
+            // Also check today's specific key
+            const today = new Date().toISOString().split('T')[0];
+            const todayKey = 'checkins_Birmingham_' + today;
+            out.textContent += '\nChecking today\'s key: ' + todayKey + '\n';
+            const todayData = localStorage.getItem(todayKey);
+            if (todayData) {
+                out.textContent += 'EXISTS! Data present for today.\n';
+            } else {
+                out.textContent += 'MISSING! This is why sync is not working.\n';
+            }
+        }
+        
+        // Auto-search on load
+        setTimeout(showToday, 100);
+    </script>
+</body>
+</html>

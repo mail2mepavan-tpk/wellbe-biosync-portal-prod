@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Services - Be Well LifeStyle Centers</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .service { border: 1px solid #ddd; margin: 10px 0; padding: 15px; border-radius: 5px; }
+        .error { color: red; }
+        .success { color: green; }
+        button { background: #3E5B3D; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin: 5px; }
+        button:hover { background: #2d4329; }
+        pre { background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>Services Debug Tool</h1>
+    <p>This tool helps debug why massage services aren't showing up in the booking system.</p>
+    
+    <div>
+        <button onclick="loadAllServices()">Load All Services</button>
+        <button onclick="loadBookableServices()">Load Bookable Services</button>
+        <button onclick="addMissingColumns()">Add Missing Columns</button>
+        <button onclick="createSampleServices()">Create Sample Services</button>
+    </div>
+    
+    <div id="results"></div>
+    
+    <script src="/config.js"></script>
+    <script>
+        let supabase;
+        
+        // Initialize Supabase
+        window.addEventListener('load', () => {
+            try {
+                if (typeof config !== 'undefined' && config.api && config.api.supabase) {
+                    const { createClient } = window.supabase;
+                    supabase = createClient(config.api.supabase.url, config.api.supabase.anonKey);
+                    log('✅ Supabase initialized successfully');
+                } else {
+                    log('❌ Config not found', 'error');
+                }
+            } catch (error) {
+                log('❌ Supabase initialization failed: ' + error.message, 'error');
+            }
+        });
+        
+        function log(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = type;
+            div.innerHTML = message;
+            document.getElementById('results').appendChild(div);
+        }
+        
+        async function loadAllServices() {
+            try {
+                log('<h3>🔍 Loading ALL services from database...</h3>');
+                
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .order('name');
+                    
+                if (error) {
+                    log('❌ Error: ' + error.message, 'error');
+                    return;
+                }
+                
+                log(`📊 Found ${services.length} total services:`);
+                
+                services.forEach((service, index) => {
+                    log(`
+                        <div class="service">
+                            <strong>${index + 1}. ${service.name}</strong><br>
+                            Category: ${service.category || 'N/A'}<br>
+                            Active: ${service.is_active !== undefined ? service.is_active : 'Column missing'}<br>
+                            Online Booking: ${service.allow_online_booking !== undefined ? service.allow_online_booking : 'Column missing'}<br>
+                            Sort Order: ${service.sort_order || 'N/A'}<br>
+                            ID: ${service.id}<br>
+                            <details>
+                                <summary>Full Data</summary>
+                                <pre>${JSON.stringify(service, null, 2)}</pre>
+                            </details>
+                        </div>
+                    `);
+                });
+                
+            } catch (error) {
+                log('❌ Error loading services: ' + error.message, 'error');
+            }
+        }
+        
+        async function loadBookableServices() {
+            try {
+                log('<h3>🔍 Loading BOOKABLE services (booking system query)...</h3>');
+                
+                // Try the same query as the booking system
+                let { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .eq('allow_online_booking', true)
+                    .order('sort_order');
+                
+                if (error) {
+                    log('❌ First query failed: ' + error.message, 'error');
+                    
+                    // Try fallback query
+                    const fallbackResult = await supabase
+                        .from('services')
+                        .select('*')
+                        .eq('is_active', true)
+                        .order('name');
+                    
+                    services = fallbackResult.data;
+                    error = fallbackResult.error;
+                    
+                    if (error) {
+                        log('❌ Fallback query failed: ' + error.message, 'error');
+                        return;
+                    }
+                    
+                    log('✅ Fallback query succeeded');
+                }
+                
+                log(`📊 Found ${services.length} bookable services:`);
+                
+                if (services.length === 0) {
+                    log('⚠️ No bookable services found! This explains why massage isn\'t showing up.', 'error');
+                } else {
+                    services.forEach((service, index) => {
+                        log(`
+                            <div class="service">
+                                <strong>${index + 1}. ${service.name}</strong><br>
+                                Category: ${service.category}<br>
+                                This service WOULD show up in booking system ✅
+                            </div>
+                        `);
+                    });
+                }
+                
+            } catch (error) {
+                log('❌ Error loading bookable services: ' + error.message, 'error');
+            }
+        }
+        
+        async function addMissingColumns() {
+            try {
+                log('<h3>🔧 Adding missing columns to services table...</h3>');
+                
+                // This would typically be done with a database migration
+                // For now, just show what needs to be done
+                log(`
+                    <div class="service">
+                        <strong>SQL to run:</strong><br>
+                        <pre>
+ALTER TABLE services 
+ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true,
+ADD COLUMN IF NOT EXISTS allow_online_booking BOOLEAN DEFAULT true,
+ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;
+
+UPDATE services 
+SET is_active = true, 
+    allow_online_booking = true,
+    sort_order = CASE 
+        WHEN name ILIKE '%massage%' THEN 1
+        WHEN name ILIKE '%chiropractic%' THEN 2
+        ELSE 99
+    END
+WHERE is_active IS NULL OR allow_online_booking IS NULL;
+                        </pre>
+                        <p>⚠️ This SQL needs to be run directly on the database.</p>
+                    </div>
+                `);
+                
+            } catch (error) {
+                log('❌ Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function createSampleServices() {
+            try {
+                log('<h3>➕ Creating sample services...</h3>');
+                
+                const sampleServices = [
+                    {
+                        name: 'Therapeutic Massage',
+                        category: 'Massage',
+                        description: 'Professional therapeutic massage to reduce tension and promote wellness.',
+                        variations: [
+                            {"name": "30 Minutes", "duration": 30, "price": 80},
+                            {"name": "60 Minutes", "duration": 60, "price": 120},
+                            {"name": "90 Minutes", "duration": 90, "price": 180}
+                        ],
+                        assigned_staff: [],
+                        is_active: true,
+                        allow_online_booking: true,
+                        sort_order: 1
+                    },
+                    {
+                        name: 'Chiropractic Adjustment',
+                        category: 'Chiropractic',
+                        description: 'Professional chiropractic adjustment to restore proper spinal alignment.',
+                        variations: [
+                            {"name": "Quick Adjustment", "duration": 15, "price": 75},
+                            {"name": "Comprehensive Treatment", "duration": 45, "price": 180}
+                        ],
+                        assigned_staff: [],
+                        is_active: true,
+                        allow_online_booking: true,
+                        sort_order: 2
+                    }
+                ];
+                
+                for (const service of sampleServices) {
+                    const { data, error } = await supabase
+                        .from('services')
+                        .upsert(service, { onConflict: 'name' });
+                    
+                    if (error) {
+                        log(`❌ Error creating ${service.name}: ${error.message}`, 'error');
+                    } else {
+                        log(`✅ Created/updated: ${service.name}`, 'success');
+                    }
+                }
+                
+                log('🎉 Sample services creation completed!', 'success');
+                
+            } catch (error) {
+                log('❌ Error creating sample services: ' + error.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

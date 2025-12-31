@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Service Database Tables</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .warning { background-color: #fff3cd; color: #856404; border: 1px solid #ffeaa7; }
+        .info { background-color: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+        button {
+            background: #2196f3;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover { background: #1976d2; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Service Database Tables Verification</h1>
+        <p>This tool verifies the service-related database tables and identifies missing components.</p>
+        
+        <div style="margin: 20px 0;">
+            <button onclick="verifyServiceTables()" id="verifyBtn">🔍 Verify Service Tables</button>
+            <button onclick="testServiceAddons()" id="testBtn">🧪 Test Service Add-ons</button>
+            <button onclick="createSampleAddon()" id="sampleBtn">📝 Create Sample Add-on</button>
+        </div>
+
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function addResult(message, type = 'info') {
+            const resultsDiv = document.getElementById('results');
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+            resultsDiv.appendChild(statusDiv);
+        }
+
+        async function verifyServiceTables() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🔍 Verifying service-related database tables...', 'info');
+            
+            const serviceTables = [
+                {
+                    name: 'services',
+                    description: 'Main services table',
+                    required: true
+                },
+                {
+                    name: 'service_addons',
+                    description: 'Service add-ons and extras',
+                    required: true
+                },
+                {
+                    name: 'service_locations',
+                    description: 'Service location assignments',
+                    required: false
+                },
+                {
+                    name: 'service_categories',
+                    description: 'Service categorization',
+                    required: false
+                },
+                {
+                    name: 'staff',
+                    description: 'Staff/practitioners table',
+                    required: true
+                }
+            ];
+
+            let tableHTML = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Table Name</th>
+                            <th>Status</th>
+                            <th>Description</th>
+                            <th>Row Count</th>
+                            <th>Columns</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            for (const table of serviceTables) {
+                try {
+                    const { data, error, count } = await supabaseClient
+                        .from(table.name)
+                        .select('*', { count: 'exact', head: true });
+                    
+                    if (error) {
+                        if (error.code === 'PGRST204' || error.message.includes('does not exist')) {
+                            tableHTML += `
+                                <tr>
+                                    <td><strong>${table.name}</strong></td>
+                                    <td><span class="status error">❌ Missing</span></td>
+                                    <td>${table.description}</td>
+                                    <td>-</td>
+                                    <td>-</td>
+                                </tr>
+                            `;
+                        } else {
+                            tableHTML += `
+                                <tr>
+                                    <td><strong>${table.name}</strong></td>
+                                    <td><span class="status error">❌ Error</span></td>
+                                    <td>${table.description}</td>
+                                    <td>-</td>
+                                    <td>${error.message}</td>
+                                </tr>
+                            `;
+                        }
+                        continue;
+                    }
+                    
+                    // Try to get column information
+                    const { data: sampleData } = await supabaseClient
+                        .from(table.name)
+                        .select('*')
+                        .limit(1);
+                    
+                    const columns = sampleData && sampleData.length > 0 
+                        ? Object.keys(sampleData[0]).join(', ')
+                        : 'Empty table';
+                    
+                    tableHTML += `
+                        <tr>
+                            <td><strong>${table.name}</strong></td>
+                            <td><span class="status success">✅ Exists</span></td>
+                            <td>${table.description}</td>
+                            <td>${count || 0}</td>
+                            <td>${columns}</td>
+                        </tr>
+                    `;
+                    
+                } catch (err) {
+                    tableHTML += `
+                        <tr>
+                            <td><strong>${table.name}</strong></td>
+                            <td><span class="status error">💥 Exception</span></td>
+                            <td>${table.description}</td>
+                            <td>-</td>
+                            <td>${err.message}</td>
+                        </tr>
+                    `;
+                }
+            }
+
+            tableHTML += `
+                    </tbody>
+                </table>
+            `;
+
+            addResult(tableHTML, 'info');
+        }
+
+        async function testServiceAddons() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🧪 Testing service_addons table functionality...', 'info');
+            
+            // Check if table exists
+            try {
+                const { data, error } = await supabaseClient
+                    .from('service_addons')
+                    .select('*')
+                    .limit(1);
+                
+                if (error) {
+                    if (error.code === 'PGRST204' || error.message.includes('does not exist')) {
+                        addResult('❌ service_addons table does not exist', 'error');
+                        addResult('💡 You need to run the fix-service-addons-table.sql script in Supabase', 'warning');
+                        return;
+                    } else {
+                        addResult(`❌ service_addons table error: ${error.message}`, 'error');
+                        return;
+                    }
+                }
+                
+                addResult('✅ service_addons table exists', 'success');
+                
+                // Get services to test with
+                const { data: services } = await supabaseClient
+                    .from('services')
+                    .select('id, name')
+                    .limit(5);
+                
+                if (!services || services.length === 0) {
+                    addResult('⚠️ No services found to test add-ons with', 'warning');
+                    return;
+                }
+                
+                addResult(`📋 Found ${services.length} services to test with:`, 'info');
+                services.forEach(service => {
+                    addResult(`&nbsp;&nbsp;• ${service.name} (${service.id})`, 'info');
+                });
+                
+                // Test basic operations
+                addResult('\n🧪 Testing basic add-on operations...', 'info');
+                
+                // Test INSERT
+                const testService = services[0];
+                const { data: addon, error: insertError } = await supabaseClient
+                    .from('service_addons')
+                    .insert([{
+                        service_id: testService.id,
+                        name: 'TEST Add-on',
+                        description: 'Test add-on for verification',
+                        price_cents: 1500,
+                        sort_order: 999,
+                        is_active: false
+                    }])
+                    .select()
+                    .single();
+                
+                if (insertError) {
+                    addResult(`❌ INSERT test failed: ${insertError.message}`, 'error');
+                } else {
+                    addResult(`✅ INSERT test successful`, 'success');
+                    
+                    // Test UPDATE
+                    const { error: updateError } = await supabaseClient
+                        .from('service_addons')
+                        .update({ name: 'TEST Add-on UPDATED' })
+                        .eq('id', addon.id);
+                    
+                    if (updateError) {
+                        addResult(`❌ UPDATE test failed: ${updateError.message}`, 'error');
+                    } else {
+                        addResult(`✅ UPDATE test successful`, 'success');
+                    }
+                    
+                    // Test SELECT with JOIN
+                    const { data: joinData, error: joinError } = await supabaseClient
+                        .from('service_addons')
+                        .select(`
+                            *,
+                            services(name)
+                        `)
+                        .eq('id', addon.id)
+                        .single();
+                    
+                    if (joinError) {
+                        addResult(`❌ JOIN test failed: ${joinError.message}`, 'error');
+                    } else {
+                        addResult(`✅ JOIN test successful - service: ${joinData.services.name}`, 'success');
+                    }
+                    
+                    // Cleanup
+                    await supabaseClient
+                        .from('service_addons')
+                        .delete()
+                        .eq('id', addon.id);
+                    
+                    addResult(`🧹 Test data cleaned up`, 'info');
+                }
+                
+            } catch (err) {
+                addResult(`💥 Test exception: ${err.message}`, 'error');
+            }
+        }
+
+        async function createSampleAddon() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('📝 Creating sample service add-on...', 'info');
+            
+            try {
+                // Get a service to add to
+                const { data: services } = await supabaseClient
+                    .from('services')
+                    .select('id, name')
+                    .limit(1);
+                
+                if (!services || services.length === 0) {
+                    addResult('❌ No services found to add add-on to', 'error');
+                    return;
+                }
+                
+                const service = services[0];
+                
+                const { data: addon, error } = await supabaseClient
+                    .from('service_addons')
+                    .insert([{
+                        service_id: service.id,
+                        name: 'Extended Session',
+                        description: 'Additional 30 minutes',
+                        price_cents: 5000,
+                        sort_order: 1,
+                        is_active: true,
+                        is_required: false,
+                        max_quantity: 2
+                    }])
+                    .select()
+                    .single();
+                
+                if (error) {
+                    addResult(`❌ Failed to create sample add-on: ${error.message}`, 'error');
+                } else {
+                    addResult(`✅ Sample add-on created successfully!`, 'success');
+                    addResult(`📋 Add-on details:`, 'info');
+                    addResult(`&nbsp;&nbsp;• Name: ${addon.name}`, 'info');
+                    addResult(`&nbsp;&nbsp;• Price: $${(addon.price_cents / 100).toFixed(2)}`, 'info');
+                    addResult(`&nbsp;&nbsp;• Service: ${service.name}`, 'info');
+                    addResult(`&nbsp;&nbsp;• ID: ${addon.id}`, 'info');
+                    
+                    addResult('\n🎉 Now try the service catalog pricing page - add-ons should work!', 'success');
+                }
+                
+            } catch (err) {
+                addResult(`💥 Exception creating sample add-on: ${err.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Delete Silvio Cozzetto TT Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f7fa;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #A47C5B; }
+        .info { background: #f8f9fa; padding: 15px; border-radius: 4px; margin: 20px 0; }
+        button {
+            background: #e53e3e;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        button:hover { background: #c53030; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .log { 
+            background: #f8f9fa; 
+            padding: 15px; 
+            border-radius: 4px; 
+            margin-top: 20px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 14px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .success { color: #155724; background: #d4edda; }
+        .error { color: #721c24; background: #f8d7da; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Delete Silvio Cozzetto from Total Transformation</h1>
+        
+        <div class="info">
+            <strong>Patient Details:</strong><br>
+            Name: Silvio Cozzetto<br>
+            Email: cozzetto@infinitymgtsys.com<br>
+            Patient ID: BW-2025-00008<br>
+            TT Program: TT-2025-678444
+        </div>
+        
+        <button id="deleteBtn" onclick="deleteSilvio()">Delete All TT Data for Silvio</button>
+        
+        <div id="log" class="log" style="display: none;"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        const log = document.getElementById('log');
+        const btn = document.getElementById('deleteBtn');
+        
+        function addLog(message, isError = false) {
+            log.style.display = 'block';
+            log.className = isError ? 'log error' : 'log';
+            log.textContent += message + '\n';
+            log.scrollTop = log.scrollHeight;
+        }
+        
+        async function deleteSilvio() {
+            if (!confirm('Are you sure you want to delete ALL Total Transformation data for Silvio Cozzetto?')) {
+                return;
+            }
+            
+            btn.disabled = true;
+            btn.textContent = 'Deleting...';
+            log.textContent = '';
+            addLog('Starting deletion process...');
+            
+            try {
+                // Use the cleanup function
+                addLog('Calling TT cleanup function...');
+                const response = await fetch('/.netlify/functions/tt-cleanup-patient', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: 'cozzetto@infinitymgtsys.com' })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    addLog('\n✅ SUCCESS! ' + result.message);
+                    addLog('\nDeleted data for:');
+                    addLog(`- Patient ID: ${result.patient.patient_id}`);
+                    addLog(`- Name: ${result.patient.name}`);
+                    addLog(`- Email: ${result.patient.email}`);
+                    addLog('\nSilvio has been removed from Total Transformation.');
+                    addLog('He can be re-enrolled fresh if needed.');
+                    
+                    btn.textContent = 'Deletion Complete!';
+                    btn.style.background = '#28a745';
+                } else {
+                    throw new Error(result.error || 'Cleanup failed');
+                }
+                
+            } catch (error) {
+                addLog('\n❌ ERROR: ' + error.message, true);
+                
+                // Try direct deletion as fallback
+                addLog('\nTrying direct database deletion...');
+                
+                try {
+                    // Find patient by email
+                    const { data: patient, error: findError } = await supabase
+                        .from('master_patients')
+                        .select('id')
+                        .eq('email', 'cozzetto@infinitymgtsys.com')
+                        .single();
+                    
+                    if (findError) throw findError;
+                    
+                    if (patient) {
+                        addLog(`Found patient ID: ${patient.id}`);
+                        
+                        // Clear TT enrollment
+                        const { error: updateError } = await supabase
+                            .from('master_patients')
+                            .update({
+                                tt_enrollment_status: null,
+                                tt_enrollment_date: null,
+                                tt_program_id: null,
+                                tt_current_week: null
+                            })
+                            .eq('id', patient.id);
+                        
+                        if (updateError) {
+                            addLog('Error clearing enrollment: ' + updateError.message, true);
+                        } else {
+                            addLog('✅ Successfully cleared TT enrollment!');
+                            btn.textContent = 'Partially Complete';
+                        }
+                    }
+                } catch (fallbackError) {
+                    addLog('Fallback also failed: ' + fallbackError.message, true);
+                    btn.textContent = 'Delete Failed';
+                    btn.disabled = false;
+                }
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Authentication Monitor - Be Well</title>
+    <script src="auth-system.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+            color: #333;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 30px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .card h2 {
+            font-size: 1.2rem;
+            color: #666;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .metric {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #A47C5B;
+            margin: 10px 0;
+        }
+        
+        .sub-metric {
+            font-size: 0.9rem;
+            color: #666;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        
+        .status-healthy { background: #4CAF50; }
+        .status-warning { background: #FF9800; }
+        .status-error { background: #f44336; }
+        
+        .auth-log {
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            padding: 10px;
+        }
+        
+        .log-entry {
+            padding: 8px;
+            border-bottom: 1px solid #f0f0f0;
+            font-size: 0.85rem;
+        }
+        
+        .log-entry:last-child {
+            border-bottom: none;
+        }
+        
+        .log-success { background: #e8f5e9; }
+        .log-fallback { background: #fff3cd; }
+        .log-failure { background: #ffebee; }
+        
+        .timestamp {
+            color: #666;
+            font-size: 0.8rem;
+        }
+        
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        
+        button:hover {
+            background: #8a6a4a;
+        }
+        
+        .chart-container {
+            position: relative;
+            height: 300px;
+            margin-top: 20px;
+        }
+        
+        .alert {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            border-radius: 4px;
+            padding: 15px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        
+        .alert.show {
+            display: block;
+        }
+        
+        .alert-error {
+            background: #ffebee;
+            border-color: #ef5350;
+            color: #c62828;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        
+        th, td {
+            text-align: left;
+            padding: 8px;
+            border-bottom: 1px solid #e0e0e0;
+        }
+        
+        th {
+            background: #f5f5f5;
+            font-weight: 600;
+        }
+        
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        
+        .badge-database { background: #e3f2fd; color: #1976d2; }
+        .badge-fallback { background: #fff3cd; color: #856404; }
+        .badge-management { background: #e8f5e9; color: #2e7d32; }
+        .badge-admin { background: #f3e5f5; color: #6a1b9a; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 Authentication System Monitor</h1>
+        
+        <div id="alerts"></div>
+        
+        <div class="dashboard-grid">
+            <!-- Supabase Status -->
+            <div class="card">
+                <h2>🌐 Supabase Status</h2>
+                <div id="supabase-status">
+                    <div class="metric">
+                        <span class="status-indicator status-healthy"></span>
+                        <span id="supabase-status-text">Checking...</span>
+                    </div>
+                    <div class="sub-metric" id="supabase-latency">Latency: --ms</div>
+                    <div class="sub-metric" id="last-check">Last check: Never</div>
+                </div>
+            </div>
+            
+            <!-- Auth Method Usage -->
+            <div class="card">
+                <h2>🔄 Authentication Methods (Today)</h2>
+                <div class="metric" id="total-logins">0</div>
+                <div class="sub-metric">
+                    <span id="database-logins">0</span> Database / 
+                    <span id="fallback-logins">0</span> Fallback
+                </div>
+                <div class="chart-container">
+                    <canvas id="auth-method-chart"></canvas>
+                </div>
+            </div>
+            
+            <!-- Current Sessions -->
+            <div class="card">
+                <h2>👥 Active Sessions</h2>
+                <div class="metric" id="active-sessions">0</div>
+                <div class="sub-metric" id="session-breakdown">Loading...</div>
+                <button onclick="viewActiveSessions()">View Details</button>
+            </div>
+        </div>
+        
+        <!-- Fallback Usage Alert -->
+        <div class="card">
+            <h2>⚠️ Fallback Authentication Usage</h2>
+            <p id="fallback-message">Monitoring fallback authentication usage...</p>
+            <table id="fallback-table" style="display: none;">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Username</th>
+                        <th>Reason</th>
+                        <th>Success</th>
+                    </tr>
+                </thead>
+                <tbody id="fallback-entries"></tbody>
+            </table>
+        </div>
+        
+        <!-- Recent Auth Log -->
+        <div class="card">
+            <h2>📋 Recent Authentication Log</h2>
+            <div class="auth-log" id="auth-log">
+                <p>Loading authentication history...</p>
+            </div>
+        </div>
+        
+        <!-- User Overview -->
+        <div class="card">
+            <h2>👤 User Authentication Methods</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Username</th>
+                        <th>Role</th>
+                        <th>Auth Method</th>
+                        <th>Last Login</th>
+                        <th>Login Count</th>
+                    </tr>
+                </thead>
+                <tbody id="user-overview">
+                    <tr><td colspan="5">Loading user data...</td></tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- Actions -->
+        <div class="card">
+            <h2>🛠️ Actions</h2>
+            <button onclick="refreshData()">🔄 Refresh Data</button>
+            <button onclick="exportAuthLog()">📥 Export Log</button>
+            <button onclick="clearOldLogs()">🗑️ Clear Old Logs</button>
+            <button onclick="testSupabaseConnection()">🧪 Test Supabase</button>
+        </div>
+    </div>
+
+    <script>
+        let authMethodChart;
+        const MONITOR_KEY = 'bewell_auth_monitor';
+        
+        // Initialize monitoring data structure
+        function getMonitorData() {
+            const data = localStorage.getItem(MONITOR_KEY);
+            if (data) {
+                return JSON.parse(data);
+            }
+            return {
+                logins: [],
+                fallbackUsage: [],
+                supabaseChecks: [],
+                userStats: {}
+            };
+        }
+        
+        function saveMonitorData(data) {
+            localStorage.setItem(MONITOR_KEY, JSON.stringify(data));
+        }
+        
+        // Enhanced auth logging
+        function logAuthAttempt(username, method, success, details = {}) {
+            const monitorData = getMonitorData();
+            const entry = {
+                timestamp: new Date().toISOString(),
+                username,
+                method, // 'database' or 'fallback'
+                success,
+                details,
+                userAgent: navigator.userAgent
+            };
+            
+            monitorData.logins.push(entry);
+            
+            // Update user stats
+            if (!monitorData.userStats[username]) {
+                monitorData.userStats[username] = {
+                    loginCount: 0,
+                    lastLogin: null,
+                    methods: { database: 0, fallback: 0 }
+                };
+            }
+            
+            if (success) {
+                monitorData.userStats[username].loginCount++;
+                monitorData.userStats[username].lastLogin = entry.timestamp;
+                monitorData.userStats[username].methods[method]++;
+            }
+            
+            // Track fallback usage specifically
+            if (method === 'fallback') {
+                monitorData.fallbackUsage.push({
+                    ...entry,
+                    reason: details.reason || 'Database unavailable'
+                });
+                
+                // Show alert for fallback usage
+                showAlert('Fallback authentication used for ' + username, 'warning');
+            }
+            
+            // Keep only last 1000 entries
+            if (monitorData.logins.length > 1000) {
+                monitorData.logins = monitorData.logins.slice(-1000);
+            }
+            
+            saveMonitorData(monitorData);
+            refreshData();
+        }
+        
+        // Override auth-system.js authenticate method to add logging
+        if (window.authSystem) {
+            const originalAuthenticate = window.authSystem.authenticate;
+            window.authSystem.authenticate = async function(username, password) {
+                try {
+                    // Try database first
+                    const result = await originalAuthenticate.call(this, username, password);
+                    
+                    if (result.success) {
+                        // Determine if it was database or fallback
+                        const method = result.details?.method || 'unknown';
+                        logAuthAttempt(username, method, true, result.details);
+                    } else {
+                        logAuthAttempt(username, 'unknown', false, { error: result.error });
+                    }
+                    
+                    return result;
+                } catch (error) {
+                    logAuthAttempt(username, 'error', false, { error: error.message });
+                    throw error;
+                }
+            };
+        }
+        
+        // Check Supabase connection
+        async function checkSupabaseStatus() {
+            const startTime = Date.now();
+            const monitorData = getMonitorData();
+            
+            try {
+                // Attempt to connect to Supabase
+                const response = await fetch('https://atkfcwdmmwayzyixlpum.supabase.co/rest/v1/', {
+                    method: 'HEAD',
+                    headers: {
+                        'apikey': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+                    }
+                });
+                
+                const latency = Date.now() - startTime;
+                const status = response.ok ? 'healthy' : 'error';
+                
+                monitorData.supabaseChecks.push({
+                    timestamp: new Date().toISOString(),
+                    status,
+                    latency,
+                    statusCode: response.status
+                });
+                
+                // Keep only last 100 checks
+                if (monitorData.supabaseChecks.length > 100) {
+                    monitorData.supabaseChecks = monitorData.supabaseChecks.slice(-100);
+                }
+                
+                saveMonitorData(monitorData);
+                
+                // Update UI
+                updateSupabaseStatus(status, latency);
+                
+            } catch (error) {
+                monitorData.supabaseChecks.push({
+                    timestamp: new Date().toISOString(),
+                    status: 'error',
+                    latency: Date.now() - startTime,
+                    error: error.message
+                });
+                
+                saveMonitorData(monitorData);
+                updateSupabaseStatus('error', null, error.message);
+            }
+        }
+        
+        function updateSupabaseStatus(status, latency, error = null) {
+            const statusText = document.getElementById('supabase-status-text');
+            const latencyText = document.getElementById('supabase-latency');
+            const lastCheckText = document.getElementById('last-check');
+            const indicator = document.querySelector('.status-indicator');
+            
+            // Update status
+            indicator.className = 'status-indicator status-' + status;
+            statusText.textContent = status === 'healthy' ? 'Connected' : 'Connection Error';
+            
+            // Update latency
+            if (latency !== null) {
+                latencyText.textContent = `Latency: ${latency}ms`;
+            } else {
+                latencyText.textContent = error ? `Error: ${error}` : 'Latency: --ms';
+            }
+            
+            // Update last check
+            lastCheckText.textContent = `Last check: ${new Date().toLocaleTimeString()}`;
+        }
+        
+        function showAlert(message, type = 'warning') {
+            const alertsContainer = document.getElementById('alerts');
+            const alert = document.createElement('div');
+            alert.className = `alert show ${type === 'error' ? 'alert-error' : ''}`;
+            alert.innerHTML = `
+                <strong>${type === 'error' ? '❌' : '⚠️'} ${message}</strong>
+                <br><small>${new Date().toLocaleString()}</small>
+            `;
+            alertsContainer.appendChild(alert);
+            
+            // Auto-remove after 10 seconds
+            setTimeout(() => {
+                alert.remove();
+            }, 10000);
+        }
+        
+        function refreshData() {
+            const monitorData = getMonitorData();
+            const today = new Date().toDateString();
+            
+            // Filter today's logins
+            const todayLogins = monitorData.logins.filter(login => 
+                new Date(login.timestamp).toDateString() === today
+            );
+            
+            // Count by method
+            const databaseLogins = todayLogins.filter(l => l.method === 'database' && l.success).length;
+            const fallbackLogins = todayLogins.filter(l => l.method === 'fallback' && l.success).length;
+            
+            // Update UI
+            document.getElementById('total-logins').textContent = todayLogins.filter(l => l.success).length;
+            document.getElementById('database-logins').textContent = databaseLogins;
+            document.getElementById('fallback-logins').textContent = fallbackLogins;
+            
+            // Update chart
+            updateAuthMethodChart(databaseLogins, fallbackLogins);
+            
+            // Update fallback table
+            updateFallbackTable(monitorData.fallbackUsage);
+            
+            // Update auth log
+            updateAuthLog(monitorData.logins);
+            
+            // Update user overview
+            updateUserOverview(monitorData.userStats);
+            
+            // Count active sessions
+            countActiveSessions();
+        }
+        
+        function updateAuthMethodChart(database, fallback) {
+            const ctx = document.getElementById('auth-method-chart').getContext('2d');
+            
+            if (authMethodChart) {
+                authMethodChart.data.datasets[0].data = [database, fallback];
+                authMethodChart.update();
+            } else {
+                authMethodChart = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Database', 'Fallback'],
+                        datasets: [{
+                            data: [database, fallback],
+                            backgroundColor: ['#4CAF50', '#FF9800'],
+                            borderWidth: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: 'bottom'
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        
+        function updateFallbackTable(fallbackUsage) {
+            const table = document.getElementById('fallback-table');
+            const tbody = document.getElementById('fallback-entries');
+            const message = document.getElementById('fallback-message');
+            
+            if (fallbackUsage.length === 0) {
+                table.style.display = 'none';
+                message.textContent = '✅ No fallback authentication used today';
+                return;
+            }
+            
+            message.textContent = `⚠️ Fallback authentication used ${fallbackUsage.length} times`;
+            table.style.display = 'table';
+            
+            // Show last 10 fallback uses
+            tbody.innerHTML = fallbackUsage.slice(-10).reverse().map(entry => `
+                <tr>
+                    <td>${new Date(entry.timestamp).toLocaleString()}</td>
+                    <td>${entry.username}</td>
+                    <td>${entry.reason}</td>
+                    <td>${entry.success ? '✅' : '❌'}</td>
+                </tr>
+            `).join('');
+        }
+        
+        function updateAuthLog(logins) {
+            const logContainer = document.getElementById('auth-log');
+            
+            if (logins.length === 0) {
+                logContainer.innerHTML = '<p>No authentication attempts recorded</p>';
+                return;
+            }
+            
+            // Show last 20 entries
+            logContainer.innerHTML = logins.slice(-20).reverse().map(entry => {
+                const cssClass = entry.success ? 
+                    (entry.method === 'fallback' ? 'log-fallback' : 'log-success') : 
+                    'log-failure';
+                
+                return `
+                    <div class="log-entry ${cssClass}">
+                        <strong>${entry.username}</strong> - 
+                        ${entry.success ? 'Success' : 'Failed'} 
+                        (${entry.method})
+                        <br>
+                        <span class="timestamp">${new Date(entry.timestamp).toLocaleString()}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+        
+        function updateUserOverview(userStats) {
+            const tbody = document.getElementById('user-overview');
+            
+            if (Object.keys(userStats).length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5">No user data available</td></tr>';
+                return;
+            }
+            
+            tbody.innerHTML = Object.entries(userStats).map(([username, stats]) => {
+                const primaryMethod = stats.methods.database > stats.methods.fallback ? 'database' : 'fallback';
+                const role = getUserRole(username);
+                
+                return `
+                    <tr>
+                        <td>${username}</td>
+                        <td><span class="badge badge-${role}">${role}</span></td>
+                        <td><span class="badge badge-${primaryMethod}">${primaryMethod}</span></td>
+                        <td>${stats.lastLogin ? new Date(stats.lastLogin).toLocaleString() : 'Never'}</td>
+                        <td>${stats.loginCount}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+        
+        function getUserRole(username) {
+            // Map usernames to roles
+            const roles = {
+                'admin': 'management',
+                'silvio': 'management',
+                'sjc543': 'management',
+                'bhamfront': 'admin'
+            };
+            return roles[username] || 'unknown';
+        }
+        
+        function countActiveSessions() {
+            let activeCount = 0;
+            const breakdown = { management: 0, admin: 0, staff: 0 };
+            
+            // Check for active sessions
+            const session = localStorage.getItem('bewell_staff_session');
+            if (session) {
+                try {
+                    const sessionData = JSON.parse(session);
+                    if (sessionData.expires > Date.now()) {
+                        activeCount = 1;
+                        const role = sessionData.user?.role || 'unknown';
+                        breakdown[role] = (breakdown[role] || 0) + 1;
+                    }
+                } catch (e) {}
+            }
+            
+            document.getElementById('active-sessions').textContent = activeCount;
+            document.getElementById('session-breakdown').textContent = 
+                `Management: ${breakdown.management}, Admin: ${breakdown.admin}`;
+        }
+        
+        function viewActiveSessions() {
+            // Implementation for viewing detailed sessions
+            alert('Active session details:\n\n' + JSON.stringify(localStorage.getItem('bewell_staff_session'), null, 2));
+        }
+        
+        function exportAuthLog() {
+            const monitorData = getMonitorData();
+            const csv = [
+                ['Timestamp', 'Username', 'Method', 'Success', 'Details'],
+                ...monitorData.logins.map(entry => [
+                    entry.timestamp,
+                    entry.username,
+                    entry.method,
+                    entry.success,
+                    JSON.stringify(entry.details || {})
+                ])
+            ].map(row => row.join(',')).join('\n');
+            
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `auth-log-${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+        }
+        
+        function clearOldLogs() {
+            if (confirm('Clear authentication logs older than 7 days?')) {
+                const monitorData = getMonitorData();
+                const cutoff = new Date();
+                cutoff.setDate(cutoff.getDate() - 7);
+                
+                monitorData.logins = monitorData.logins.filter(entry => 
+                    new Date(entry.timestamp) > cutoff
+                );
+                
+                saveMonitorData(monitorData);
+                refreshData();
+                showAlert('Old logs cleared successfully', 'success');
+            }
+        }
+        
+        function testSupabaseConnection() {
+            checkSupabaseStatus();
+        }
+        
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            refreshData();
+            checkSupabaseStatus();
+            
+            // Check Supabase every 5 minutes
+            setInterval(checkSupabaseStatus, 5 * 60 * 1000);
+            
+            // Refresh data every 30 seconds
+            setInterval(refreshData, 30 * 1000);
+        });
+    </script>
+</body>
+</html>

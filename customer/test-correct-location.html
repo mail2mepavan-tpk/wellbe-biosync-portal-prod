@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Find Correct Location ID - Be Well</title>
+    <script src="https://js.stripe.com/v3/"></script>
+    <script src="https://js.stripe.com/terminal/v1/"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+        }
+        .log {
+            background: #f5f5f5;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+            font-family: monospace;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        input {
+            width: 300px;
+            padding: 8px;
+            margin: 10px 0;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <h1>Find Your S700's Correct Location ID</h1>
+    
+    <p>Enter a location ID from your Stripe Dashboard to test:</p>
+    <input type="text" id="locationId" placeholder="tml_..." value="tml_GPj1XgZmFrO9Yn">
+    <br>
+    <button onclick="testLocation()">Test This Location</button>
+    <button onclick="discoverWithoutLocation()">Discover All Readers (No Location)</button>
+    
+    <div id="logs"></div>
+
+    <script>
+        function log(message, type = 'info') {
+            const logs = document.getElementById('logs');
+            const div = document.createElement('div');
+            div.className = `log ${type}`;
+            div.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logs.appendChild(div);
+            console.log(message);
+        }
+
+        async function testLocation() {
+            const locationId = document.getElementById('locationId').value.trim();
+            if (!locationId) {
+                log('Please enter a location ID', 'error');
+                return;
+            }
+            
+            log(`Testing location ID: ${locationId}`);
+            
+            try {
+                const stripe = Stripe('pk_live_51JFk2OLeFHoi9neBTLR6uDHCFKQhj8izByCvifayl1SJuTkrnpMOvukln7e1ZVP36EPBwAq2FVUxuEJuLbod9JMM00EOkZEkO5');
+                
+                const terminal = StripeTerminal.create({
+                    onFetchConnectionToken: async () => {
+                        const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ 
+                                location: 'Custom',
+                                locationId: locationId
+                            })
+                        });
+                        const data = await response.json();
+                        return data.secret;
+                    },
+                    onUnexpectedReaderDisconnect: () => {
+                        log('Reader disconnected', 'error');
+                    }
+                });
+                
+                log('Discovering readers...');
+                const result = await terminal.discoverReaders({
+                    location: locationId
+                });
+                
+                if (result.discoveredReaders && result.discoveredReaders.length > 0) {
+                    log(`✅ SUCCESS! Found ${result.discoveredReaders.length} reader(s):`, 'success');
+                    result.discoveredReaders.forEach(reader => {
+                        log(`- ${reader.label} (${reader.id}) - Status: ${reader.status}`, 'success');
+                        log(`  Serial: ${reader.serial_number}`, 'success');
+                        log(`  Location: ${reader.location}`, 'success');
+                    });
+                } else {
+                    log(`❌ No readers found at location ${locationId}`, 'error');
+                }
+                
+            } catch (error) {
+                log(`❌ Error: ${error.message}`, 'error');
+                if (error.message.includes('400')) {
+                    log('This location ID might not exist in your Stripe account', 'error');
+                }
+            }
+        }
+
+        async function discoverWithoutLocation() {
+            log('Attempting to discover all readers without location filter...');
+            
+            try {
+                const stripe = Stripe('pk_live_51JFk2OLeFHoi9neBTLR6uDHCFKQhj8izByCvifayl1SJuTkrnpMOvukln7e1ZVP36EPBwAq2FVUxuEJuLbod9JMM00EOkZEkO5');
+                
+                const terminal = StripeTerminal.create({
+                    onFetchConnectionToken: async () => {
+                        // Try to create token without specific location
+                        const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ 
+                                location: 'Birmingham',
+                                locationId: 'tml_GPj1XgZmFrO9Yn' // Use valid location for token
+                            })
+                        });
+                        const data = await response.json();
+                        return data.secret;
+                    },
+                    onUnexpectedReaderDisconnect: () => {
+                        log('Reader disconnected', 'error');
+                    }
+                });
+                
+                // Try discovery without location parameter
+                log('Discovering ALL readers (no location filter)...');
+                const result = await terminal.discoverReaders();
+                
+                if (result.discoveredReaders && result.discoveredReaders.length > 0) {
+                    log(`✅ Found ${result.discoveredReaders.length} reader(s) across ALL locations:`, 'success');
+                    result.discoveredReaders.forEach(reader => {
+                        log(`- ${reader.label} at location: ${reader.location}`, 'success');
+                        log(`  ID: ${reader.id}`, 'success');
+                        log(`  Status: ${reader.status}`, 'success');
+                        log(`  Copy this location ID: ${reader.location}`, 'success');
+                        log('---', 'info');
+                    });
+                } else {
+                    log('❌ No readers found in entire account', 'error');
+                    log('Possible reasons:', 'error');
+                    log('1. S700 is offline or not on network', 'error');
+                    log('2. S700 is registered to a different Stripe account', 'error');
+                    log('3. Network is blocking local device discovery', 'error');
+                }
+                
+            } catch (error) {
+                log(`❌ Error: ${error.message}`, 'error');
+            }
+        }
+
+        // Test on load
+        window.addEventListener('DOMContentLoaded', () => {
+            log('Ready to test. Enter a location ID or click "Discover All Readers"');
+        });
+    </script>
+</body>
+</html>

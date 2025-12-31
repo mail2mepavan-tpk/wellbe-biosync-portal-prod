@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Appointment Creation</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #3E5B3D;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2d4328;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow: auto;
+            font-size: 12px;
+        }
+        .test-result {
+            margin: 10px 0;
+            padding: 10px;
+            border-left: 4px solid #ddd;
+        }
+        .test-result.pass {
+            border-left-color: #4caf50;
+        }
+        .test-result.fail {
+            border-left-color: #f44336;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Debug Appointment Creation</h1>
+    
+    <div class="section">
+        <h2>1. Test Server-Side Creation</h2>
+        <button onclick="testServerCreate()">Create Test Appointment (Server)</button>
+        <div id="serverCreateResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. Check Recent Appointments</h2>
+        <button onclick="checkRecentAppointments()">Check Recent (Server)</button>
+        <div id="recentResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Check Pending Appointments</h2>
+        <button onclick="checkPendingAppointments()">Check Pending (Server)</button>
+        <div id="pendingResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>4. Check Activity Log</h2>
+        <button onclick="checkActivityLog()">Check Activity Log</button>
+        <div id="activityResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>5. Test Complete Booking Function</h2>
+        <p>This simulates what happens after Stripe payment</p>
+        <button onclick="testCompleteBooking()">Test Complete Booking</button>
+        <div id="completeBookingResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>6. Check Table Structure</h2>
+        <button onclick="checkTableStructure()">Check Appointments Table</button>
+        <div id="tableStructureResult"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function callDebugFunction(action, data = {}) {
+            try {
+                const response = await fetch('/.netlify/functions/debug-appointments', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action, data })
+                });
+                return await response.json();
+            } catch (error) {
+                return { error: error.message };
+            }
+        }
+
+        async function testServerCreate() {
+            const resultDiv = document.getElementById('serverCreateResult');
+            resultDiv.innerHTML = '<p>Creating test appointment...</p>';
+            
+            const result = await callDebugFunction('testCreate', {
+                patient_name: 'Server Test Patient',
+                location: 'Birmingham',
+                provider: 'Rachelle PA',
+                service_name: 'Debug Test Service'
+            });
+            
+            if (result.testCreate?.success) {
+                resultDiv.innerHTML = `
+                    <div class="test-result pass">
+                        <p class="success">✅ Appointment created successfully!</p>
+                        <p>ID: ${result.testCreate.appointment.id}</p>
+                        <p>Status: ${result.testCreate.appointment.status}</p>
+                        <pre>${JSON.stringify(result.testCreate.appointment, null, 2)}</pre>
+                    </div>
+                `;
+            } else {
+                resultDiv.innerHTML = `
+                    <div class="test-result fail">
+                        <p class="error">❌ Failed to create appointment</p>
+                        <p>Error: ${result.testCreate?.error?.message || 'Unknown error'}</p>
+                        <pre>${JSON.stringify(result.testCreate?.error, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+
+        async function checkRecentAppointments() {
+            const resultDiv = document.getElementById('recentResult');
+            resultDiv.innerHTML = '<p>Checking recent appointments...</p>';
+            
+            const result = await callDebugFunction('checkRecent');
+            
+            resultDiv.innerHTML = `
+                <h3>Recent Appointments: ${result.recentAppointments?.count || 0}</h3>
+                <pre>${JSON.stringify(result.recentAppointments, null, 2)}</pre>
+            `;
+        }
+
+        async function checkPendingAppointments() {
+            const resultDiv = document.getElementById('pendingResult');
+            resultDiv.innerHTML = '<p>Checking pending appointments...</p>';
+            
+            const result = await callDebugFunction('checkPending');
+            
+            const pending = result.pendingAppointments;
+            let html = `
+                <h3>Pending Appointments: ${pending?.count || 0}</h3>
+            `;
+            
+            if (pending?.appointments && pending.appointments.length > 0) {
+                html += '<p class="success">These should appear in the approval queue!</p>';
+                pending.appointments.forEach(appt => {
+                    html += `
+                        <div style="border: 1px solid #ddd; padding: 10px; margin: 10px 0;">
+                            <strong>${appt.patient_name}</strong><br>
+                            Status: <strong>${appt.status}</strong><br>
+                            Created: ${new Date(appt.created_at).toLocaleString()}<br>
+                            Service: ${appt.service_name}<br>
+                            Location: ${appt.location}
+                        </div>
+                    `;
+                });
+            } else {
+                html += '<p class="error">No pending appointments found - this is why the approval queue is empty!</p>';
+            }
+            
+            html += `<pre>${JSON.stringify(pending, null, 2)}</pre>`;
+            resultDiv.innerHTML = html;
+        }
+
+        async function checkActivityLog() {
+            const resultDiv = document.getElementById('activityResult');
+            resultDiv.innerHTML = '<p>Checking activity log...</p>';
+            
+            const result = await callDebugFunction('checkActivityLog');
+            
+            resultDiv.innerHTML = `
+                <h3>Booking Activities: ${result.activityLog?.count || 0}</h3>
+                <pre>${JSON.stringify(result.activityLog, null, 2)}</pre>
+            `;
+        }
+
+        async function testCompleteBooking() {
+            const resultDiv = document.getElementById('completeBookingResult');
+            resultDiv.innerHTML = '<p>Testing complete booking function...</p>';
+            
+            // Create test booking data
+            const testBookingData = {
+                patient: {
+                    first_name: 'Test',
+                    last_name: 'Booking',
+                    email: 'test@booking.com',
+                    phone: '555-1234',
+                    dob: '1990-01-01',
+                    patient_type: 'new',
+                    notes: 'Test booking from debug'
+                },
+                appointments: [{
+                    date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                    time: '14:00',
+                    duration: 60,
+                    location: 'Birmingham',
+                    service_id: 'test-001',
+                    service_key: 'test-service',
+                    service_name: 'Test Service',
+                    price: 100,
+                    provider_name: 'Rachelle PA'
+                }]
+            };
+
+            try {
+                const response = await fetch('/.netlify/functions/complete-booking-after-payment', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sessionId: 'cs_test_debug_' + Date.now(),
+                        bookingId: null // We'll pass data directly
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    resultDiv.innerHTML = `
+                        <div class="test-result pass">
+                            <p class="success">✅ Booking completed successfully!</p>
+                            <p>Appointments created: ${result.appointments?.length || 0}</p>
+                            <pre>${JSON.stringify(result, null, 2)}</pre>
+                        </div>
+                    `;
+                } else {
+                    resultDiv.innerHTML = `
+                        <div class="test-result fail">
+                            <p class="error">❌ Booking failed</p>
+                            <p>Error: ${result.error || result.message || 'Unknown error'}</p>
+                            <pre>${JSON.stringify(result, null, 2)}</pre>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="test-result fail">
+                        <p class="error">❌ Exception occurred</p>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function checkTableStructure() {
+            const resultDiv = document.getElementById('tableStructureResult');
+            resultDiv.innerHTML = '<p>Checking table structure...</p>';
+            
+            const result = await callDebugFunction('checkTableStructure');
+            
+            resultDiv.innerHTML = `
+                <h3>Appointments Table Structure</h3>
+                <pre>${JSON.stringify(result.tableStructure, null, 2)}</pre>
+            `;
+        }
+
+        // Auto-run some checks on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkRecentAppointments();
+            checkPendingAppointments();
+        });
+    </script>
+</body>
+</html>

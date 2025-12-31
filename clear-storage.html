@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Clear Storage - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #28a745; }
+        button {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover { background: #218838; }
+        .danger { background: #dc3545; }
+        .danger:hover { background: #c82333; }
+        .output {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .warning {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Storage Cleanup Tool</h1>
+        
+        <div class="warning">
+            <strong>⚠️ Warning:</strong> Your browser storage is full (4.99MB). This tool will help clean up old data.
+        </div>
+
+        <h2>Safe Cleanup Options:</h2>
+        <button onclick="cleanOldSortBackups()">Clean Sort Backups</button>
+        <button onclick="cleanOldArchives()">Clean Old Archives (Keep Last 7 Days)</button>
+        <button onclick="cleanDuplicates()">Remove Duplicate Entries</button>
+        <button onclick="showStorageUsage()">Show Storage Usage</button>
+        
+        <h2>Dangerous Options:</h2>
+        <button class="danger" onclick="clearExports()">Clear Old Exports</button>
+        <button class="danger" onclick="clearAllStorage()">CLEAR ALL STORAGE (Last Resort)</button>
+        
+        <div id="output" class="output"></div>
+    </div>
+
+    <script>
+        function log(message) {
+            const output = document.getElementById('output');
+            output.textContent += message + '\n';
+            console.log(message);
+        }
+
+        function getStorageSize() {
+            let total = 0;
+            for (let key in localStorage) {
+                if (localStorage.hasOwnProperty(key)) {
+                    total += localStorage[key].length + key.length;
+                }
+            }
+            return (total / 1024 / 1024).toFixed(2) + 'MB';
+        }
+
+        function showStorageUsage() {
+            const output = document.getElementById('output');
+            output.textContent = '';
+            
+            log('=== Storage Usage Analysis ===');
+            log('Total Storage Used: ' + getStorageSize());
+            log('');
+            
+            // Group by type
+            const groups = {
+                'sort_backup': [],
+                'archive_': [],
+                'accounting_': [],
+                'daily_report_': [],
+                'checkins': [],
+                'other': []
+            };
+            
+            for (let key in localStorage) {
+                if (key.startsWith('sort_backup')) groups.sort_backup.push(key);
+                else if (key.startsWith('archive_')) groups.archive_.push(key);
+                else if (key.includes('accounting_')) groups.accounting_.push(key);
+                else if (key.startsWith('daily_report_')) groups.daily_report_.push(key);
+                else if (key.includes('Checkins')) groups.checkins.push(key);
+                else groups.other.push(key);
+            }
+            
+            Object.keys(groups).forEach(group => {
+                if (groups[group].length > 0) {
+                    log(`\n${group.toUpperCase()} (${groups[group].length} items):`);
+                    groups[group].forEach(key => {
+                        const size = ((localStorage[key].length + key.length) / 1024).toFixed(1);
+                        log(`  ${key}: ${size}KB`);
+                    });
+                }
+            });
+        }
+
+        function cleanOldSortBackups() {
+            const output = document.getElementById('output');
+            output.textContent = '';
+            
+            log('Cleaning sort backups...');
+            let removed = 0;
+            const keysToRemove = [];
+            
+            for (let key in localStorage) {
+                if (key.startsWith('sort_backup')) {
+                    keysToRemove.push(key);
+                }
+            }
+            
+            keysToRemove.forEach(key => {
+                localStorage.removeItem(key);
+                removed++;
+                log(`Removed: ${key}`);
+            });
+            
+            log(`\n✅ Removed ${removed} sort backup items`);
+            log('New storage size: ' + getStorageSize());
+        }
+
+        function cleanOldArchives() {
+            const output = document.getElementById('output');
+            output.textContent = '';
+            
+            log('Cleaning old archives...');
+            const sevenDaysAgo = new Date();
+            sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+            
+            let removed = 0;
+            const keysToRemove = [];
+            
+            for (let key in localStorage) {
+                if (key.startsWith('archive_') || key.startsWith('daily_report_')) {
+                    // Extract date from key (format: archive_2025-01-15)
+                    const dateMatch = key.match(/(\d{4}-\d{2}-\d{2})/);
+                    if (dateMatch) {
+                        const keyDate = new Date(dateMatch[1]);
+                        if (keyDate < sevenDaysAgo) {
+                            keysToRemove.push(key);
+                        }
+                    }
+                }
+            }
+            
+            keysToRemove.forEach(key => {
+                localStorage.removeItem(key);
+                removed++;
+                log(`Removed old archive: ${key}`);
+            });
+            
+            log(`\n✅ Removed ${removed} old archive items`);
+            log('New storage size: ' + getStorageSize());
+        }
+
+        function cleanDuplicates() {
+            const output = document.getElementById('output');
+            output.textContent = '';
+            
+            log('Checking for duplicates...');
+            
+            // Check allCheckins for duplicates
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const uniqueCheckins = [];
+            const seenIds = new Set();
+            
+            allCheckins.forEach(checkin => {
+                const id = checkin.id || `${checkin.name}_${checkin.timeIn}`;
+                if (!seenIds.has(id)) {
+                    seenIds.add(id);
+                    uniqueCheckins.push(checkin);
+                }
+            });
+            
+            if (uniqueCheckins.length < allCheckins.length) {
+                localStorage.setItem('allCheckins', JSON.stringify(uniqueCheckins));
+                log(`✅ Removed ${allCheckins.length - uniqueCheckins.length} duplicate check-ins`);
+            } else {
+                log('No duplicate check-ins found');
+            }
+            
+            log('New storage size: ' + getStorageSize());
+        }
+
+        function clearExports() {
+            if (!confirm('This will clear all accounting export data. Are you sure?')) return;
+            
+            const output = document.getElementById('output');
+            output.textContent = '';
+            
+            log('Clearing exports...');
+            let removed = 0;
+            const keysToRemove = [];
+            
+            for (let key in localStorage) {
+                if (key.includes('accounting_export_') || key.includes('accounting_review_') || key.includes('accounting_final_')) {
+                    keysToRemove.push(key);
+                }
+            }
+            
+            keysToRemove.forEach(key => {
+                localStorage.removeItem(key);
+                removed++;
+                log(`Removed: ${key}`);
+            });
+            
+            log(`\n✅ Removed ${removed} export items`);
+            log('New storage size: ' + getStorageSize());
+        }
+
+        function clearAllStorage() {
+            if (!confirm('⚠️ WARNING: This will clear ALL stored data!\n\nThis cannot be undone. Are you absolutely sure?')) return;
+            if (!confirm('FINAL WARNING: All patient data, settings, and history will be permanently deleted. Continue?')) return;
+            
+            const output = document.getElementById('output');
+            output.textContent = '';
+            
+            const totalItems = localStorage.length;
+            localStorage.clear();
+            
+            log(`✅ Cleared all storage (${totalItems} items removed)`);
+            log('Storage is now empty');
+            
+            setTimeout(() => {
+                if (confirm('Storage cleared. Would you like to reload the page?')) {
+                    window.location.reload();
+                }
+            }, 1000);
+        }
+
+        // Show usage on load
+        window.onload = function() {
+            showStorageUsage();
+        };
+    </script>
+</body>
+</html>

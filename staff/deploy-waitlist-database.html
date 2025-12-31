@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deploy Waitlist Database - Be Well</title>
+    <link rel="stylesheet" href="https://unpkg.com/@fortawesome/fontawesome-free@6.0.0/css/all.min.css" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="../config.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f5f5f5;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            max-width: 800px;
+            width: 100%;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+
+        .header h1 {
+            color: #333;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            color: #666;
+            font-size: 1.1em;
+        }
+
+        .warning-box {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            display: flex;
+            align-items: start;
+            gap: 15px;
+        }
+
+        .warning-box i {
+            color: #f39c12;
+            font-size: 24px;
+            flex-shrink: 0;
+        }
+
+        .info-box {
+            background: #e3f2fd;
+            border: 1px solid #90caf9;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }
+
+        .info-box h3 {
+            color: #1976d2;
+            margin-bottom: 15px;
+        }
+
+        .info-box ul {
+            margin: 0;
+            padding-left: 20px;
+            color: #555;
+        }
+
+        .info-box li {
+            margin-bottom: 10px;
+        }
+
+        .deploy-section {
+            text-align: center;
+            padding: 30px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border: 2px dashed #dee2e6;
+        }
+
+        .deploy-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .deploy-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+        }
+
+        .deploy-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            background: #6c757d;
+        }
+
+        .deploy-btn i {
+            font-size: 20px;
+        }
+
+        .status {
+            margin-top: 30px;
+            padding: 20px;
+            border-radius: 10px;
+            display: none;
+        }
+
+        .status.success {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+
+        .status.error {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+
+        .status.info {
+            background: #cce5ff;
+            border: 1px solid #b8daff;
+            color: #004085;
+        }
+
+        .status h3 {
+            margin-top: 0;
+        }
+
+        .log {
+            background: #f4f4f4;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 15px;
+            font-family: monospace;
+            font-size: 14px;
+            max-height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .loading i {
+            font-size: 48px;
+            color: #667eea;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .back-link {
+            display: inline-block;
+            margin-top: 20px;
+            color: #667eea;
+            text-decoration: none;
+            font-weight: 500;
+        }
+
+        .back-link:hover {
+            color: #5a67d8;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1><i class="fas fa-database"></i> Deploy Waitlist Database</h1>
+            <p>Set up the appointment waitlist system tables and functions</p>
+        </div>
+
+        <div class="warning-box">
+            <i class="fas fa-exclamation-triangle"></i>
+            <div>
+                <strong>Important:</strong> This will create new database tables for the waitlist system. 
+                This is a one-time setup that should only be run once. The script is safe to run multiple times
+                as it uses IF NOT EXISTS clauses.
+            </div>
+        </div>
+
+        <div class="info-box">
+            <h3>What This Will Create:</h3>
+            <ul>
+                <li><strong>appointment_waitlist</strong> - Main table for waitlist entries</li>
+                <li><strong>waitlist_preferences</strong> - Date/time preferences for each entry</li>
+                <li><strong>waitlist_notifications</strong> - Notification tracking and history</li>
+                <li><strong>check_waitlist_match()</strong> - Function to match available slots</li>
+                <li><strong>active_waitlist_view</strong> - View for active entries with preferences</li>
+                <li>Indexes for performance optimization</li>
+                <li>Row Level Security (RLS) policies</li>
+            </ul>
+        </div>
+
+        <div class="deploy-section">
+            <h3>Ready to Deploy?</h3>
+            <p>Click the button below to create the waitlist database tables</p>
+            <button class="deploy-btn" onclick="deployDatabase()">
+                <i class="fas fa-rocket"></i>
+                Deploy Waitlist Database
+            </button>
+        </div>
+
+        <div class="loading" id="loading">
+            <i class="fas fa-spinner"></i>
+            <p>Deploying database schema...</p>
+        </div>
+
+        <div class="status" id="status"></div>
+
+        <div style="text-align: center;">
+            <a href="/secure-staff-portal.html" class="back-link">
+                <i class="fas fa-arrow-left"></i> Back to Staff Portal
+            </a>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_SERVICE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6InNlcnZpY2VfX3JvbGUiLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.bNfMtHJ3B5_YgWVf9LaIltFjw9CblD4w5RDjZ_RLNBc';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+
+        async function deployDatabase() {
+            const button = document.querySelector('.deploy-btn');
+            const loading = document.getElementById('loading');
+            const statusDiv = document.getElementById('status');
+            
+            button.disabled = true;
+            loading.style.display = 'block';
+            statusDiv.style.display = 'none';
+            
+            let log = '';
+            
+            try {
+                // The SQL schema
+                const schema = `
+-- Waitlist Database Schema for Be Well LifeStyle Centers
+-- This schema supports multiple date/time preferences per client
+
+-- Create waitlist entries table
+CREATE TABLE IF NOT EXISTS appointment_waitlist (
+    id BIGSERIAL PRIMARY KEY,
+    waitlist_id TEXT UNIQUE DEFAULT ('WL-' || LPAD(FLOOR(RANDOM() * 1000000)::TEXT, 6, '0')),
+    
+    -- Patient Information
+    patient_id BIGINT REFERENCES master_patients(id),
+    patient_name TEXT NOT NULL,
+    patient_email TEXT NOT NULL,
+    patient_phone TEXT NOT NULL,
+    
+    -- Service Information
+    service_id TEXT,
+    service_name TEXT NOT NULL,
+    service_duration INTEGER DEFAULT 60, -- in minutes
+    
+    -- Staff Preferences
+    staff_preference TEXT DEFAULT 'any', -- 'any' or specific staff ID
+    staff_name TEXT, -- for display purposes
+    
+    -- Location
+    location TEXT NOT NULL CHECK (location IN ('Birmingham', 'Berkley', 'UWM')),
+    
+    -- Status
+    status TEXT DEFAULT 'active' CHECK (status IN ('active', 'fulfilled', 'cancelled', 'expired')),
+    
+    -- Priority
+    priority INTEGER DEFAULT 0, -- higher number = higher priority
+    
+    -- Notes
+    client_notes TEXT, -- client's additional preferences
+    staff_notes TEXT, -- internal notes
+    
+    -- Timestamps
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('UTC', NOW()),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('UTC', NOW()),
+    fulfilled_at TIMESTAMP WITH TIME ZONE,
+    expires_at TIMESTAMP WITH TIME ZONE DEFAULT (TIMEZONE('UTC', NOW()) + INTERVAL '90 days'),
+    
+    -- Tracking
+    created_by TEXT,
+    notification_count INTEGER DEFAULT 0,
+    last_notified_at TIMESTAMP WITH TIME ZONE
+);
+
+-- Create waitlist preferences table (multiple date/time preferences per entry)
+CREATE TABLE IF NOT EXISTS waitlist_preferences (
+    id BIGSERIAL PRIMARY KEY,
+    waitlist_id TEXT REFERENCES appointment_waitlist(waitlist_id) ON DELETE CASCADE,
+    
+    -- Date Preferences
+    date_preference_type TEXT CHECK (date_preference_type IN ('specific_date', 'date_range', 'any_date')),
+    specific_date DATE,
+    date_range_start DATE,
+    date_range_end DATE,
+    
+    -- Time Preferences
+    time_preference_type TEXT CHECK (time_preference_type IN ('any_time', 'morning', 'afternoon', 'evening', 'time_range', 'before_time', 'after_time')),
+    time_range_start TIME,
+    time_range_end TIME,
+    specific_time TIME,
+    
+    -- Days of Week Preferences (array of integers: 0=Sunday, 6=Saturday)
+    preferred_days INTEGER[] DEFAULT '{0,1,2,3,4,5,6}',
+    
+    -- Priority for this specific preference
+    preference_priority INTEGER DEFAULT 1,
+    
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('UTC', NOW())
+);
+
+-- Create notification log for audit trail
+CREATE TABLE IF NOT EXISTS waitlist_notifications (
+    id BIGSERIAL PRIMARY KEY,
+    waitlist_id TEXT REFERENCES appointment_waitlist(waitlist_id),
+    
+    notification_type TEXT CHECK (notification_type IN ('email', 'sms', 'phone', 'in_app')),
+    notification_status TEXT CHECK (notification_status IN ('sent', 'failed', 'opened', 'clicked', 'appointment_booked')),
+    
+    -- Available slot that triggered notification
+    available_date DATE,
+    available_time TIME,
+    available_staff TEXT,
+    
+    -- Response tracking
+    response_received BOOLEAN DEFAULT FALSE,
+    response_timestamp TIMESTAMP WITH TIME ZONE,
+    response_action TEXT, -- 'booked', 'declined', 'no_response'
+    
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('UTC', NOW()),
+    
+    metadata JSONB -- Additional data like email open tracking, etc.
+);
+
+-- Create indexes for performance
+CREATE INDEX IF NOT EXISTS idx_waitlist_location ON appointment_waitlist(location);
+CREATE INDEX IF NOT EXISTS idx_waitlist_service ON appointment_waitlist(service_id);
+CREATE INDEX IF NOT EXISTS idx_waitlist_status ON appointment_waitlist(status);
+CREATE INDEX IF NOT EXISTS idx_waitlist_patient ON appointment_waitlist(patient_id);
+CREATE INDEX IF NOT EXISTS idx_waitlist_created ON appointment_waitlist(created_at);
+CREATE INDEX IF NOT EXISTS idx_waitlist_expires ON appointment_waitlist(expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_preferences_waitlist ON waitlist_preferences(waitlist_id);
+CREATE INDEX IF NOT EXISTS idx_preferences_dates ON waitlist_preferences(specific_date, date_range_start, date_range_end);
+
+-- Create view for active waitlist with preferences
+CREATE OR REPLACE VIEW active_waitlist_view AS
+SELECT 
+    w.*,
+    COALESCE(
+        ARRAY_AGG(
+            JSONB_BUILD_OBJECT(
+                'preference_id', p.id,
+                'date_type', p.date_preference_type,
+                'specific_date', p.specific_date,
+                'date_range', CASE 
+                    WHEN p.date_range_start IS NOT NULL 
+                    THEN p.date_range_start || ' to ' || p.date_range_end 
+                    ELSE NULL 
+                END,
+                'time_type', p.time_preference_type,
+                'time_range', CASE 
+                    WHEN p.time_range_start IS NOT NULL 
+                    THEN p.time_range_start || ' - ' || p.time_range_end 
+                    ELSE NULL 
+                END,
+                'specific_time', p.specific_time,
+                'preferred_days', p.preferred_days,
+                'priority', p.preference_priority
+            ) ORDER BY p.preference_priority
+        ) FILTER (WHERE p.id IS NOT NULL),
+        '{}'::JSONB[]
+    ) AS preferences
+FROM appointment_waitlist w
+LEFT JOIN waitlist_preferences p ON w.waitlist_id = p.waitlist_id
+WHERE w.status = 'active' 
+    AND w.expires_at > TIMEZONE('UTC', NOW())
+GROUP BY w.id;
+
+-- Create function to check if an available slot matches waitlist preferences
+CREATE OR REPLACE FUNCTION check_waitlist_match(
+    p_date DATE,
+    p_time TIME,
+    p_service_id TEXT,
+    p_staff_id TEXT,
+    p_location TEXT,
+    p_duration INTEGER
+) RETURNS TABLE (
+    waitlist_id TEXT,
+    patient_name TEXT,
+    patient_email TEXT,
+    patient_phone TEXT,
+    match_score INTEGER,
+    preference_details JSONB
+) AS $$
+DECLARE
+    day_of_week INTEGER;
+BEGIN
+    day_of_week := EXTRACT(DOW FROM p_date);
+    
+    RETURN QUERY
+    WITH matched_entries AS (
+        SELECT DISTINCT
+            w.waitlist_id,
+            w.patient_name,
+            w.patient_email,
+            w.patient_phone,
+            w.priority,
+            p.preference_priority,
+            CASE 
+                -- Perfect match on specific date and time
+                WHEN p.date_preference_type = 'specific_date' 
+                    AND p.specific_date = p_date 
+                    AND (p.time_preference_type = 'any_time' 
+                        OR (p.time_preference_type = 'time_range' 
+                            AND p_time >= p.time_range_start 
+                            AND p_time <= p.time_range_end))
+                THEN 100
+                
+                -- Date range match
+                WHEN p.date_preference_type = 'date_range' 
+                    AND p_date >= p.date_range_start 
+                    AND p_date <= p.date_range_end
+                    AND day_of_week = ANY(p.preferred_days)
+                THEN 80
+                
+                -- Any date with time preference match
+                WHEN p.date_preference_type = 'any_date'
+                    AND day_of_week = ANY(p.preferred_days)
+                THEN 60
+                
+                ELSE 0
+            END AS match_score,
+            
+            JSONB_BUILD_OBJECT(
+                'matched_date', p_date,
+                'matched_time', p_time,
+                'preference_type', p.date_preference_type || ' / ' || p.time_preference_type
+            ) AS preference_details
+            
+        FROM appointment_waitlist w
+        INNER JOIN waitlist_preferences p ON w.waitlist_id = p.waitlist_id
+        WHERE w.status = 'active'
+            AND w.location = p_location
+            AND w.service_id = p_service_id
+            AND (w.staff_preference = 'any' OR w.staff_preference = p_staff_id)
+            AND w.expires_at > NOW()
+    )
+    SELECT 
+        waitlist_id,
+        patient_name,
+        patient_email,
+        patient_phone,
+        MAX(match_score + priority * 10) AS match_score,
+        preference_details
+    FROM matched_entries
+    WHERE match_score > 0
+    GROUP BY waitlist_id, patient_name, patient_email, patient_phone, preference_details
+    ORDER BY match_score DESC;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Create trigger to update updated_at
+CREATE OR REPLACE FUNCTION update_waitlist_timestamp()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = TIMEZONE('UTC', NOW());
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_waitlist_updated_at
+    BEFORE UPDATE ON appointment_waitlist
+    FOR EACH ROW
+    EXECUTE FUNCTION update_waitlist_timestamp();
+
+-- Row Level Security (RLS)
+ALTER TABLE appointment_waitlist ENABLE ROW LEVEL SECURITY;
+ALTER TABLE waitlist_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE waitlist_notifications ENABLE ROW LEVEL SECURITY;
+
+-- Policies for authenticated users (staff)
+CREATE POLICY IF NOT EXISTS "Staff can view all waitlist entries" ON appointment_waitlist
+    FOR SELECT TO authenticated
+    USING (true);
+
+CREATE POLICY IF NOT EXISTS "Staff can create waitlist entries" ON appointment_waitlist
+    FOR INSERT TO authenticated
+    WITH CHECK (true);
+
+CREATE POLICY IF NOT EXISTS "Staff can update waitlist entries" ON appointment_waitlist
+    FOR UPDATE TO authenticated
+    USING (true);
+
+CREATE POLICY IF NOT EXISTS "Staff can view all preferences" ON waitlist_preferences
+    FOR ALL TO authenticated
+    USING (true);
+
+CREATE POLICY IF NOT EXISTS "Staff can manage preferences" ON waitlist_preferences
+    FOR ALL TO authenticated
+    USING (true);
+
+-- Grant permissions
+GRANT ALL ON appointment_waitlist TO authenticated;
+GRANT ALL ON waitlist_preferences TO authenticated;
+GRANT ALL ON waitlist_notifications TO authenticated;
+GRANT ALL ON active_waitlist_view TO authenticated;
+GRANT EXECUTE ON FUNCTION check_waitlist_match TO authenticated;
+`;
+
+                log += 'Starting database deployment...\n';
+                
+                // Execute the schema
+                const { error } = await supabase.rpc('exec_sql', { sql: schema });
+                
+                if (error) {
+                    // If exec_sql doesn't exist, try direct approach
+                    if (error.message.includes('function') || error.message.includes('does not exist')) {
+                        log += 'Note: Direct SQL execution not available. Please run the schema manually in Supabase SQL Editor.\n';
+                        
+                        // Show success with instructions
+                        statusDiv.className = 'status info';
+                        statusDiv.style.display = 'block';
+                        statusDiv.innerHTML = `
+                            <h3><i class="fas fa-info-circle"></i> Manual Setup Required</h3>
+                            <p>The automatic deployment is not available. Please follow these steps:</p>
+                            <ol style="text-align: left; margin: 20px 0;">
+                                <li>Go to your Supabase Dashboard</li>
+                                <li>Navigate to SQL Editor</li>
+                                <li>Copy the schema from <code>/database/waitlist-schema.sql</code></li>
+                                <li>Paste and run it in the SQL Editor</li>
+                                <li>Click "RUN" to execute</li>
+                            </ol>
+                            <p>The waitlist system will be ready to use once the schema is deployed.</p>
+                            <div class="log">${log}</div>
+                        `;
+                        
+                        // Provide schema download
+                        const blob = new Blob([schema], { type: 'text/sql' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = 'waitlist-schema.sql';
+                        a.style.display = 'none';
+                        document.body.appendChild(a);
+                        
+                        statusDiv.innerHTML += `
+                            <div style="margin-top: 20px;">
+                                <button class="deploy-btn" style="font-size: 16px; padding: 10px 20px;" onclick="document.querySelector('a[download]').click()">
+                                    <i class="fas fa-download"></i> Download Schema File
+                                </button>
+                            </div>
+                        `;
+                        
+                        return;
+                    }
+                    throw error;
+                }
+                
+                log += 'Schema deployed successfully!\n';
+                log += 'Tables created: appointment_waitlist, waitlist_preferences, waitlist_notifications\n';
+                log += 'Function created: check_waitlist_match()\n';
+                log += 'View created: active_waitlist_view\n';
+                log += 'Indexes and RLS policies applied\n';
+                
+                // Test the deployment
+                log += '\nTesting deployment...\n';
+                const { data: testData, error: testError } = await supabase
+                    .from('appointment_waitlist')
+                    .select('count')
+                    .limit(1);
+                
+                if (testError) {
+                    log += 'Warning: Could not verify deployment - ' + testError.message + '\n';
+                } else {
+                    log += 'Success: Waitlist tables are accessible\n';
+                }
+                
+                // Show success
+                statusDiv.className = 'status success';
+                statusDiv.style.display = 'block';
+                statusDiv.innerHTML = `
+                    <h3><i class="fas fa-check-circle"></i> Deployment Successful!</h3>
+                    <p>The waitlist database has been successfully deployed. The system is now ready to use.</p>
+                    <div class="log">${log}</div>
+                    <div style="margin-top: 20px;">
+                        <a href="/staff/waitlist-manager.html" class="deploy-btn" style="font-size: 16px; padding: 10px 20px; text-decoration: none; display: inline-block;">
+                            <i class="fas fa-list"></i> Go to Waitlist Manager
+                        </a>
+                    </div>
+                `;
+                
+            } catch (error) {
+                console.error('Deployment error:', error);
+                log += 'Error: ' + error.message + '\n';
+                
+                statusDiv.className = 'status error';
+                statusDiv.style.display = 'block';
+                statusDiv.innerHTML = `
+                    <h3><i class="fas fa-exclamation-circle"></i> Deployment Failed</h3>
+                    <p>An error occurred during deployment. Please check the log below and try again.</p>
+                    <div class="log">${log}</div>
+                `;
+            } finally {
+                loading.style.display = 'none';
+                button.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>

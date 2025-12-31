@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Find All Birmingham Data - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            overflow-x: auto;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .highlight { background: #fff3cd; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Birmingham Data Investigation</h1>
+    
+    <div class="section">
+        <h2>Search All Birmingham-Related Data</h2>
+        <button onclick="searchAllBirminghamData()">Search Everything</button>
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <script>
+        let supabase;
+        
+        function initializeSupabase() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+            }
+        }
+        
+        async function searchAllBirminghamData() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Searching for all Birmingham-related data...</p>';
+            
+            let html = '';
+            
+            try {
+                // Get Birmingham location
+                const { data: location } = await supabase
+                    .from('cafe_locations')
+                    .select('*')
+                    .eq('code', 'BIRMINGHAM')
+                    .single();
+                
+                html += '<h3>Birmingham Location:</h3>';
+                html += '<pre>' + JSON.stringify(location, null, 2) + '</pre>';
+                
+                // Check ALL orders (including void, cancelled, etc.)
+                const { data: allOrders } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                html += '<h3>Order Analysis:</h3>';
+                
+                // Group by status AND location
+                const statusByLocation = {};
+                allOrders.forEach(order => {
+                    const locId = order.location_id;
+                    const status = order.status;
+                    const key = `${locId}|${status}`;
+                    
+                    if (!statusByLocation[key]) {
+                        statusByLocation[key] = {
+                            locationId: locId,
+                            status: status,
+                            count: 0,
+                            revenue: 0
+                        };
+                    }
+                    
+                    statusByLocation[key].count++;
+                    statusByLocation[key].revenue += order.total_cents;
+                });
+                
+                html += '<table><tr><th>Location ID</th><th>Status</th><th>Count</th><th>Revenue</th></tr>';
+                Object.values(statusByLocation).forEach(data => {
+                    const isBirmingham = data.locationId === location.id;
+                    html += `<tr class="${isBirmingham ? 'highlight' : ''}">
+                        <td>${data.locationId} ${isBirmingham ? '<strong>(Birmingham)</strong>' : ''}</td>
+                        <td>${data.status}</td>
+                        <td>${data.count}</td>
+                        <td>$${(data.revenue / 100).toFixed(2)}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+                
+                // Check for Birmingham items
+                const { data: birminghamItems } = await supabase
+                    .from('cafe_item_locations')
+                    .select(`
+                        *,
+                        cafe_items(name, sku)
+                    `)
+                    .eq('location_id', location.id)
+                    .limit(10);
+                
+                html += '<h3>Birmingham Menu Items:</h3>';
+                if (birminghamItems && birminghamItems.length > 0) {
+                    html += `<p class="success">Found ${birminghamItems.length} items configured for Birmingham</p>`;
+                    html += '<table><tr><th>Item</th><th>SKU</th><th>Price</th><th>Available</th></tr>';
+                    birminghamItems.forEach(item => {
+                        html += `<tr>
+                            <td>${item.cafe_items?.name || 'Unknown'}</td>
+                            <td>${item.cafe_items?.sku || 'N/A'}</td>
+                            <td>$${(item.price_cents / 100).toFixed(2)}</td>
+                            <td>${item.is_available ? '✓' : '✗'}</td>
+                        </tr>`;
+                    });
+                    html += '</table>';
+                } else {
+                    html += '<p class="warning">No items found for Birmingham location</p>';
+                }
+                
+                // Check recent test order
+                const { data: testOrder } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .like('order_number', '%TEST%')
+                    .eq('location_id', location.id)
+                    .single();
+                
+                if (testOrder) {
+                    html += '<h3>Test Order Found:</h3>';
+                    html += '<pre>' + JSON.stringify(testOrder, null, 2) + '</pre>';
+                } else {
+                    html += '<h3>Test Order:</h3>';
+                    html += '<p class="error">The test order we created is not in the database</p>';
+                }
+                
+                // Check for any orders with Birmingham in order number
+                const { data: birminghamNumberOrders } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .like('order_number', '%BIRMINGHAM%');
+                
+                html += '<h3>Orders with BIRMINGHAM in order number:</h3>';
+                html += '<p>Found ' + (birminghamNumberOrders?.length || 0) + ' orders</p>';
+                
+                // Summary
+                const birminghamOrders = allOrders.filter(o => o.location_id === location.id);
+                const otherOrders = allOrders.filter(o => o.location_id !== location.id);
+                
+                html += '<h3 class="error">Summary:</h3>';
+                html += `<p>Total orders in database: <strong>${allOrders.length}</strong></p>`;
+                html += `<p>Birmingham orders: <strong class="error">${birminghamOrders.length}</strong></p>`;
+                html += `<p>Other location orders: <strong>${otherOrders.length}</strong></p>`;
+                
+                if (birminghamOrders.length === 0) {
+                    html += '<div style="background: #f8d7da; padding: 15px; border-radius: 8px; margin-top: 20px;">';
+                    html += '<h4 class="error">⚠️ No Birmingham Orders Found</h4>';
+                    html += '<p>This explains why Birmingham shows no data in the analytics dashboard.</p>';
+                    html += '<p>Possible reasons:</p>';
+                    html += '<ul>';
+                    html += '<li>Birmingham location may be newly added</li>';
+                    html += '<li>Orders may be going to a different system</li>';
+                    html += '<li>The POS/Kiosk at Birmingham may not be configured correctly</li>';
+                    html += '<li>Orders may be using a different location ID</li>';
+                    html += '</ul>';
+                    html += '</div>';
+                }
+                
+            } catch (error) {
+                html += '<p class="error">Error: ' + error.message + '</p>';
+            }
+            
+            results.innerHTML = html;
+        }
+        
+        window.addEventListener('DOMContentLoaded', () => {
+            initializeSupabase();
+        });
+    </script>
+</body>
+</html>

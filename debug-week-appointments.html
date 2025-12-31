@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Week View Appointments - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        button:hover {
+            background: #5a3ab0;
+        }
+        .success {
+            color: #10b981;
+            padding: 10px;
+            background: #d1fae5;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+        .error {
+            color: #ef4444;
+            padding: 10px;
+            background: #fee2e2;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #6B46C1;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Debug Week View Appointments</h1>
+        
+        <div class="section">
+            <h2>1. Check Staff Members</h2>
+            <button onclick="checkStaff()">Load Staff</button>
+            <div id="staffResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>2. Check Appointments</h2>
+            <button onclick="checkAppointments()">Load Week Appointments</button>
+            <div id="appointmentsResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>3. Match Appointments to Staff</h2>
+            <button onclick="matchAppointmentsToStaff()">Match Provider IDs</button>
+            <div id="matchResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>4. Create Test Appointment</h2>
+            <button onclick="createTestAppointment()">Create Test Appointment</button>
+            <div id="testResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Actions</h2>
+            <button onclick="window.location.href='/staff/patient-calendar.html'">Go to Calendar</button>
+            <button onclick="clearView()">Clear All</button>
+        </div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        let staffMembers = [];
+        let appointments = [];
+        
+        // Get start of week (Monday)
+        function getStartOfWeek(date) {
+            const d = new Date(date);
+            const day = d.getDay();
+            const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+            return new Date(d.setDate(diff));
+        }
+        
+        async function checkStaff() {
+            const resultDiv = document.getElementById('staffResult');
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            const location = user.location || 'Birmingham';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('staff_members')
+                    .select('*')
+                    .eq('is_active', true)
+                    .eq('location', location)
+                    .order('first_name');
+                
+                if (error) throw error;
+                
+                staffMembers = data || [];
+                
+                let html = `<h3>Found ${staffMembers.length} staff members at ${location}:</h3>`;
+                html += '<table><tr><th>ID</th><th>Name</th><th>Role</th><th>Location</th></tr>';
+                
+                staffMembers.forEach(staff => {
+                    html += `<tr>
+                        <td>${staff.id}</td>
+                        <td>${staff.first_name} ${staff.last_name}</td>
+                        <td>${staff.role}</td>
+                        <td>${staff.location}</td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                resultDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function checkAppointments() {
+            const resultDiv = document.getElementById('appointmentsResult');
+            const currentDate = new Date();
+            const startDate = getStartOfWeek(currentDate);
+            const endDate = new Date(startDate);
+            endDate.setDate(endDate.getDate() + 7);
+            
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .gte('start_time', startDate.toISOString())
+                    .lte('start_time', endDate.toISOString());
+                
+                if (error) throw error;
+                
+                appointments = data || [];
+                
+                let html = `<h3>Found ${appointments.length} appointments this week:</h3>`;
+                html += '<table><tr><th>ID</th><th>Patient</th><th>Service</th><th>Provider ID</th><th>Start Time</th><th>Meta</th></tr>';
+                
+                appointments.forEach(apt => {
+                    const providerId = apt.meta?.provider_id || apt.meta?.staff_id || 'NONE';
+                    html += `<tr>
+                        <td>${apt.id.substring(0, 8)}...</td>
+                        <td>${apt.meta?.patient_name || 'Unknown'}</td>
+                        <td>${apt.service_name}</td>
+                        <td style="background: ${providerId === 'NONE' ? '#fee2e2' : '#d1fae5'}">${providerId}</td>
+                        <td>${new Date(apt.start_time).toLocaleString()}</td>
+                        <td><pre>${JSON.stringify(apt.meta, null, 2)}</pre></td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                resultDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function matchAppointmentsToStaff() {
+            const resultDiv = document.getElementById('matchResult');
+            
+            if (staffMembers.length === 0) {
+                resultDiv.innerHTML = '<div class="error">Please load staff first</div>';
+                return;
+            }
+            
+            if (appointments.length === 0) {
+                resultDiv.innerHTML = '<div class="error">Please load appointments first</div>';
+                return;
+            }
+            
+            let html = '<h3>Provider ID Matching Analysis:</h3>';
+            html += '<table><tr><th>Appointment</th><th>Provider ID</th><th>Staff Match</th><th>Status</th></tr>';
+            
+            appointments.forEach(apt => {
+                const providerId = apt.meta?.provider_id || apt.meta?.staff_id;
+                const staffMatch = staffMembers.find(s => s.id === providerId);
+                
+                html += `<tr>
+                    <td>${apt.meta?.patient_name || 'Unknown'} - ${apt.service_name}</td>
+                    <td>${providerId || 'NONE'}</td>
+                    <td>${staffMatch ? `${staffMatch.first_name} ${staffMatch.last_name}` : 'NO MATCH'}</td>
+                    <td style="background: ${staffMatch ? '#d1fae5' : '#fee2e2'}">${staffMatch ? 'OK' : 'MISSING'}</td>
+                </tr>`;
+            });
+            
+            html += '</table>';
+            
+            // Show staff IDs for reference
+            html += '<h4>Available Staff IDs:</h4><ul>';
+            staffMembers.forEach(staff => {
+                html += `<li>${staff.id}: ${staff.first_name} ${staff.last_name}</li>`;
+            });
+            html += '</ul>';
+            
+            resultDiv.innerHTML = html;
+        }
+        
+        async function createTestAppointment() {
+            const resultDiv = document.getElementById('testResult');
+            
+            if (staffMembers.length === 0) {
+                resultDiv.innerHTML = '<div class="error">Please load staff first</div>';
+                return;
+            }
+            
+            // Use the first staff member
+            const staff = staffMembers[0];
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            
+            // Create appointment for tomorrow at 10am
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            tomorrow.setHours(10, 0, 0, 0);
+            
+            const endTime = new Date(tomorrow);
+            endTime.setHours(11, 0, 0, 0);
+            
+            const appointmentData = {
+                patient_id: crypto.randomUUID(),
+                start_time: tomorrow.toISOString(),
+                end_time: endTime.toISOString(),
+                location: user.location || 'Birmingham',
+                service_key: 'test',
+                service_name: 'Test Appointment',
+                provider: `${staff.first_name} ${staff.last_name}`,
+                notes: 'Test appointment created by debug tool',
+                status: 'scheduled',
+                meta: {
+                    patient_name: 'Test Patient',
+                    provider_id: staff.id,
+                    staff_id: staff.id,
+                    created_by: 'debug-tool',
+                    is_temp_patient: true
+                }
+            };
+            
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .insert(appointmentData)
+                    .select();
+                
+                if (error) throw error;
+                
+                resultDiv.innerHTML = `<div class="success">
+                    Test appointment created successfully!<br>
+                    Staff: ${staff.first_name} ${staff.last_name} (ID: ${staff.id})<br>
+                    Time: ${tomorrow.toLocaleString()}<br>
+                    <pre>${JSON.stringify(appointmentData, null, 2)}</pre>
+                </div>`;
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        function clearView() {
+            document.getElementById('staffResult').innerHTML = '';
+            document.getElementById('appointmentsResult').innerHTML = '';
+            document.getElementById('matchResult').innerHTML = '';
+            document.getElementById('testResult').innerHTML = '';
+            staffMembers = [];
+            appointments = [];
+        }
+    </script>
+</body>
+</html>

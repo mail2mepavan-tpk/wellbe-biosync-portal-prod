@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Birmingham Enhanced Check-in Sync</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #28a745;
+            padding-bottom: 10px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #28a745;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #dc3545;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #17a2b8;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .test-btn {
+            background: #007bff;
+            color: white;
+        }
+        .test-btn:hover {
+            background: #0056b3;
+        }
+        .fix-btn {
+            background: #28a745;
+            color: white;
+        }
+        .fix-btn:hover {
+            background: #218838;
+        }
+        .data-display {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+            margin: 10px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: bold;
+        }
+        .sync-flow {
+            text-align: center;
+            margin: 30px 0;
+            font-family: monospace;
+            font-size: 16px;
+            line-height: 2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>✅ Verify Birmingham Enhanced Check-in Sync</h1>
+        
+        <div class="section">
+            <h2>📊 Sync Flow Status</h2>
+            <div class="sync-flow">
+                <strong>Correct Flow:</strong><br>
+                Enhanced Check-in → Master Patient DB → Auto to Front Desk → Cloud Sync<br>
+                <span style="color: #28a745;">↑ Front desk edits override cloud ↑</span>
+            </div>
+            <div class="success">
+                <strong>✅ Enhanced Sync ENABLED!</strong><br>
+                The front-desk-dashboard.html now loads enhanced-front-desk-sync.js properly.
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>🔍 1. Check Local Data</h2>
+            <button class="test-btn" onclick="checkLocalData()">Check Local Check-ins</button>
+            <div id="localResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>☁️ 2. Check Cloud Sync</h2>
+            <button class="test-btn" onclick="checkCloudSync()">Test Supabase Connection</button>
+            <div id="cloudResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>🏥 3. Birmingham Check-ins Today</h2>
+            <button class="test-btn" onclick="checkBirminghamToday()">View Birmingham Check-ins</button>
+            <div id="birminghamResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>🔧 4. Test Complete Flow</h2>
+            <button class="fix-btn" onclick="testCompleteFlow()">Create Test Check-in</button>
+            <div id="flowResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>🚨 5. Debug Info</h2>
+            <button class="test-btn" onclick="checkSyncStatus()">Check Sync Status</button>
+            <div id="debugResults"></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script>
+        let supabase;
+        if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+            const { createClient } = window.supabase;
+            supabase = createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+        }
+
+        function checkLocalData() {
+            const div = document.getElementById('localResults');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            const birminghamToday = allCheckins.filter(c => 
+                (c.dateIn || c.date_in) === today && 
+                c.location === 'Birmingham'
+            );
+
+            let html = `<div class="info">Total check-ins in localStorage: ${allCheckins.length}</div>`;
+            html += `<div class="info">Birmingham check-ins today: ${birminghamToday.length}</div>`;
+            
+            if (birminghamToday.length > 0) {
+                html += '<table><thead><tr><th>Time</th><th>Name</th><th>Service</th><th>Status</th></tr></thead><tbody>';
+                birminghamToday.forEach(c => {
+                    html += `<tr>
+                        <td>${c.timeIn || c.check_in_time}</td>
+                        <td>${c.name || c.patient_name}</td>
+                        <td>${c.reason}</td>
+                        <td>${c.status}</td>
+                    </tr>`;
+                });
+                html += '</tbody></table>';
+            }
+            
+            div.innerHTML = html;
+        }
+
+        async function checkCloudSync() {
+            const div = document.getElementById('cloudResults');
+            
+            if (!supabase) {
+                div.innerHTML = '<div class="error">❌ Supabase not initialized</div>';
+                return;
+            }
+
+            try {
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('count')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', new Date().toLocaleDateString('en-CA'))
+                    .limit(1);
+
+                if (error) {
+                    div.innerHTML = `<div class="error">❌ Supabase error: ${error.message}</div>`;
+                } else {
+                    div.innerHTML = '<div class="success">✅ Supabase connection working!</div>';
+                }
+            } catch (e) {
+                div.innerHTML = `<div class="error">❌ Connection error: ${e.message}</div>`;
+            }
+        }
+
+        async function checkBirminghamToday() {
+            const div = document.getElementById('birminghamResults');
+            
+            if (!supabase) {
+                div.innerHTML = '<div class="error">❌ Supabase not initialized</div>';
+                return;
+            }
+
+            try {
+                const today = new Date().toLocaleDateString('en-CA');
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', today)
+                    .order('check_in_time', { ascending: false });
+
+                if (error) {
+                    div.innerHTML = `<div class="error">❌ Error: ${error.message}</div>`;
+                    return;
+                }
+
+                if (data.length === 0) {
+                    div.innerHTML = '<div class="warning">No Birmingham check-ins in cloud today</div>';
+                } else {
+                    let html = `<div class="success">✅ Found ${data.length} Birmingham check-ins in cloud</div>`;
+                    html += '<div class="data-display">' + JSON.stringify(data.slice(0, 3), null, 2) + '</div>';
+                    div.innerHTML = html;
+                }
+            } catch (e) {
+                div.innerHTML = `<div class="error">❌ Error: ${e.message}</div>`;
+            }
+        }
+
+        function testCompleteFlow() {
+            const div = document.getElementById('flowResults');
+            const testCheckin = {
+                id: 'test-flow-' + Date.now(),
+                name: 'TEST SYNC PATIENT',
+                patient_name: 'TEST SYNC PATIENT',
+                phone: '205-555-TEST',
+                firstVisit: 'NO',
+                first_visit: 'NO',
+                reason: 'Chiropractic',
+                dateIn: new Date().toLocaleDateString('en-CA'),
+                date_in: new Date().toLocaleDateString('en-CA'),
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false }).slice(0, 5),
+                check_in_time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+                source: 'Test Tool',
+                location: 'Birmingham',
+                status: 'waiting',
+                timestamp: new Date().toISOString()
+            };
+
+            // Save to localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(testCheckin);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+
+            // Trigger sync
+            window.dispatchEvent(new StorageEvent('storage', {
+                key: 'allCheckins',
+                newValue: JSON.stringify(allCheckins),
+                url: window.location.href
+            }));
+
+            div.innerHTML = `
+                <div class="success">✅ Test check-in created!</div>
+                <div class="info">
+                    <strong>Next steps:</strong><br>
+                    1. Open Birmingham Front Desk Dashboard<br>
+                    2. TEST SYNC PATIENT should appear within 5 seconds<br>
+                    3. If not, check the debug info below
+                </div>
+            `;
+        }
+
+        function checkSyncStatus() {
+            const div = document.getElementById('debugResults');
+            let html = '<h3>Sync Status:</h3>';
+
+            // Check sync flags
+            const flags = [
+                'DISABLE_CLOUD_SYNC',
+                'FORCE_LOCAL_MODE',
+                'LOCAL_ONLY_MODE',
+                'lastSyncTime'
+            ];
+
+            flags.forEach(flag => {
+                const value = localStorage.getItem(flag);
+                if (value) {
+                    html += `<div class="info">${flag}: ${value}</div>`;
+                } else {
+                    html += `<div class="info">${flag}: <em>Not set</em></div>`;
+                }
+            });
+
+            // Check if dropbox sync is available
+            if (typeof window !== 'undefined') {
+                html += '<h3>Window Objects:</h3>';
+                html += `<div class="info">dropboxSync: ${window.dropboxSync ? 'Available' : 'Not loaded'}</div>`;
+                html += `<div class="info">enhancedFrontDeskSync: ${window.enhancedFrontDeskSync ? 'Available' : 'Not loaded'}</div>`;
+            }
+
+            div.innerHTML = html;
+        }
+
+        // Auto-run on load
+        window.onload = function() {
+            checkLocalData();
+        };
+    </script>
+</body>
+</html>

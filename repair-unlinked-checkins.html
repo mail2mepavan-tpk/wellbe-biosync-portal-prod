@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Repair Unlinked Check-ins - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/config.js"></script>
+    <script src="js/bewell-config.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            background: #f5f6fa;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .success { 
+            color: #059669; 
+            background: #ecfdf5; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #a7f3d0;
+            margin: 15px 0;
+        }
+        .error { 
+            color: #ef4444; 
+            background: #fef2f2; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #fecaca;
+            margin: 15px 0;
+        }
+        .info { 
+            color: #0369a1; 
+            background: #f0f9ff; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #7dd3fc;
+            margin: 15px 0;
+        }
+        .warning {
+            color: #d97706;
+            background: #fffbeb;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #fed7aa;
+            margin: 15px 0;
+        }
+        .btn {
+            background: #6366f1;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 8px;
+        }
+        .btn:hover {
+            background: #4f46e5;
+        }
+        .btn-success {
+            background: #10b981;
+        }
+        .btn-success:hover {
+            background: #059669;
+        }
+        .btn-danger {
+            background: #ef4444;
+        }
+        .btn-danger:hover {
+            background: #dc2626;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 14px;
+        }
+        th, td {
+            border: 1px solid #e5e7eb;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f9fafb;
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        .linked { background: #f0fdf4; }
+        .unlinked { background: #fef2f2; }
+        .processing { background: #fef3c7; }
+        .fixed { background: #e0f2fe; }
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin: 20px 0;
+        }
+        .progress-bar {
+            width: 100%;
+            background: #f3f4f6;
+            border-radius: 8px;
+            overflow: hidden;
+            margin: 15px 0;
+        }
+        .progress-fill {
+            height: 20px;
+            background: #10b981;
+            transition: width 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-card {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 15px;
+            text-align: center;
+        }
+        .stat-number {
+            font-size: 24px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .stat-label {
+            font-size: 14px;
+            color: #64748b;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Repair Unlinked Check-ins</h1>
+        <p>This tool finds and repairs check-ins that are missing patient links without modifying the check-in or front desk systems.</p>
+
+        <div class="warning">
+            <h3>⚠️ Important Note</h3>
+            <p><strong>This tool only repairs existing data.</strong> It does not modify the check-in kiosk or front desk dashboard systems. The root cause (enhanced lookup not working) needs to be addressed separately.</p>
+        </div>
+
+        <div class="action-buttons">
+            <button class="btn" onclick="analyzeUnlinkedCheckins()">
+                📊 Analyze Unlinked Check-ins
+            </button>
+            <button class="btn btn-success" onclick="repairAllUnlinked()">
+                🔧 Repair All Unlinked
+            </button>
+            <button class="btn" onclick="showRepairHistory()">
+                📋 Show Repair History
+            </button>
+            <button class="btn btn-danger" onclick="clearResults()">
+                🗑️ Clear Results
+            </button>
+        </div>
+
+        <div id="progressSection" style="display: none;">
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill">0%</div>
+            </div>
+            <div id="progressText" class="info"></div>
+        </div>
+
+        <div id="statsSection"></div>
+        <div id="resultsSection"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        let supabase = null;
+        let isProcessing = false;
+
+        function initializeSupabase() {
+            try {
+                if (window.supabase && window.BEWELL_CONFIG) {
+                    supabase = window.supabase.createClient(
+                        window.BEWELL_CONFIG.SUPABASE_URL, 
+                        window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                    );
+                    return true;
+                } else if (typeof createClient !== 'undefined' && window.SUPABASE_URL) {
+                    supabase = createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                    return true;
+                } else {
+                    console.error('Supabase not available');
+                    return false;
+                }
+            } catch (error) {
+                console.error('Failed to initialize Supabase:', error);
+                return false;
+            }
+        }
+
+        // Enhanced patient lookup function
+        async function findPatientForCheckin(checkin) {
+            console.log(`🔍 Looking up patient for: ${checkin.name} (${checkin.phone})`);
+            
+            try {
+                const cleanPhone = (checkin.phone || '').replace(/\D/g, '');
+                
+                // Strategy 1: Phone number lookup (most reliable)
+                if (cleanPhone.length >= 10) {
+                    const phonePattern = cleanPhone.slice(-10); // Last 10 digits
+                    
+                    // Try multiple phone format patterns
+                    const phoneFormats = [
+                        phonePattern,
+                        `${phonePattern.slice(0,3)}-${phonePattern.slice(3,6)}-${phonePattern.slice(6)}`,
+                        `(${phonePattern.slice(0,3)}) ${phonePattern.slice(3,6)}-${phonePattern.slice(6)}`,
+                        `${phonePattern.slice(0,3)}.${phonePattern.slice(3,6)}.${phonePattern.slice(6)}`
+                    ];
+                    
+                    for (const format of phoneFormats) {
+                        try {
+                            const { data: phoneMatches, error: phoneError } = await supabase
+                                .from('master_patients')
+                                .select('id, first_name, last_name, phone, email')
+                                .or(`phone.eq.${format},phone.ilike.%${phonePattern}%`)
+                                .limit(5);
+                            
+                            if (!phoneError && phoneMatches && phoneMatches.length > 0) {
+                                const phoneMatch = phoneMatches[0];
+                                console.log(`✅ Found by phone: ${phoneMatch.first_name} ${phoneMatch.last_name}`);
+                                return { 
+                                    patient: phoneMatch, 
+                                    method: 'phone',
+                                    confidence: 'high'
+                                };
+                            }
+                        } catch (phoneSearchError) {
+                            console.warn('Phone search format failed:', format, phoneSearchError);
+                        }
+                    }
+                }
+                
+                // Strategy 2: Name lookup (split and search)
+                if (checkin.name && checkin.name.trim().length > 2) {
+                    const nameParts = checkin.name.trim().toUpperCase().split(' ');
+                    if (nameParts.length >= 2) {
+                        const firstName = nameParts[0];
+                        const lastName = nameParts.slice(1).join(' ');
+                        
+                        const { data: nameMatches, error: nameError } = await supabase
+                            .from('master_patients')
+                            .select('id, first_name, last_name, phone, email')
+                            .ilike('first_name', `%${firstName}%`)
+                            .ilike('last_name', `%${lastName}%`)
+                            .limit(5);
+                        
+                        if (!nameError && nameMatches && nameMatches.length > 0) {
+                            // If multiple matches, prefer exact match
+                            const exactMatch = nameMatches.find(p => 
+                                p.first_name.toUpperCase() === firstName && 
+                                p.last_name.toUpperCase() === lastName
+                            );
+                            
+                            const match = exactMatch || nameMatches[0];
+                            console.log(`✅ Found by name: ${match.first_name} ${match.last_name}`);
+                            return { 
+                                patient: match, 
+                                method: 'name',
+                                confidence: exactMatch ? 'high' : 'medium'
+                            };
+                        }
+                    }
+                }
+                
+                // Strategy 3: Create new patient if not found
+                console.log(`🆕 No existing patient found, creating new patient`);
+                return await createNewPatient(checkin);
+                
+            } catch (error) {
+                console.error('❌ Patient lookup failed:', error);
+                return null;
+            }
+        }
+
+        // Create new patient function
+        async function createNewPatient(checkin) {
+            try {
+                const nameParts = (checkin.name || '').trim().toUpperCase().split(' ');
+                const firstName = nameParts[0] || 'Unknown';
+                const lastName = nameParts.slice(1).join(' ') || '';
+                
+                const cleanPhone = (checkin.phone || '').replace(/\D/g, '');
+                const formattedPhone = cleanPhone.length === 10 ? 
+                    `${cleanPhone.slice(0,3)}-${cleanPhone.slice(3,6)}-${cleanPhone.slice(6)}` : 
+                    checkin.phone;
+                
+                const newPatientData = {
+                    first_name: firstName,
+                    last_name: lastName,
+                    phone: formattedPhone,
+                    email: '',
+                    preferred_location: checkin.location || 'Birmingham',
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString(),
+                    notes: `Auto-created from unlinked check-in on ${new Date().toLocaleDateString()} by repair tool`
+                };
+                
+                const { data: newPatient, error: insertError } = await supabase
+                    .from('master_patients')
+                    .insert([newPatientData])
+                    .select('id, first_name, last_name, phone')
+                    .single();
+                
+                if (insertError) {
+                    console.error('❌ Failed to create patient:', insertError);
+                    return null;
+                }
+                
+                console.log(`✅ Created new patient: ${newPatient.first_name} ${newPatient.last_name}`);
+                return { 
+                    patient: newPatient, 
+                    method: 'created',
+                    confidence: 'high'
+                };
+                
+            } catch (error) {
+                console.error('❌ Error creating patient:', error);
+                return null;
+            }
+        }
+
+        async function analyzeUnlinkedCheckins() {
+            if (isProcessing) return;
+            
+            const statsSection = document.getElementById('statsSection');
+            const resultsSection = document.getElementById('resultsSection');
+            
+            statsSection.innerHTML = '<div class="info">Analyzing check-ins...</div>';
+            resultsSection.innerHTML = '';
+            
+            try {
+                // Get recent check-ins
+                const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString().split('T')[0];
+                
+                const { data: allCheckins, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .gte('created_at', twoDaysAgo + 'T00:00:00')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                const linkedCheckins = allCheckins.filter(c => c.master_patient_id);
+                const unlinkedCheckins = allCheckins.filter(c => !c.master_patient_id);
+                
+                // Group by location
+                const locations = {};
+                allCheckins.forEach(checkin => {
+                    const loc = checkin.location || 'Unknown';
+                    if (!locations[loc]) {
+                        locations[loc] = { total: 0, linked: 0, unlinked: 0 };
+                    }
+                    locations[loc].total++;
+                    if (checkin.master_patient_id) {
+                        locations[loc].linked++;
+                    } else {
+                        locations[loc].unlinked++;
+                    }
+                });
+                
+                // Display stats
+                let statsHtml = `
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-number">${allCheckins.length}</div>
+                            <div class="stat-label">Total Check-ins</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-number">${linkedCheckins.length}</div>
+                            <div class="stat-label">Linked</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-number">${unlinkedCheckins.length}</div>
+                            <div class="stat-label">Unlinked</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-number">${allCheckins.length > 0 ? ((linkedCheckins.length / allCheckins.length) * 100).toFixed(1) : 0}%</div>
+                            <div class="stat-label">Link Rate</div>
+                        </div>
+                    </div>
+                `;
+                
+                // Location breakdown
+                statsHtml += `
+                    <h3>📍 By Location</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Location</th>
+                                <th>Total</th>
+                                <th>Linked</th>
+                                <th>Unlinked</th>
+                                <th>Link Rate</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+                
+                Object.entries(locations).forEach(([location, stats]) => {
+                    const linkRate = stats.total > 0 ? ((stats.linked / stats.total) * 100).toFixed(1) : 0;
+                    statsHtml += `
+                        <tr>
+                            <td><strong>${location}</strong></td>
+                            <td>${stats.total}</td>
+                            <td>${stats.linked}</td>
+                            <td>${stats.unlinked}</td>
+                            <td>${linkRate}%</td>
+                        </tr>
+                    `;
+                });
+                
+                statsHtml += '</tbody></table>';
+                
+                statsSection.innerHTML = statsHtml;
+                
+                // Show unlinked check-ins table
+                if (unlinkedCheckins.length > 0) {
+                    let resultsHtml = `
+                        <h3>❌ Unlinked Check-ins (${unlinkedCheckins.length})</h3>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Name</th>
+                                    <th>Phone</th>
+                                    <th>Location</th>
+                                    <th>Service #1</th>
+                                    <th>Service #2</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                    `;
+                    
+                    unlinkedCheckins.forEach(checkin => {
+                        const time = new Date(checkin.created_at).toLocaleString();
+                        resultsHtml += `
+                            <tr class="unlinked" id="checkin-${checkin.id}">
+                                <td>${time}</td>
+                                <td><strong>${checkin.name || 'N/A'}</strong></td>
+                                <td>${checkin.phone || 'N/A'}</td>
+                                <td>${checkin.location || 'N/A'}</td>
+                                <td>${checkin.reason || checkin.service_1 || '-'}</td>
+                                <td>${checkin.sub_reason || checkin.service_2 || '-'}</td>
+                                <td>
+                                    <button class="btn" style="font-size: 12px; padding: 4px 8px;" 
+                                            onclick="repairSingleCheckin('${checkin.id}')">
+                                        🔧 Fix
+                                    </button>
+                                </td>
+                            </tr>
+                        `;
+                    });
+                    
+                    resultsHtml += '</tbody></table>';
+                    resultsSection.innerHTML = resultsHtml;
+                } else {
+                    resultsSection.innerHTML = '<div class="success"><h3>✅ All check-ins are properly linked!</h3></div>';
+                }
+                
+            } catch (error) {
+                console.error('Analysis failed:', error);
+                statsSection.innerHTML = `<div class="error">Analysis failed: ${error.message}</div>`;
+            }
+        }
+
+        async function repairSingleCheckin(checkinId) {
+            const row = document.getElementById(`checkin-${checkinId}`);
+            if (!row) return;
+            
+            const originalClass = row.className;
+            row.className = 'processing';
+            
+            try {
+                // Get checkin data
+                const { data: checkin, error: fetchError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('id', checkinId)
+                    .single();
+                
+                if (fetchError) throw fetchError;
+                
+                // Find or create patient
+                const result = await findPatientForCheckin(checkin);
+                
+                if (result && result.patient) {
+                    // Update checkin with patient ID
+                    const { error: updateError } = await supabase
+                        .from('patient_checkins')
+                        .update({ master_patient_id: result.patient.id })
+                        .eq('id', checkinId);
+                    
+                    if (updateError) throw updateError;
+                    
+                    // Update row display
+                    row.className = 'fixed';
+                    const actionCell = row.cells[6];
+                    actionCell.innerHTML = `✅ Fixed (${result.method})`;
+                    
+                    console.log(`✅ Fixed checkin ${checkinId} -> Patient ${result.patient.id}`);
+                } else {
+                    throw new Error('Could not find or create patient');
+                }
+                
+            } catch (error) {
+                console.error(`❌ Failed to fix checkin ${checkinId}:`, error);
+                row.className = originalClass;
+                const actionCell = row.cells[6];
+                actionCell.innerHTML = `❌ Failed`;
+            }
+        }
+
+        async function repairAllUnlinked() {
+            if (isProcessing) {
+                alert('Already processing repairs. Please wait...');
+                return;
+            }
+            
+            if (!confirm('⚠️ This will repair ALL unlinked check-ins by finding or creating patients. Continue?')) {
+                return;
+            }
+            
+            isProcessing = true;
+            const progressSection = document.getElementById('progressSection');
+            const progressFill = document.getElementById('progressFill');
+            const progressText = document.getElementById('progressText');
+            
+            progressSection.style.display = 'block';
+            
+            try {
+                // Get unlinked check-ins
+                const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString().split('T')[0];
+                
+                const { data: unlinkedCheckins, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .gte('created_at', twoDaysAgo + 'T00:00:00')
+                    .is('master_patient_id', null)
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                if (unlinkedCheckins.length === 0) {
+                    progressText.innerHTML = '<div class="success">✅ No unlinked check-ins found!</div>';
+                    isProcessing = false;
+                    return;
+                }
+                
+                let processed = 0;
+                let successful = 0;
+                let created = 0;
+                const results = [];
+                
+                for (const checkin of unlinkedCheckins) {
+                    try {
+                        // Update progress
+                        const progress = ((processed / unlinkedCheckins.length) * 100).toFixed(1);
+                        progressFill.style.width = progress + '%';
+                        progressFill.textContent = progress + '%';
+                        progressText.innerHTML = `<div class="info">Processing ${processed + 1}/${unlinkedCheckins.length}: ${checkin.name}</div>`;
+                        
+                        // Find or create patient
+                        const result = await findPatientForCheckin(checkin);
+                        
+                        if (result && result.patient) {
+                            // Update checkin
+                            const { error: updateError } = await supabase
+                                .from('patient_checkins')
+                                .update({ master_patient_id: result.patient.id })
+                                .eq('id', checkin.id);
+                            
+                            if (!updateError) {
+                                successful++;
+                                if (result.method === 'created') created++;
+                                
+                                results.push({
+                                    name: checkin.name,
+                                    phone: checkin.phone,
+                                    status: 'success',
+                                    method: result.method,
+                                    patientId: result.patient.id,
+                                    confidence: result.confidence
+                                });
+                            } else {
+                                results.push({
+                                    name: checkin.name,
+                                    phone: checkin.phone,
+                                    status: 'failed',
+                                    error: updateError.message
+                                });
+                            }
+                        } else {
+                            results.push({
+                                name: checkin.name,
+                                phone: checkin.phone,
+                                status: 'failed',
+                                error: 'Could not find or create patient'
+                            });
+                        }
+                        
+                    } catch (itemError) {
+                        results.push({
+                            name: checkin.name,
+                            phone: checkin.phone,
+                            status: 'error',
+                            error: itemError.message
+                        });
+                    }
+                    
+                    processed++;
+                }
+                
+                // Show final results
+                progressFill.style.width = '100%';
+                progressFill.textContent = '100%';
+                
+                const successRate = processed > 0 ? ((successful / processed) * 100).toFixed(1) : 0;
+                
+                let summaryHtml = `
+                    <div class="${successful === processed ? 'success' : 'info'}">
+                        <h3>🔄 Repair Complete</h3>
+                        <p><strong>Total Processed:</strong> ${processed}</p>
+                        <p><strong>Successfully Linked:</strong> ${successful}</p>
+                        <p><strong>New Patients Created:</strong> ${created}</p>
+                        <p><strong>Failed:</strong> ${processed - successful}</p>
+                        <p><strong>Success Rate:</strong> ${successRate}%</p>
+                    </div>
+                `;
+                
+                // Detailed results table
+                if (results.length > 0) {
+                    summaryHtml += `
+                        <h4>📋 Detailed Results</h4>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Patient Name</th>
+                                    <th>Phone</th>
+                                    <th>Status</th>
+                                    <th>Method</th>
+                                    <th>Patient ID</th>
+                                    <th>Confidence</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                    `;
+                    
+                    results.forEach(result => {
+                        const rowClass = result.status === 'success' ? 'success' : 'error';
+                        summaryHtml += `
+                            <tr class="${rowClass}">
+                                <td><strong>${result.name || 'N/A'}</strong></td>
+                                <td>${result.phone || 'N/A'}</td>
+                                <td>${result.status === 'success' ? '✅ Fixed' : '❌ Failed'}</td>
+                                <td>${result.method || 'N/A'}</td>
+                                <td>${result.patientId || 'N/A'}</td>
+                                <td>${result.confidence || 'N/A'}</td>
+                            </tr>
+                        `;
+                    });
+                    
+                    summaryHtml += '</tbody></table>';
+                }
+                
+                progressText.innerHTML = summaryHtml;
+                
+            } catch (error) {
+                console.error('Bulk repair failed:', error);
+                progressText.innerHTML = `<div class="error">Bulk repair failed: ${error.message}</div>`;
+            } finally {
+                isProcessing = false;
+            }
+        }
+
+        async function showRepairHistory() {
+            const resultsSection = document.getElementById('resultsSection');
+            resultsSection.innerHTML = '<div class="info">Loading repair history...</div>';
+            
+            try {
+                // Get patients created by repair tool
+                const { data: createdPatients, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('source', 'Check-in Repair Tool')
+                    .order('created_at', { ascending: false })
+                    .limit(50);
+                
+                if (error) throw error;
+                
+                if (createdPatients.length === 0) {
+                    resultsSection.innerHTML = '<div class="info">No repair history found.</div>';
+                    return;
+                }
+                
+                let html = `
+                    <h3>📋 Repair History (${createdPatients.length} patients created)</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Created</th>
+                                <th>Patient Name</th>
+                                <th>Phone</th>
+                                <th>Location</th>
+                                <th>Patient ID</th>
+                                <th>Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+                
+                createdPatients.forEach(patient => {
+                    const created = new Date(patient.created_at).toLocaleString();
+                    html += `
+                        <tr class="success">
+                            <td>${created}</td>
+                            <td><strong>${patient.first_name} ${patient.last_name}</strong></td>
+                            <td>${patient.phone || 'N/A'}</td>
+                            <td>${patient.preferred_location || 'N/A'}</td>
+                            <td>${patient.id}</td>
+                            <td>${patient.notes || 'N/A'}</td>
+                        </tr>
+                    `;
+                });
+                
+                html += '</tbody></table>';
+                resultsSection.innerHTML = html;
+                
+            } catch (error) {
+                console.error('Failed to load repair history:', error);
+                resultsSection.innerHTML = `<div class="error">Failed to load repair history: ${error.message}</div>`;
+            }
+        }
+
+        function clearResults() {
+            document.getElementById('statsSection').innerHTML = '';
+            document.getElementById('resultsSection').innerHTML = '';
+            document.getElementById('progressSection').style.display = 'none';
+        }
+
+        // Initialize on load
+        window.addEventListener('load', () => {
+            if (initializeSupabase()) {
+                console.log('✅ Repair Unlinked Check-ins tool loaded');
+                // Auto-analyze on load
+                analyzeUnlinkedCheckins();
+            } else {
+                document.body.innerHTML = '<div class="error">Failed to initialize Supabase connection</div>';
+            }
+        });
+    </script>
+</body>
+</html>

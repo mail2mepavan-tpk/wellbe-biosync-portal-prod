@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Supabase Request Logger</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #0f172a;
+            color: #f1f5f9;
+        }
+        .header {
+            background: #1e293b;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        h1 {
+            color: #10b981;
+            margin: 0;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            background: #6366f1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .btn:hover {
+            background: #4f46e5;
+        }
+        .btn-danger {
+            background: #ef4444;
+        }
+        .btn-success {
+            background: #10b981;
+        }
+        .log-container {
+            background: #1e293b;
+            border-radius: 8px;
+            padding: 20px;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        .log-entry {
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 6px;
+            padding: 15px;
+            margin-bottom: 10px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .log-entry.error {
+            border-color: #ef4444;
+            background: #7f1d1d;
+        }
+        .log-entry.wallet-query {
+            border-color: #f59e0b;
+            background: #78350f;
+        }
+        .timestamp {
+            color: #64748b;
+            font-size: 11px;
+        }
+        .url {
+            color: #3b82f6;
+            word-break: break-all;
+        }
+        .stack-trace {
+            color: #94a3b8;
+            font-size: 11px;
+            margin-top: 10px;
+            padding: 10px;
+            background: #0f172a;
+            border-radius: 4px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .stats {
+            background: #1e293b;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+        .stat-card {
+            background: #0f172a;
+            padding: 15px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #f1f5f9;
+        }
+        .stat-label {
+            color: #64748b;
+            font-size: 0.875rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🔍 Supabase Request Logger</h1>
+        <div class="controls">
+            <button class="btn btn-success" onclick="startLogging()">Start Logging</button>
+            <button class="btn btn-danger" onclick="stopLogging()">Stop Logging</button>
+            <button class="btn" onclick="clearLogs()">Clear Logs</button>
+            <button class="btn" onclick="exportLogs()">Export Logs</button>
+        </div>
+    </div>
+    
+    <div class="stats">
+        <div class="stat-card">
+            <div class="stat-value" id="totalRequests">0</div>
+            <div class="stat-label">Total Requests</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="walletQueries">0</div>
+            <div class="stat-label">Wallet Queries</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="errorCount">0</div>
+            <div class="stat-label">Errors</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="uniqueFiles">0</div>
+            <div class="stat-label">Unique Sources</div>
+        </div>
+    </div>
+    
+    <div class="log-container" id="logContainer">
+        <div style="text-align: center; color: #64748b;">
+            Click "Start Logging" to begin monitoring Supabase requests
+        </div>
+    </div>
+    
+    <script>
+        let isLogging = false;
+        let logs = [];
+        let stats = {
+            total: 0,
+            wallet: 0,
+            errors: 0,
+            sources: new Set()
+        };
+        
+        // Store original functions
+        const originalFetch = window.fetch;
+        const originalXHR = window.XMLHttpRequest;
+        
+        function startLogging() {
+            if (isLogging) return;
+            isLogging = true;
+            
+            // Override fetch
+            window.fetch = function(...args) {
+                const url = args[0];
+                const startTime = Date.now();
+                
+                // Get stack trace
+                const stack = new Error().stack;
+                
+                // Log the request
+                const logEntry = {
+                    type: 'fetch',
+                    url: url,
+                    timestamp: new Date().toISOString(),
+                    stack: stack
+                };
+                
+                // Check if it's a Supabase request
+                if (url && url.includes('supabase.co')) {
+                    logRequest(logEntry);
+                    
+                    // Intercept response
+                    return originalFetch.apply(this, args).then(response => {
+                        const endTime = Date.now();
+                        logEntry.duration = endTime - startTime;
+                        logEntry.status = response.status;
+                        logEntry.ok = response.ok;
+                        
+                        if (!response.ok) {
+                            stats.errors++;
+                        }
+                        
+                        updateDisplay();
+                        return response;
+                    }).catch(error => {
+                        logEntry.error = error.message;
+                        stats.errors++;
+                        updateDisplay();
+                        throw error;
+                    });
+                }
+                
+                return originalFetch.apply(this, args);
+            };
+            
+            // Override XMLHttpRequest
+            window.XMLHttpRequest = function() {
+                const xhr = new originalXHR();
+                const originalOpen = xhr.open;
+                const originalSend = xhr.send;
+                let requestInfo = {};
+                
+                xhr.open = function(method, url, ...args) {
+                    requestInfo = {
+                        type: 'xhr',
+                        method: method,
+                        url: url,
+                        timestamp: new Date().toISOString(),
+                        stack: new Error().stack
+                    };
+                    
+                    if (url && url.includes('supabase.co')) {
+                        logRequest(requestInfo);
+                    }
+                    
+                    return originalOpen.apply(this, [method, url, ...args]);
+                };
+                
+                xhr.send = function(...args) {
+                    const startTime = Date.now();
+                    
+                    xhr.addEventListener('loadend', () => {
+                        if (requestInfo.url && requestInfo.url.includes('supabase.co')) {
+                            requestInfo.duration = Date.now() - startTime;
+                            requestInfo.status = xhr.status;
+                            requestInfo.ok = xhr.status >= 200 && xhr.status < 300;
+                            
+                            if (!requestInfo.ok) {
+                                stats.errors++;
+                            }
+                            
+                            updateDisplay();
+                        }
+                    });
+                    
+                    return originalSend.apply(this, args);
+                };
+                
+                return xhr;
+            };
+            
+            addLog('🟢 Logging started', 'success');
+        }
+        
+        function stopLogging() {
+            if (!isLogging) return;
+            isLogging = false;
+            
+            // Restore original functions
+            window.fetch = originalFetch;
+            window.XMLHttpRequest = originalXHR;
+            
+            addLog('🔴 Logging stopped', 'error');
+        }
+        
+        function logRequest(entry) {
+            stats.total++;
+            
+            // Check if it's a wallet query
+            if (entry.url.includes('patient_wallet_summary')) {
+                stats.wallet++;
+                entry.isWalletQuery = true;
+            }
+            
+            // Extract source file from stack trace
+            const stackLines = entry.stack.split('\n');
+            const sourceLine = stackLines.find(line => 
+                line.includes('.js') || line.includes('.html')
+            );
+            
+            if (sourceLine) {
+                const match = sourceLine.match(/([^\/\s]+\.(js|html):\d+:\d+)/);
+                if (match) {
+                    entry.source = match[1];
+                    stats.sources.add(entry.source);
+                }
+            }
+            
+            logs.push(entry);
+            displayLog(entry);
+            updateStats();
+        }
+        
+        function displayLog(entry) {
+            const container = document.getElementById('logContainer');
+            const logDiv = document.createElement('div');
+            logDiv.className = 'log-entry';
+            
+            if (entry.isWalletQuery) {
+                logDiv.className += ' wallet-query';
+            }
+            if (!entry.ok && entry.status) {
+                logDiv.className += ' error';
+            }
+            
+            let html = `
+                <div class="timestamp">${entry.timestamp}</div>
+                <div class="url">${entry.url}</div>
+            `;
+            
+            if (entry.source) {
+                html += `<div style="color: #fbbf24;">Source: ${entry.source}</div>`;
+            }
+            
+            if (entry.status) {
+                html += `<div>Status: ${entry.status} | Duration: ${entry.duration}ms</div>`;
+            }
+            
+            if (entry.isWalletQuery) {
+                html += `<div style="color: #f59e0b; font-weight: bold;">⚠️ WALLET QUERY DETECTED</div>`;
+            }
+            
+            if (entry.stack) {
+                html += `
+                    <details>
+                        <summary style="cursor: pointer; color: #64748b;">Stack Trace</summary>
+                        <div class="stack-trace">${entry.stack}</div>
+                    </details>
+                `;
+            }
+            
+            logDiv.innerHTML = html;
+            container.insertBefore(logDiv, container.firstChild);
+        }
+        
+        function updateStats() {
+            document.getElementById('totalRequests').textContent = stats.total;
+            document.getElementById('walletQueries').textContent = stats.wallet;
+            document.getElementById('errorCount').textContent = stats.errors;
+            document.getElementById('uniqueFiles').textContent = stats.sources.size;
+        }
+        
+        function updateDisplay() {
+            updateStats();
+        }
+        
+        function clearLogs() {
+            logs = [];
+            stats = {
+                total: 0,
+                wallet: 0,
+                errors: 0,
+                sources: new Set()
+            };
+            document.getElementById('logContainer').innerHTML = '';
+            updateStats();
+        }
+        
+        function exportLogs() {
+            const data = {
+                timestamp: new Date().toISOString(),
+                stats: {
+                    total: stats.total,
+                    wallet: stats.wallet,
+                    errors: stats.errors,
+                    sources: Array.from(stats.sources)
+                },
+                logs: logs
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], {
+                type: 'application/json'
+            });
+            
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `supabase-logs-${Date.now()}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+        
+        function addLog(message, type = 'info') {
+            const container = document.getElementById('logContainer');
+            const logDiv = document.createElement('div');
+            logDiv.className = 'log-entry';
+            logDiv.innerHTML = `
+                <div class="timestamp">${new Date().toISOString()}</div>
+                <div style="color: ${type === 'success' ? '#10b981' : '#ef4444'};">${message}</div>
+            `;
+            container.insertBefore(logDiv, container.firstChild);
+        }
+    </script>
+</body>
+</html>

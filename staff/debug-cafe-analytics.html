@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Café Analytics - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .debug-section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .success { color: #28a745; }
+        .warning { color: #ffc107; }
+        .error { color: #dc3545; }
+        .info { color: #17a2b8; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            overflow-x: auto;
+            border-radius: 4px;
+            font-size: 12px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: bold;
+        }
+        .number { text-align: right; font-family: monospace; }
+        .highlight { background: #fff3cd; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .stats-comparison {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-box {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            border: 2px solid #dee2e6;
+        }
+        .stat-box.error {
+            border-color: #dc3545;
+            background: #f8d7da;
+        }
+        .stat-box.success {
+            border-color: #28a745;
+            background: #d4edda;
+        }
+    </style>
+</head>
+<body>
+    <h1>🐛 Café Analytics Debug Tool</h1>
+    
+    <div class="debug-section">
+        <h2>1. Order Analysis</h2>
+        <button onclick="analyzeOrders()">Analyze All Orders</button>
+        <div id="order-analysis"></div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>2. Revenue Calculation Check</h2>
+        <button onclick="checkRevenues()">Check Revenue Calculations</button>
+        <div id="revenue-check"></div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>3. Location Data Verification</h2>
+        <button onclick="verifyLocationData()">Verify Location Data</button>
+        <div id="location-verify"></div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>4. Tax Rate Analysis</h2>
+        <button onclick="analyzeTaxRates()">Analyze Tax Rates</button>
+        <div id="tax-analysis"></div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>5. Order Items Deep Dive</h2>
+        <button onclick="analyzeOrderItems()">Analyze Order Items</button>
+        <div id="items-analysis"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <script>
+        let supabase;
+        let allOrders = [];
+        
+        // Initialize Supabase
+        function initializeSupabase() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                console.log('Supabase client initialized');
+            }
+        }
+        
+        // 1. Analyze Orders
+        async function analyzeOrders() {
+            const results = document.getElementById('order-analysis');
+            results.innerHTML = '<p>Analyzing orders...</p>';
+            
+            try {
+                // Get ALL orders (no status filter)
+                const { data: orders, error } = await supabase
+                    .from('cafe_orders')
+                    .select(`
+                        *,
+                        cafe_locations(name, code),
+                        cafe_order_items(
+                            *,
+                            cafe_items(name, reporting_category)
+                        )
+                    `)
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                allOrders = orders; // Store for other analyses
+                
+                // Group by status
+                const statusGroups = {};
+                orders.forEach(order => {
+                    const status = order.status || 'null';
+                    if (!statusGroups[status]) {
+                        statusGroups[status] = {
+                            count: 0,
+                            revenue: 0,
+                            orders: []
+                        };
+                    }
+                    statusGroups[status].count++;
+                    statusGroups[status].revenue += order.total_cents;
+                    statusGroups[status].orders.push(order);
+                });
+                
+                let html = `<h3>Total Orders: ${orders.length}</h3>`;
+                html += '<h4>Orders by Status:</h4>';
+                html += '<table><tr><th>Status</th><th>Count</th><th>Revenue</th><th>Avg Order</th></tr>';
+                
+                Object.entries(statusGroups).forEach(([status, data]) => {
+                    const avgOrder = data.revenue / data.count / 100;
+                    html += `<tr class="${status === 'completed' ? 'highlight' : ''}">
+                        <td><strong>${status}</strong></td>
+                        <td class="number">${data.count}</td>
+                        <td class="number">$${(data.revenue / 100).toFixed(2)}</td>
+                        <td class="number">$${avgOrder.toFixed(2)}</td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                
+                // Show date range
+                const dates = orders.map(o => new Date(o.created_at));
+                const minDate = new Date(Math.min(...dates));
+                const maxDate = new Date(Math.max(...dates));
+                
+                html += `<h4>Date Range:</h4>`;
+                html += `<p>First Order: ${minDate.toLocaleDateString()} ${minDate.toLocaleTimeString()}</p>`;
+                html += `<p>Last Order: ${maxDate.toLocaleDateString()} ${maxDate.toLocaleTimeString()}</p>`;
+                
+                // Sample orders with different statuses
+                html += '<h4>Sample Orders:</h4>';
+                ['completed', 'placed', 'in_prep', 'ready', 'void'].forEach(status => {
+                    const sample = orders.find(o => o.status === status);
+                    if (sample) {
+                        html += `<h5>${status.toUpperCase()} Order Example:</h5>`;
+                        html += '<pre>' + JSON.stringify({
+                            order_number: sample.order_number,
+                            status: sample.status,
+                            payment_status: sample.payment_status,
+                            subtotal: sample.subtotal_cents / 100,
+                            tax: sample.tax_cents / 100,
+                            total: sample.total_cents / 100,
+                            items: sample.cafe_order_items?.length || 0,
+                            location: sample.cafe_locations?.name
+                        }, null, 2) + '</pre>';
+                    }
+                });
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        // 2. Check Revenue Calculations
+        async function checkRevenues() {
+            const results = document.getElementById('revenue-check');
+            results.innerHTML = '<p>Checking revenue calculations...</p>';
+            
+            try {
+                if (allOrders.length === 0) {
+                    await analyzeOrders();
+                }
+                
+                let html = '<h3>Revenue Calculation Verification</h3>';
+                
+                // Calculate totals different ways
+                const method1Total = allOrders.reduce((sum, order) => sum + order.total_cents, 0) / 100;
+                const method2Total = allOrders.reduce((sum, order) => sum + (order.subtotal_cents + order.tax_cents), 0) / 100;
+                
+                let itemsTotal = 0;
+                let itemCount = 0;
+                allOrders.forEach(order => {
+                    (order.cafe_order_items || []).forEach(item => {
+                        itemsTotal += item.line_total_cents;
+                        itemCount++;
+                    });
+                });
+                itemsTotal = itemsTotal / 100;
+                
+                html += '<div class="stats-comparison">';
+                
+                html += `<div class="stat-box ${Math.abs(method1Total - method2Total) < 0.01 ? 'success' : 'error'}">
+                    <h4>Order Totals</h4>
+                    <p>Using total_cents: <strong>$${method1Total.toFixed(2)}</strong></p>
+                    <p>Using subtotal + tax: <strong>$${method2Total.toFixed(2)}</strong></p>
+                    <p>Difference: $${Math.abs(method1Total - method2Total).toFixed(2)}</p>
+                </div>`;
+                
+                html += `<div class="stat-box">
+                    <h4>Items Total</h4>
+                    <p>Sum of line_total_cents: <strong>$${itemsTotal.toFixed(2)}</strong></p>
+                    <p>Total Items: <strong>${itemCount}</strong></p>
+                    <p>Avg per Item: $${(itemsTotal / itemCount).toFixed(2)}</p>
+                </div>`;
+                
+                // Check for missing data
+                const missingSubtotal = allOrders.filter(o => !o.subtotal_cents).length;
+                const missingTax = allOrders.filter(o => !o.tax_cents).length;
+                const missingTotal = allOrders.filter(o => !o.total_cents).length;
+                const missingItems = allOrders.filter(o => !o.cafe_order_items || o.cafe_order_items.length === 0).length;
+                
+                html += `<div class="stat-box ${(missingSubtotal + missingTax + missingTotal) > 0 ? 'error' : 'success'}">
+                    <h4>Missing Data Check</h4>
+                    <p>Missing subtotal_cents: <strong>${missingSubtotal}</strong></p>
+                    <p>Missing tax_cents: <strong>${missingTax}</strong></p>
+                    <p>Missing total_cents: <strong>${missingTotal}</strong></p>
+                    <p>Orders without items: <strong>${missingItems}</strong></p>
+                </div>`;
+                
+                html += '</div>';
+                
+                // Show orders with issues
+                if (missingItems > 0) {
+                    html += '<h4 class="error">Orders Without Items:</h4>';
+                    html += '<table><tr><th>Order #</th><th>Date</th><th>Status</th><th>Total</th></tr>';
+                    allOrders.filter(o => !o.cafe_order_items || o.cafe_order_items.length === 0)
+                        .slice(0, 10)
+                        .forEach(order => {
+                            html += `<tr>
+                                <td>${order.order_number}</td>
+                                <td>${new Date(order.created_at).toLocaleDateString()}</td>
+                                <td>${order.status}</td>
+                                <td class="number">$${(order.total_cents / 100).toFixed(2)}</td>
+                            </tr>`;
+                        });
+                    html += '</table>';
+                }
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        // 3. Verify Location Data
+        async function verifyLocationData() {
+            const results = document.getElementById('location-verify');
+            results.innerHTML = '<p>Verifying location data...</p>';
+            
+            try {
+                if (allOrders.length === 0) {
+                    await analyzeOrders();
+                }
+                
+                // Group by location
+                const locationStats = {};
+                allOrders.forEach(order => {
+                    const locName = order.cafe_locations?.name || 'No Location Name';
+                    const locCode = order.cafe_locations?.code || 'No Code';
+                    const locId = order.location_id || 'No ID';
+                    const key = `${locName} (${locCode})`;
+                    
+                    if (!locationStats[key]) {
+                        locationStats[key] = {
+                            name: locName,
+                            code: locCode,
+                            id: locId,
+                            orders: 0,
+                            revenue: 0,
+                            items: 0,
+                            statuses: {}
+                        };
+                    }
+                    
+                    locationStats[key].orders++;
+                    locationStats[key].revenue += order.total_cents;
+                    locationStats[key].items += (order.cafe_order_items || []).length;
+                    
+                    const status = order.status || 'null';
+                    locationStats[key].statuses[status] = (locationStats[key].statuses[status] || 0) + 1;
+                });
+                
+                let html = '<h3>Location Data Verification</h3>';
+                html += '<table><tr><th>Location</th><th>Orders</th><th>Revenue</th><th>Items</th><th>Status Breakdown</th></tr>';
+                
+                Object.entries(locationStats).forEach(([key, data]) => {
+                    const statusBreakdown = Object.entries(data.statuses)
+                        .map(([status, count]) => `${status}: ${count}`)
+                        .join(', ');
+                    
+                    html += `<tr>
+                        <td><strong>${data.name}</strong><br><small>Code: ${data.code}<br>ID: ${data.id}</small></td>
+                        <td class="number">${data.orders}</td>
+                        <td class="number">$${(data.revenue / 100).toFixed(2)}</td>
+                        <td class="number">${data.items}</td>
+                        <td><small>${statusBreakdown}</small></td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                
+                // Check for location issues
+                const noLocation = allOrders.filter(o => !o.cafe_locations).length;
+                if (noLocation > 0) {
+                    html += `<p class="error">⚠️ ${noLocation} orders have no location data!</p>`;
+                }
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        // 4. Analyze Tax Rates
+        async function analyzeTaxRates() {
+            const results = document.getElementById('tax-analysis');
+            results.innerHTML = '<p>Analyzing tax rates...</p>';
+            
+            try {
+                if (allOrders.length === 0) {
+                    await analyzeOrders();
+                }
+                
+                // Calculate tax rates
+                const taxRates = {};
+                allOrders.forEach(order => {
+                    if (order.subtotal_cents > 0) {
+                        const rate = (order.tax_cents / order.subtotal_cents * 100).toFixed(2);
+                        const channel = order.channel || 'unknown';
+                        const key = `${rate}% (${channel})`;
+                        
+                        if (!taxRates[key]) {
+                            taxRates[key] = {
+                                rate: rate,
+                                channel: channel,
+                                count: 0,
+                                totalSubtotal: 0,
+                                totalTax: 0
+                            };
+                        }
+                        
+                        taxRates[key].count++;
+                        taxRates[key].totalSubtotal += order.subtotal_cents;
+                        taxRates[key].totalTax += order.tax_cents;
+                    }
+                });
+                
+                let html = '<h3>Tax Rate Analysis</h3>';
+                html += '<table><tr><th>Tax Rate</th><th>Channel</th><th>Order Count</th><th>Total Subtotal</th><th>Total Tax</th><th>Effective Rate</th></tr>';
+                
+                Object.entries(taxRates)
+                    .sort((a, b) => b[1].count - a[1].count)
+                    .forEach(([key, data]) => {
+                        const effectiveRate = (data.totalTax / data.totalSubtotal * 100).toFixed(2);
+                        html += `<tr class="${data.rate !== effectiveRate ? 'error' : ''}">
+                            <td><strong>${data.rate}%</strong></td>
+                            <td>${data.channel}</td>
+                            <td class="number">${data.count}</td>
+                            <td class="number">$${(data.totalSubtotal / 100).toFixed(2)}</td>
+                            <td class="number">$${(data.totalTax / 100).toFixed(2)}</td>
+                            <td class="number">${effectiveRate}%</td>
+                        </tr>`;
+                    });
+                
+                html += '</table>';
+                
+                // Check for tax anomalies
+                const noTax = allOrders.filter(o => o.tax_cents === 0 && o.subtotal_cents > 0).length;
+                const highTax = allOrders.filter(o => o.subtotal_cents > 0 && (o.tax_cents / o.subtotal_cents) > 0.15).length;
+                
+                if (noTax > 0) {
+                    html += `<p class="warning">⚠️ ${noTax} orders have $0 tax despite having subtotal</p>`;
+                }
+                if (highTax > 0) {
+                    html += `<p class="warning">⚠️ ${highTax} orders have tax rate > 15%</p>`;
+                }
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        // 5. Analyze Order Items
+        async function analyzeOrderItems() {
+            const results = document.getElementById('items-analysis');
+            results.innerHTML = '<p>Analyzing order items...</p>';
+            
+            try {
+                if (allOrders.length === 0) {
+                    await analyzeOrders();
+                }
+                
+                let html = '<h3>Order Items Analysis</h3>';
+                
+                // Item statistics
+                let totalItems = 0;
+                let totalItemRevenue = 0;
+                let itemlessOrders = 0;
+                const itemCounts = {};
+                
+                allOrders.forEach(order => {
+                    if (!order.cafe_order_items || order.cafe_order_items.length === 0) {
+                        itemlessOrders++;
+                    } else {
+                        order.cafe_order_items.forEach(item => {
+                            totalItems += item.quantity;
+                            totalItemRevenue += item.line_total_cents;
+                            
+                            const itemName = item.cafe_items?.name || item.item_name_snapshot || 'Unknown';
+                            if (!itemCounts[itemName]) {
+                                itemCounts[itemName] = {
+                                    quantity: 0,
+                                    revenue: 0,
+                                    orders: 0
+                                };
+                            }
+                            itemCounts[itemName].quantity += item.quantity;
+                            itemCounts[itemName].revenue += item.line_total_cents;
+                            itemCounts[itemName].orders++;
+                        });
+                    }
+                });
+                
+                html += '<div class="stats-comparison">';
+                html += `<div class="stat-box">
+                    <h4>Item Totals</h4>
+                    <p>Total Items Sold: <strong>${totalItems}</strong></p>
+                    <p>Item Revenue: <strong>$${(totalItemRevenue / 100).toFixed(2)}</strong></p>
+                    <p>Orders without items: <strong class="${itemlessOrders > 0 ? 'error' : ''}">${itemlessOrders}</strong></p>
+                </div>`;
+                
+                // Order vs Item revenue comparison
+                const orderRevenue = allOrders.reduce((sum, o) => sum + o.subtotal_cents, 0) / 100;
+                const itemRevenue = totalItemRevenue / 100;
+                const revenueDiff = Math.abs(orderRevenue - itemRevenue);
+                
+                html += `<div class="stat-box ${revenueDiff > 10 ? 'error' : 'success'}">
+                    <h4>Revenue Comparison</h4>
+                    <p>Order Subtotals: <strong>$${orderRevenue.toFixed(2)}</strong></p>
+                    <p>Item Line Totals: <strong>$${itemRevenue.toFixed(2)}</strong></p>
+                    <p>Difference: <strong class="${revenueDiff > 10 ? 'error' : ''}">$${revenueDiff.toFixed(2)}</strong></p>
+                </div>`;
+                html += '</div>';
+                
+                // Top items
+                html += '<h4>Top 10 Items by Quantity:</h4>';
+                html += '<table><tr><th>Item</th><th>Quantity</th><th>Revenue</th><th>Avg Price</th></tr>';
+                
+                Object.entries(itemCounts)
+                    .sort((a, b) => b[1].quantity - a[1].quantity)
+                    .slice(0, 10)
+                    .forEach(([name, data]) => {
+                        const avgPrice = data.revenue / data.quantity / 100;
+                        html += `<tr>
+                            <td>${name}</td>
+                            <td class="number">${data.quantity}</td>
+                            <td class="number">$${(data.revenue / 100).toFixed(2)}</td>
+                            <td class="number">$${avgPrice.toFixed(2)}</td>
+                        </tr>`;
+                    });
+                
+                html += '</table>';
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', () => {
+            initializeSupabase();
+        });
+    </script>
+</body>
+</html>

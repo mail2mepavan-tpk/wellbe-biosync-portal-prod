@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="">
+    <title>Server-Side Printer Test - Be Well</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 2rem; max-width: 800px; margin: 0 auto; }
+        .header { background: #2c3e50; color: white; padding: 2rem; text-align: center; margin-bottom: 2rem; border-radius: 10px; }
+        .test-box { background: #f8f9fa; padding: 1.5rem; margin: 1rem 0; border-radius: 8px; border-left: 4px solid #007bff; }
+        .input-group { display: flex; gap: 1rem; align-items: center; margin: 1rem 0; flex-wrap: wrap; }
+        .input-group input { padding: 0.75rem; border: 2px solid #e9ecef; border-radius: 6px; font-family: monospace; }
+        button { padding: 0.75rem 1.5rem; background: #007bff; color: white; border: none; border-radius: 6px; cursor: pointer; margin: 0.5rem; display: inline-flex; align-items: center; gap: 0.5rem; }
+        button:hover { background: #0056b3; }
+        button.success { background: #28a745; }
+        button.success:hover { background: #218838; }
+        button:disabled { background: #6c757d; cursor: not-allowed; }
+        .results { background: #f8f9fa; border: 1px solid #dee2e6; padding: 1rem; margin-top: 1rem; font-family: monospace; white-space: pre-wrap; border-radius: 6px; max-height: 400px; overflow-y: auto; }
+        .status { padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.8rem; font-weight: bold; margin-left: 0.5rem; }
+        .status.success { background: #d4edda; color: #155724; }
+        .status.error { background: #f8d7da; color: #721c24; }
+        .status.testing { background: #fff3cd; color: #856404; }
+        .nav-buttons { display: flex; gap: 1rem; margin-bottom: 2rem; }
+        .nav-buttons a { background: #6c757d; color: white; text-decoration: none; padding: 0.75rem 1.5rem; border-radius: 6px; }
+        .nav-buttons a:hover { background: #545b62; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🖨️ Server-Side Printer Test</h1>
+        <p>Bypass CSP restrictions using server-side connection testing</p>
+    </div>
+
+    <div class="nav-buttons">
+        <a href="/staff/thermal-printer-config.html">🔧 Back to Config</a>
+        <a href="/staff/cafe-pos.html">💰 POS System</a>
+        <a href="/secure-staff-portal.html">🏠 Staff Portal</a>
+    </div>
+
+    <div class="test-box">
+        <h3>🎯 Birmingham Printer Test</h3>
+        <p>Testing your actual printer at <strong>192.168.1.52:8001</strong></p>
+        
+        <div class="input-group">
+            <label>IP Address:</label>
+            <input type="text" id="printer-ip" value="192.168.1.52" placeholder="192.168.1.52">
+            <label>Port:</label>
+            <input type="number" id="printer-port" value="8001" style="width: 100px;">
+        </div>
+
+        <div class="input-group">
+            <button onclick="testConnection()" id="test-btn">
+                🔍 Test Connection
+            </button>
+            <button onclick="sendTestReceipt()" id="print-btn" class="success">
+                🖨️ Send Test Receipt
+            </button>
+            <button onclick="scanPorts()" id="scan-btn" style="background: #ffc107; color: #212529;">
+                🔍 Scan Ports
+            </button>
+            <button onclick="clearResults()">
+                🗑️ Clear Results
+            </button>
+        </div>
+
+        <div id="status-indicator">
+            <span class="status testing">Ready to test</span>
+        </div>
+    </div>
+
+    <div class="test-box">
+        <h3>📋 Test Results</h3>
+        <div id="results" class="results">Server-side printer test ready...\nThis bypasses browser CSP restrictions.\n</div>
+    </div>
+
+    <script>
+        function log(message) {
+            const timestamp = new Date().toLocaleTimeString();
+            const results = document.getElementById('results');
+            results.textContent += `[${timestamp}] ${message}\n`;
+            results.scrollTop = results.scrollHeight;
+        }
+
+        function clearResults() {
+            document.getElementById('results').textContent = 'Results cleared...\n';
+            updateStatus('Ready to test', 'testing');
+        }
+
+        function updateStatus(message, type = 'testing') {
+            const indicator = document.getElementById('status-indicator');
+            indicator.innerHTML = `<span class="status ${type}">${message}</span>`;
+        }
+
+        function setButtonsEnabled(enabled) {
+            document.getElementById('test-btn').disabled = !enabled;
+            document.getElementById('print-btn').disabled = !enabled;
+            document.getElementById('scan-btn').disabled = !enabled;
+        }
+
+        async function testConnection() {
+            const ip = document.getElementById('printer-ip').value.trim();
+            const port = document.getElementById('printer-port').value;
+
+            if (!ip) {
+                alert('Please enter an IP address');
+                return;
+            }
+
+            setButtonsEnabled(false);
+            updateStatus('Testing connection...', 'testing');
+            log(`🔍 Testing server-side connection to ${ip}:${port}...`);
+
+            try {
+                const response = await fetch('/.netlify/functions/test-printer', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        ip: ip,
+                        port: port,
+                        action: 'test'
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    log(`✅ SUCCESS: ${result.message}`);
+                    log(`📡 HTTP Status: ${result.status}`);
+                    if (result.response) {
+                        log(`📄 Response preview: ${result.response}`);
+                    }
+                    updateStatus('Printer Online', 'success');
+                } else {
+                    log(`❌ FAILED: ${result.error}`);
+                    if (result.code) {
+                        log(`🔧 Error code: ${result.code}`);
+                    }
+                    updateStatus('Printer Offline', 'error');
+                }
+
+            } catch (error) {
+                log(`❌ Test failed: ${error.message}`);
+                updateStatus('Test Failed', 'error');
+            }
+
+            setButtonsEnabled(true);
+        }
+
+        async function sendTestReceipt() {
+            const ip = document.getElementById('printer-ip').value.trim();
+            const port = document.getElementById('printer-port').value;
+
+            if (!ip) {
+                alert('Please enter an IP address');
+                return;
+            }
+
+            setButtonsEnabled(false);
+            updateStatus('Sending test receipt...', 'testing');
+            log(`🖨️ Sending test receipt to ${ip}:${port}...`);
+
+            try {
+                const response = await fetch('/.netlify/functions/test-printer', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        ip: ip,
+                        port: port,
+                        action: 'print'
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    log(`✅ SUCCESS: ${result.message}`);
+                    log(`📄 Check the printer for a test receipt!`);
+                    if (result.response) {
+                        log(`📋 Printer response: ${result.response}`);
+                    }
+                    updateStatus('Receipt Sent', 'success');
+                } else {
+                    log(`❌ PRINT FAILED: ${result.error}`);
+                    updateStatus('Print Failed', 'error');
+                }
+
+            } catch (error) {
+                log(`❌ Print error: ${error.message}`);
+                updateStatus('Print Failed', 'error');
+            }
+
+            setButtonsEnabled(true);
+        }
+
+        // Auto-populate saved IP if available
+        window.addEventListener('load', () => {
+            const savedIP = localStorage.getItem('discovered_printer_ip');
+            if (savedIP) {
+                document.getElementById('printer-ip').value = savedIP;
+            }
+
+            log('🚀 Server-side printer test ready');
+            log('📡 This bypasses browser CSP restrictions');
+            log('🎯 Testing Birmingham printer at 192.168.1.52:8001');
+            log('🔗 Click "Test Connection" to start');
+        });
+
+        // Save IP when changed
+        document.getElementById('printer-ip').addEventListener('change', (e) => {
+            localStorage.setItem('discovered_printer_ip', e.target.value);
+        });
+
+        async function scanPorts() {
+            const ip = document.getElementById('printer-ip').value.trim();
+
+            if (!ip) {
+                alert('Please enter an IP address');
+                return;
+            }
+
+            setButtonsEnabled(false);
+            updateStatus('Scanning ports...', 'testing');
+            log(`🔍 Scanning common printer ports on ${ip}...`);
+            log(`📡 Testing ports: 80, 8001, 8080, 8000, 443, 631, 9100`);
+
+            try {
+                const response = await fetch('/.netlify/functions/test-printer', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        ip: ip,
+                        action: 'scan-ports'
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    log(`✅ Port scan completed for ${ip}`);
+                    log(`📊 Results:`);
+                    
+                    const openPorts = [];
+                    result.ports.forEach(port => {
+                        if (port.accessible) {
+                            log(`  ✅ Port ${port.port}: OPEN (HTTP ${port.httpStatus})`);
+                            openPorts.push(port.port);
+                        } else {
+                            log(`  ❌ Port ${port.port}: CLOSED`);
+                        }
+                    });
+
+                    if (openPorts.length > 0) {
+                        log(`🎯 Found ${openPorts.length} open ports: ${openPorts.join(', ')}`);
+                        updateStatus(`Found ${openPorts.length} open ports`, 'success');
+                        
+                        // Suggest testing the first open port
+                        if (openPorts.includes(80)) {
+                            log(`💡 Try: http://${ip} (web interface)`);
+                        }
+                        if (openPorts.includes(8001)) {
+                            log(`💡 Try: http://${ip}:8001 (WebPRNT)`);
+                        }
+                    } else {
+                        log(`❌ No open ports found - printer may be offline`);
+                        updateStatus('No open ports', 'error');
+                    }
+                } else {
+                    log(`❌ Port scan failed: ${result.error}`);
+                    updateStatus('Scan failed', 'error');
+                }
+
+            } catch (error) {
+                log(`❌ Scan error: ${error.message}`);
+                updateStatus('Scan failed', 'error');
+            }
+
+            setButtonsEnabled(true);
+        }
+    </script>
+</body>
+</html>

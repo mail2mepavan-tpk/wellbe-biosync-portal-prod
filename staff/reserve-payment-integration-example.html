@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reserve Payment Integration Example | Be Well</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <style>
+        .code-block {
+            @apply bg-gray-900 text-gray-100 p-4 rounded-lg overflow-x-auto;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .code-comment {
+            color: #6b7280;
+        }
+        .code-string {
+            color: #86efac;
+        }
+        .code-keyword {
+            color: #93c5fd;
+        }
+        .code-function {
+            color: #fbbf24;
+        }
+        .demo-section {
+            @apply bg-white rounded-lg shadow-lg p-6 mb-8;
+        }
+        .demo-header {
+            @apply text-xl font-semibold text-gray-900 mb-4 pb-2 border-b border-gray-200;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-6xl">
+        <h1 class="text-3xl font-bold text-gray-900 mb-8">Reserve Payment Integration Example</h1>
+
+        <!-- Overview -->
+        <div class="demo-section">
+            <h2 class="demo-header">Overview</h2>
+            <p class="text-gray-700 mb-4">This example demonstrates how to integrate Be Well Reserve™ payments into your checkout flow. The integration includes:</p>
+            <ul class="list-disc list-inside space-y-2 text-gray-700">
+                <li>Patient search by name or Reserve card number</li>
+                <li>Secure PIN validation with rate limiting</li>
+                <li>Balance checking and payment processing</li>
+                <li>Handling partial payments when balance is insufficient</li>
+                <li>Error handling and user feedback</li>
+            </ul>
+        </div>
+
+        <!-- Integration Steps -->
+        <div class="demo-section">
+            <h2 class="demo-header">Integration Steps</h2>
+            
+            <div class="space-y-6">
+                <!-- Step 1 -->
+                <div>
+                    <h3 class="font-semibold text-gray-800 mb-2">Step 1: Add Reserve Payment Option</h3>
+                    <p class="text-gray-700 mb-3">Add a "Pay with Reserve" option to your payment methods:</p>
+                    <div class="code-block">
+<span class="code-comment">// Add to your payment method selection</span>
+&lt;div class="payment-method" onclick="<span class="code-function">selectReservePayment</span>()"&gt;
+    &lt;div class="payment-icon"&gt;
+        &lt;i class="fas fa-credit-card"&gt;&lt;/i&gt;
+    &lt;/div&gt;
+    &lt;div class="payment-details"&gt;
+        &lt;div class="payment-name"&gt;Be Well Reserve™&lt;/div&gt;
+        &lt;div class="payment-desc"&gt;Use your Reserve card balance&lt;/div&gt;
+    &lt;/div&gt;
+&lt;/div&gt;
+                    </div>
+                </div>
+
+                <!-- Step 2 -->
+                <div>
+                    <h3 class="font-semibold text-gray-800 mb-2">Step 2: Reserve Payment Modal</h3>
+                    <p class="text-gray-700 mb-3">Create a modal for Reserve card input and PIN entry:</p>
+                    <div class="code-block">
+<span class="code-keyword">function</span> <span class="code-function">showReservePaymentModal</span>() {
+    <span class="code-keyword">const</span> modal = document.<span class="code-function">createElement</span>(<span class="code-string">'div'</span>);
+    modal.className = <span class="code-string">'payment-modal'</span>;
+    modal.innerHTML = `
+        &lt;div class="modal-content"&gt;
+            &lt;h3&gt;Pay with Reserve&lt;/h3&gt;
+            
+            <span class="code-comment">&lt;!-- Step 1: Card Number --&gt;</span>
+            &lt;div id="reserveStep1"&gt;
+                &lt;div class="form-group"&gt;
+                    &lt;label&gt;Reserve Card Number&lt;/label&gt;
+                    &lt;input type="text" id="reserveCardNumber" 
+                           placeholder="6034 7100 0000 0000"
+                           maxlength="19"&gt;
+                &lt;/div&gt;
+                &lt;button onclick="<span class="code-function">validateReserveCard</span>()"&gt;Continue&lt;/button&gt;
+            &lt;/div&gt;
+            
+            <span class="code-comment">&lt;!-- Step 2: PIN Entry --&gt;</span>
+            &lt;div id="reserveStep2" style="display: none;"&gt;
+                &lt;div class="balance-display"&gt;
+                    &lt;span id="reserveBalance"&gt;$0.00&lt;/span&gt;
+                    &lt;small&gt;Available Balance&lt;/small&gt;
+                &lt;/div&gt;
+                &lt;div class="form-group"&gt;
+                    &lt;label&gt;Enter PIN&lt;/label&gt;
+                    &lt;input type="password" id="reservePIN" 
+                           maxlength="4" placeholder="••••"&gt;
+                &lt;/div&gt;
+                &lt;button onclick="<span class="code-function">processReservePayment</span>()"&gt;Pay $<span id="paymentAmount"&gt;0.00&lt;/span>&lt;/button&gt;
+            &lt;/div&gt;
+        &lt;/div&gt;
+    `;
+    document.body.<span class="code-function">appendChild</span>(modal);
+}
+                    </div>
+                </div>
+
+                <!-- Step 3 -->
+                <div>
+                    <h3 class="font-semibold text-gray-800 mb-2">Step 3: Card Validation</h3>
+                    <p class="text-gray-700 mb-3">Validate the card and retrieve balance:</p>
+                    <div class="code-block">
+<span class="code-keyword">async function</span> <span class="code-function">validateReserveCard</span>() {
+    <span class="code-keyword">const</span> cardNumber = document.<span class="code-function">getElementById</span>(<span class="code-string">'reserveCardNumber'</span>).value;
+    
+    <span class="code-keyword">try</span> {
+        <span class="code-comment">// Search for patient by card number</span>
+        <span class="code-keyword">const</span> response = <span class="code-keyword">await</span> <span class="code-function">fetch</span>(<span class="code-string">'/.netlify/functions/wallet-patient-search'</span>, {
+            method: <span class="code-string">'POST'</span>,
+            headers: { <span class="code-string">'Content-Type'</span>: <span class="code-string">'application/json'</span> },
+            body: JSON.<span class="code-function">stringify</span>({ search_term: cardNumber })
+        });
+        
+        <span class="code-keyword">const</span> data = <span class="code-keyword">await</span> response.<span class="code-function">json</span>();
+        
+        <span class="code-keyword">if</span> (data.success && data.patients.length > 0) {
+            <span class="code-keyword">const</span> wallet = data.patients[0].wallets[0];
+            
+            <span class="code-comment">// Store wallet data</span>
+            window.reservePaymentData = {
+                cardNumber: cardNumber,
+                patientId: data.patients[0].patient_id,
+                balance: wallet.balance_cents
+            };
+            
+            <span class="code-comment">// Show balance and PIN step</span>
+            document.<span class="code-function">getElementById</span>(<span class="code-string">'reserveBalance'</span>).textContent = 
+                <span class="code-string">`$${(wallet.balance_cents / 100).toFixed(2)}`</span>;
+            document.<span class="code-function">getElementById</span>(<span class="code-string">'reserveStep1'</span>).style.display = <span class="code-string">'none'</span>;
+            document.<span class="code-function">getElementById</span>(<span class="code-string">'reserveStep2'</span>).style.display = <span class="code-string">'block'</span>;
+        } <span class="code-keyword">else</span> {
+            <span class="code-function">showError</span>(<span class="code-string">'Card not found. Please check the number.'</span>);
+        }
+    } <span class="code-keyword">catch</span> (error) {
+        <span class="code-function">showError</span>(<span class="code-string">'Failed to validate card.'</span>);
+    }
+}
+                    </div>
+                </div>
+
+                <!-- Step 4 -->
+                <div>
+                    <h3 class="font-semibold text-gray-800 mb-2">Step 4: PIN Validation & Payment</h3>
+                    <p class="text-gray-700 mb-3">Validate PIN and process the payment:</p>
+                    <div class="code-block">
+<span class="code-keyword">async function</span> <span class="code-function">processReservePayment</span>() {
+    <span class="code-keyword">const</span> pin = document.<span class="code-function">getElementById</span>(<span class="code-string">'reservePIN'</span>).value;
+    <span class="code-keyword">const</span> orderAmount = getOrderTotal(); <span class="code-comment">// Your order total in cents</span>
+    
+    <span class="code-keyword">try</span> {
+        <span class="code-comment">// Step 1: Validate PIN</span>
+        <span class="code-keyword">const</span> validateResponse = <span class="code-keyword">await</span> <span class="code-function">fetch</span>(<span class="code-string">'/.netlify/functions/wallet-validate-pin'</span>, {
+            method: <span class="code-string">'POST'</span>,
+            headers: { <span class="code-string">'Content-Type'</span>: <span class="code-string">'application/json'</span> },
+            body: JSON.<span class="code-function">stringify</span>({
+                wallet_number: window.reservePaymentData.cardNumber,
+                pin: pin
+            })
+        });
+        
+        <span class="code-keyword">const</span> validateData = <span class="code-keyword">await</span> validateResponse.<span class="code-function">json</span>();
+        
+        <span class="code-keyword">if</span> (!validateData.success) {
+            <span class="code-function">showError</span>(validateData.error || <span class="code-string">'Invalid PIN'</span>);
+            <span class="code-keyword">return</span>;
+        }
+        
+        <span class="code-comment">// Step 2: Process payment</span>
+        <span class="code-keyword">const</span> paymentResponse = <span class="code-keyword">await</span> <span class="code-function">fetch</span>(<span class="code-string">'/.netlify/functions/wallet-spend'</span>, {
+            method: <span class="code-string">'POST'</span>,
+            headers: { <span class="code-string">'Content-Type'</span>: <span class="code-string">'application/json'</span> },
+            body: JSON.<span class="code-function">stringify</span>({
+                patient_id: validateData.data.patient_id,
+                amount_cents: orderAmount,
+                note: <span class="code-string">'Online order'</span>,
+                external_ref: <span class="code-string">`ORDER-${Date.now()}`</span>
+            })
+        });
+        
+        <span class="code-keyword">const</span> paymentData = <span class="code-keyword">await</span> paymentResponse.<span class="code-function">json</span>();
+        
+        <span class="code-keyword">if</span> (paymentData.success) {
+            <span class="code-keyword">if</span> (paymentData.data.remaining_amount_cents > 0) {
+                <span class="code-comment">// Partial payment - need additional payment method</span>
+                <span class="code-function">handlePartialPayment</span>(paymentData.data);
+            } <span class="code-keyword">else</span> {
+                <span class="code-comment">// Full payment successful</span>
+                <span class="code-function">completeOrder</span>(paymentData.data.transaction_id);
+            }
+        } <span class="code-keyword">else</span> {
+            <span class="code-function">showError</span>(paymentData.error?.message || <span class="code-string">'Payment failed'</span>);
+        }
+    } <span class="code-keyword">catch</span> (error) {
+        <span class="code-function">showError</span>(<span class="code-string">'Payment processing failed'</span>);
+    }
+}
+                    </div>
+                </div>
+
+                <!-- Step 5 -->
+                <div>
+                    <h3 class="font-semibold text-gray-800 mb-2">Step 5: Handle Partial Payments</h3>
+                    <p class="text-gray-700 mb-3">When Reserve balance is insufficient, collect additional payment:</p>
+                    <div class="code-block">
+<span class="code-keyword">function</span> <span class="code-function">handlePartialPayment</span>(paymentData) {
+    <span class="code-keyword">const</span> remainingAmount = paymentData.remaining_amount_cents / 100;
+    
+    <span class="code-comment">// Show remaining amount and additional payment options</span>
+    <span class="code-keyword">const</span> partialModal = document.<span class="code-function">createElement</span>(<span class="code-string">'div'</span>);
+    partialModal.innerHTML = `
+        &lt;div class="partial-payment-modal"&gt;
+            &lt;h3&gt;Partial Payment Applied&lt;/h3&gt;
+            &lt;p&gt;Reserve payment: $${paymentData.total_amount_display}&lt;/p&gt;
+            &lt;p class="remaining"&gt;Remaining: $${remainingAmount.toFixed(2)}&lt;/p&gt;
+            
+            &lt;div class="additional-payment-options"&gt;
+                &lt;button onclick="<span class="code-function">payWithCard</span>(${paymentData.remaining_amount_cents})"&gt;
+                    Pay Remaining with Card
+                &lt;/button&gt;
+                &lt;button onclick="<span class="code-function">payWithCash</span>(${paymentData.remaining_amount_cents})"&gt;
+                    Pay Remaining with Cash
+                &lt;/button&gt;
+            &lt;/div&gt;
+        &lt;/div&gt;
+    `;
+    
+    <span class="code-comment">// Store partial payment info for order completion</span>
+    window.partialPaymentData = {
+        reserveTransactionId: paymentData.transaction_id,
+        reserveAmount: paymentData.total_amount_cents,
+        remainingAmount: paymentData.remaining_amount_cents
+    };
+}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Live Demo -->
+        <div class="demo-section">
+            <h2 class="demo-header">Live Demo</h2>
+            <p class="text-gray-700 mb-4">Try the Reserve payment flow with this interactive demo:</p>
+            
+            <!-- Demo Payment UI -->
+            <div class="bg-gray-50 rounded-lg p-6">
+                <div class="mb-6">
+                    <h3 class="font-semibold text-gray-800 mb-2">Order Summary</h3>
+                    <div class="flex justify-between py-2 border-b">
+                        <span>Café Latte (2)</span>
+                        <span>$10.00</span>
+                    </div>
+                    <div class="flex justify-between py-2 border-b">
+                        <span>Avocado Toast</span>
+                        <span>$12.00</span>
+                    </div>
+                    <div class="flex justify-between py-2 font-semibold">
+                        <span>Total</span>
+                        <span id="demoTotal">$22.00</span>
+                    </div>
+                </div>
+                
+                <div class="space-y-3">
+                    <h3 class="font-semibold text-gray-800">Payment Method</h3>
+                    
+                    <!-- Reserve Payment Option -->
+                    <div class="payment-option border-2 border-gray-300 rounded-lg p-4 cursor-pointer hover:border-blue-500 transition-colors" onclick="startDemoReservePayment()">
+                        <div class="flex items-center space-x-3">
+                            <div class="w-12 h-12 bg-gradient-to-r from-purple-500 to-blue-500 rounded-lg flex items-center justify-center text-white">
+                                <i class="fas fa-credit-card"></i>
+                            </div>
+                            <div class="flex-1">
+                                <div class="font-semibold">Be Well Reserve™</div>
+                                <div class="text-sm text-gray-600">Use your Reserve card balance</div>
+                            </div>
+                            <i class="fas fa-chevron-right text-gray-400"></i>
+                        </div>
+                    </div>
+                    
+                    <!-- Other Payment Options -->
+                    <div class="payment-option border-2 border-gray-300 rounded-lg p-4 cursor-pointer hover:border-blue-500 transition-colors opacity-50">
+                        <div class="flex items-center space-x-3">
+                            <div class="w-12 h-12 bg-gray-200 rounded-lg flex items-center justify-center text-gray-600">
+                                <i class="fas fa-credit-card"></i>
+                            </div>
+                            <div class="flex-1">
+                                <div class="font-semibold">Credit/Debit Card</div>
+                                <div class="text-sm text-gray-600">Visa, Mastercard, Amex, Discover</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Best Practices -->
+        <div class="demo-section">
+            <h2 class="demo-header">Best Practices</h2>
+            <ul class="space-y-3 text-gray-700">
+                <li class="flex items-start">
+                    <i class="fas fa-check-circle text-green-500 mt-1 mr-3"></i>
+                    <span><strong>Security:</strong> Never store PIN numbers. Always use the validation endpoint for each transaction.</span>
+                </li>
+                <li class="flex items-start">
+                    <i class="fas fa-check-circle text-green-500 mt-1 mr-3"></i>
+                    <span><strong>Rate Limiting:</strong> The PIN validation endpoint includes built-in rate limiting to prevent brute force attacks.</span>
+                </li>
+                <li class="flex items-start">
+                    <i class="fas fa-check-circle text-green-500 mt-1 mr-3"></i>
+                    <span><strong>Error Handling:</strong> Always provide clear error messages and fallback payment options.</span>
+                </li>
+                <li class="flex items-start">
+                    <i class="fas fa-check-circle text-green-500 mt-1 mr-3"></i>
+                    <span><strong>Partial Payments:</strong> Always handle cases where Reserve balance is insufficient.</span>
+                </li>
+                <li class="flex items-start">
+                    <i class="fas fa-check-circle text-green-500 mt-1 mr-3"></i>
+                    <span><strong>User Experience:</strong> Show balance before PIN entry and provide clear payment confirmation.</span>
+                </li>
+            </ul>
+        </div>
+
+        <!-- API Reference -->
+        <div class="demo-section">
+            <h2 class="demo-header">API Reference</h2>
+            
+            <div class="space-y-4">
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800">POST /.netlify/functions/wallet-patient-search</h3>
+                    <p class="text-sm text-gray-600 mb-2">Search for patients by name or wallet number</p>
+                    <div class="code-block text-sm">
+{
+    "search_term": "string" // Name or wallet number
+}</div>
+                </div>
+                
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800">POST /.netlify/functions/wallet-validate-pin</h3>
+                    <p class="text-sm text-gray-600 mb-2">Validate wallet PIN (includes rate limiting)</p>
+                    <div class="code-block text-sm">
+{
+    "wallet_number": "string", // 16-digit card number
+    "pin": "string"            // 4-digit PIN
+}</div>
+                </div>
+                
+                <div class="border rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-800">POST /.netlify/functions/wallet-spend</h3>
+                    <p class="text-sm text-gray-600 mb-2">Process payment from wallet</p>
+                    <div class="code-block text-sm">
+{
+    "patient_id": "uuid",      // Patient UUID
+    "amount_cents": 0,         // Amount in cents
+    "note": "string",          // Transaction description
+    "external_ref": "string"   // Your reference ID
+}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Demo Modal (hidden by default) -->
+    <div id="demoModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+        <div class="bg-white rounded-lg shadow-xl p-6 max-w-md w-full m-4">
+            <!-- Step 1: Card Input -->
+            <div id="demoStep1">
+                <h3 class="text-xl font-semibold mb-4">Pay with Reserve</h3>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Reserve Card Number</label>
+                    <input type="text" id="demoCardNumber" 
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" 
+                           placeholder="6034 7100 0000 8918"
+                           value="6034 7100 0000 8918">
+                    <p class="text-xs text-gray-500 mt-1">Demo card pre-filled for testing</p>
+                </div>
+                <div class="flex space-x-2">
+                    <button onclick="demoValidateCard()" class="flex-1 bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">Continue</button>
+                    <button onclick="closeDemoModal()" class="flex-1 bg-gray-300 text-gray-700 px-4 py-2 rounded hover:bg-gray-400">Cancel</button>
+                </div>
+            </div>
+            
+            <!-- Step 2: PIN Input -->
+            <div id="demoStep2" class="hidden">
+                <h3 class="text-xl font-semibold mb-4">Enter PIN</h3>
+                <div class="text-center mb-4">
+                    <div class="text-3xl font-bold text-gray-900" id="demoBalance">$0.00</div>
+                    <div class="text-sm text-gray-600">Available Balance</div>
+                </div>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">PIN</label>
+                    <input type="password" id="demoPIN" 
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-center text-2xl tracking-wider" 
+                           placeholder="••••" maxlength="4">
+                    <p class="text-xs text-gray-500 mt-1">Demo PIN: 1234</p>
+                </div>
+                <div class="text-center text-sm text-gray-600 mb-4">
+                    Amount to pay: <span class="font-semibold">$22.00</span>
+                </div>
+                <div class="flex space-x-2">
+                    <button onclick="demoGoBack()" class="flex-1 bg-gray-300 text-gray-700 px-4 py-2 rounded hover:bg-gray-400">Back</button>
+                    <button onclick="demoProcessPayment()" class="flex-1 bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">Pay $22.00</button>
+                </div>
+            </div>
+            
+            <!-- Success -->
+            <div id="demoSuccess" class="hidden text-center">
+                <div class="text-green-500 text-5xl mb-4">✓</div>
+                <h3 class="text-xl font-semibold mb-2">Payment Successful!</h3>
+                <p class="text-gray-600 mb-4">Your Reserve payment has been processed.</p>
+                <p class="text-sm text-gray-500 mb-4">Transaction ID: DEMO-12345</p>
+                <button onclick="closeDemoModal()" class="w-full bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">Done</button>
+            </div>
+            
+            <!-- Error -->
+            <div id="demoError" class="hidden text-center">
+                <div class="text-red-500 text-5xl mb-4">✕</div>
+                <h3 class="text-xl font-semibold mb-2">Payment Failed</h3>
+                <p class="text-gray-600 mb-4" id="demoErrorMsg">An error occurred processing your payment.</p>
+                <button onclick="closeDemoModal()" class="w-full bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Demo functionality
+        function startDemoReservePayment() {
+            document.getElementById('demoModal').classList.remove('hidden');
+            showDemoStep(1);
+        }
+        
+        function closeDemoModal() {
+            document.getElementById('demoModal').classList.add('hidden');
+            // Reset form
+            document.getElementById('demoCardNumber').value = '6034 7100 0000 8918';
+            document.getElementById('demoPIN').value = '';
+        }
+        
+        function showDemoStep(step) {
+            document.getElementById('demoStep1').classList.add('hidden');
+            document.getElementById('demoStep2').classList.add('hidden');
+            document.getElementById('demoSuccess').classList.add('hidden');
+            document.getElementById('demoError').classList.add('hidden');
+            
+            if (step === 1) {
+                document.getElementById('demoStep1').classList.remove('hidden');
+            } else if (step === 2) {
+                document.getElementById('demoStep2').classList.remove('hidden');
+            }
+        }
+        
+        function demoValidateCard() {
+            // Simulate card validation
+            setTimeout(() => {
+                document.getElementById('demoBalance').textContent = '$250.00';
+                showDemoStep(2);
+                document.getElementById('demoPIN').focus();
+            }, 500);
+        }
+        
+        function demoGoBack() {
+            showDemoStep(1);
+        }
+        
+        function demoProcessPayment() {
+            const pin = document.getElementById('demoPIN').value;
+            
+            if (pin !== '1234') {
+                document.getElementById('demoErrorMsg').textContent = 'Invalid PIN. Please try again.';
+                document.getElementById('demoError').classList.remove('hidden');
+                document.getElementById('demoStep2').classList.add('hidden');
+                return;
+            }
+            
+            // Simulate payment processing
+            setTimeout(() => {
+                document.getElementById('demoSuccess').classList.remove('hidden');
+                document.getElementById('demoStep2').classList.add('hidden');
+            }, 1000);
+        }
+        
+        // Close modal on escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeDemoModal();
+            }
+        });
+        
+        // Close modal on background click
+        document.getElementById('demoModal').addEventListener('click', function(e) {
+            if (e.target === this) {
+                closeDemoModal();
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Appointments Table - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        h2 { color: #3E5B3D; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            padding: 8px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+        th { background: #f8f9fa; }
+        .code {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            overflow-x: auto;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Appointments Table Diagnostic</h1>
+    
+    <div class="section">
+        <h2>1. Sample Appointments with Balance</h2>
+        <div id="sample-appointments"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Appointment Column Names</h2>
+        <div id="column-names"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Patient Data Quality Check</h2>
+        <div id="data-quality"></div>
+    </div>
+    
+    <div class="section">
+        <h2>4. Join Test with Master Patients</h2>
+        <div id="join-test"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        async function diagnose() {
+            // 1. Get sample appointments with balance
+            const sampleDiv = document.getElementById('sample-appointments');
+            try {
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .gt('balance_due', 0)
+                    .limit(5);
+                
+                if (error) {
+                    sampleDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                } else if (appointments && appointments.length > 0) {
+                    let html = '<h3>Sample appointments with balance_due > 0:</h3>';
+                    html += '<table><tr><th>Field</th><th>Value</th></tr>';
+                    
+                    // Show all fields from first appointment
+                    const firstAppointment = appointments[0];
+                    Object.keys(firstAppointment).forEach(key => {
+                        html += `<tr><td><strong>${key}</strong></td><td>${firstAppointment[key] || 'NULL'}</td></tr>`;
+                    });
+                    html += '</table>';
+                    
+                    html += `<p class="success">Found ${appointments.length} appointments with balances</p>`;
+                    sampleDiv.innerHTML = html;
+                } else {
+                    sampleDiv.innerHTML = '<p class="error">No appointments found with balance_due > 0</p>';
+                }
+            } catch (error) {
+                sampleDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+            
+            // 2. Show column names
+            const columnDiv = document.getElementById('column-names');
+            columnDiv.innerHTML = '<h3>Key columns to look for:</h3>';
+            columnDiv.innerHTML += '<ul>';
+            columnDiv.innerHTML += '<li>patient_id (UUID to join with master_patients)</li>';
+            columnDiv.innerHTML += '<li>patient_name, first_name, last_name</li>';
+            columnDiv.innerHTML += '<li>patient_phone, phone</li>';
+            columnDiv.innerHTML += '<li>patient_email, email</li>';
+            columnDiv.innerHTML += '<li>location, office_location</li>';
+            columnDiv.innerHTML += '</ul>';
+            
+            // 3. Data quality check
+            const qualityDiv = document.getElementById('data-quality');
+            try {
+                // Check appointments with balance but missing patient_id
+                const { data: missingPatientId, error: err1 } = await supabase
+                    .from('appointments')
+                    .select('id, balance_due, patient_name')
+                    .gt('balance_due', 0)
+                    .is('patient_id', null);
+                
+                // Check appointments with patient_id
+                const { data: hasPatientId, error: err2 } = await supabase
+                    .from('appointments')
+                    .select('id')
+                    .gt('balance_due', 0)
+                    .not('patient_id', 'is', null);
+                
+                let html = '<h3>Data Quality Report:</h3>';
+                if (!err1 && !err2) {
+                    html += '<ul>';
+                    html += `<li>Appointments with balance and patient_id: ${hasPatientId?.length || 0}</li>`;
+                    html += `<li>Appointments with balance but NO patient_id: ${missingPatientId?.length || 0}</li>`;
+                    html += '</ul>';
+                    
+                    if (missingPatientId && missingPatientId.length > 0) {
+                        html += '<p class="error">Some appointments are missing patient_id!</p>';
+                    }
+                } else {
+                    html += '<p class="error">Error checking data quality</p>';
+                }
+                
+                qualityDiv.innerHTML = html;
+            } catch (error) {
+                qualityDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+            
+            // 4. Test join with master_patients
+            const joinDiv = document.getElementById('join-test');
+            try {
+                // Manual join - get appointments first
+                const { data: appointments, error: aptError } = await supabase
+                    .from('appointments')
+                    .select('id, patient_id, patient_name, balance_due, location')
+                    .gt('balance_due', 0)
+                    .not('patient_id', 'is', null)
+                    .limit(5);
+                
+                if (!aptError && appointments && appointments.length > 0) {
+                    // Get patient IDs
+                    const patientIds = appointments.map(a => a.patient_id).filter(Boolean);
+                    
+                    // Get patient data
+                    const { data: patients, error: patError } = await supabase
+                        .from('master_patients')
+                        .select('id, patient_name, first_name, last_name, phone, email')
+                        .in('id', patientIds);
+                    
+                    let html = '<h3>Join Test Results:</h3>';
+                    if (!patError && patients) {
+                        html += '<table><tr><th>Appointment Patient Name</th><th>Master Patient Name</th><th>Balance</th></tr>';
+                        
+                        appointments.forEach(apt => {
+                            const patient = patients.find(p => p.id === apt.patient_id);
+                            const masterName = patient ? 
+                                (patient.patient_name || `${patient.first_name || ''} ${patient.last_name || ''}`.trim()) : 
+                                'Not Found';
+                            
+                            html += `<tr>`;
+                            html += `<td>${apt.patient_name || 'NULL'}</td>`;
+                            html += `<td class="${patient ? 'success' : 'error'}">${masterName}</td>`;
+                            html += `<td>$${apt.balance_due}</td>`;
+                            html += `</tr>`;
+                        });
+                        
+                        html += '</table>';
+                    } else {
+                        html += '<p class="error">Error joining with master_patients</p>';
+                    }
+                    
+                    joinDiv.innerHTML = html;
+                } else {
+                    joinDiv.innerHTML = '<p>No appointments with patient_id found</p>';
+                }
+            } catch (error) {
+                joinDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        // Run diagnosis on load
+        diagnose();
+    </script>
+</body>
+</html>

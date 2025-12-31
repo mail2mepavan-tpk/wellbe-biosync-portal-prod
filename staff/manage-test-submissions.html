@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Submissions Management - Be Well</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #3e5b3d 0%, #2c4a2c 100%);
+            color: white;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.15);
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            font-weight: 300;
+        }
+
+        .controls {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.08);
+            margin-bottom: 25px;
+        }
+
+        .btn {
+            background: #3e5b3d;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            margin: 5px;
+            text-decoration: none;
+            display: inline-block;
+            transition: background 0.3s;
+        }
+
+        .btn:hover {
+            background: #2c4a2c;
+        }
+
+        .btn.danger {
+            background: #dc3545;
+        }
+
+        .btn.danger:hover {
+            background: #c82333;
+        }
+
+        .btn.warning {
+            background: #ffc107;
+            color: #000;
+        }
+
+        .btn.warning:hover {
+            background: #e0a800;
+        }
+
+        .submissions-list {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.08);
+            overflow: hidden;
+        }
+
+        .submission-item {
+            padding: 20px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .submission-item:last-child {
+            border-bottom: none;
+        }
+
+        .submission-info h3 {
+            color: #3e5b3d;
+            margin-bottom: 5px;
+        }
+
+        .submission-meta {
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        .test-indicator {
+            background: #fff3cd;
+            color: #856404;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.08);
+            text-align: center;
+        }
+
+        .stat-number {
+            font-size: 2em;
+            font-weight: bold;
+            color: #3e5b3d;
+        }
+
+        .stat-label {
+            color: #666;
+            margin-top: 5px;
+        }
+    </style>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔧 Test Submissions Management</h1>
+            <p>Identify and manage test/demo form submissions</p>
+        </div>
+
+        <div class="stats" id="stats">
+            <div class="stat-card">
+                <div class="stat-number" id="totalSubmissions">-</div>
+                <div class="stat-label">Total Submissions</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="testSubmissions">-</div>
+                <div class="stat-label">Test Submissions</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="realSubmissions">-</div>
+                <div class="stat-label">Real Submissions</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <h3>Quick Actions</h3>
+            <button class="btn" onclick="loadSubmissions()">🔄 Refresh List</button>
+            <button class="btn warning" onclick="showTestSubmissions()">👁️ Show Test Submissions</button>
+            <button class="btn" onclick="showRealSubmissions()">✅ Show Real Submissions</button>
+            <button class="btn danger" onclick="deleteAllTestSubmissions()" style="margin-left: 20px;">🗑️ Delete All Test Submissions</button>
+        </div>
+
+        <div id="messageArea"></div>
+
+        <div class="submissions-list">
+            <div id="submissionsList" class="loading">
+                Loading submissions...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTY5NDU0NDE2MSwiZXhwIjoyMDEwMTIwMTYxfQ.oJh0DlHdlV3lWYGDV7KQUBqhp1gRLRuM6LMF5zXd-SI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        let allSubmissions = [];
+
+        // Function to detect test/fake submissions (same as in viewer)
+        function isTestSubmission(data) {
+            const testIndicators = [
+                // Test names
+                /test\s*(patient|user|client|submission)/i,
+                /fake\s*(patient|user|client|submission)/i,
+                /demo\s*(patient|user|client|submission)/i,
+                /sample\s*(patient|user|client|submission)/i,
+                
+                // Common test values
+                /test.*@(test|example|demo)\.com/i,
+                /fake.*@(test|example|demo)\.com/i,
+                /john\s*doe/i,
+                /jane\s*doe/i,
+                /test\s*test/i,
+                /fake\s*fake/i,
+                
+                // Test phone numbers
+                /555-?555-?5555/,
+                /123-?456-?7890/,
+                /000-?000-?0000/,
+                
+                // Medical condition tests
+                /i\s*have\s*everything/i,
+                /all\s*of\s*the\s*above/i,
+                /test.*condition/i,
+                /fake.*condition/i
+            ];
+            
+            const dataString = JSON.stringify(data).toLowerCase();
+            
+            // Check common fields for test patterns
+            const commonFields = ['first_name', 'last_name', 'email', 'phone', 'mobile_phone'];
+            for (const field of commonFields) {
+                const value = String(data[field] || '').toLowerCase();
+                if (testIndicators.some(pattern => pattern.test(value))) {
+                    return true;
+                }
+            }
+            
+            // Check if overall data string contains multiple test indicators
+            const matches = testIndicators.reduce((count, pattern) => 
+                count + (pattern.test(dataString) ? 1 : 0), 0);
+            
+            return matches >= 2; // Consider it a test if 2 or more indicators match
+        }
+
+        // Load all submissions
+        async function loadSubmissions() {
+            try {
+                showMessage('Loading submissions...', 'info');
+                
+                const { data: submissions, error } = await supabase
+                    .from('patient_forms')
+                    .select('id, form_type, form_data, created_at, submitted_at, master_patients!inner(first_name, last_name, email)')
+                    .order('created_at', { ascending: false });
+
+                if (error) throw error;
+
+                allSubmissions = submissions;
+                updateStats();
+                displaySubmissions(submissions);
+                showMessage(`Loaded ${submissions.length} submissions`, 'success');
+                
+            } catch (error) {
+                console.error('Error loading submissions:', error);
+                showMessage(`Error loading submissions: ${error.message}`, 'error');
+            }
+        }
+
+        // Update statistics
+        function updateStats() {
+            const total = allSubmissions.length;
+            const testCount = allSubmissions.filter(s => isTestSubmission(s.form_data || {})).length;
+            const realCount = total - testCount;
+
+            document.getElementById('totalSubmissions').textContent = total;
+            document.getElementById('testSubmissions').textContent = testCount;
+            document.getElementById('realSubmissions').textContent = realCount;
+        }
+
+        // Display submissions list
+        function displaySubmissions(submissions, highlightTests = false) {
+            const listElement = document.getElementById('submissionsList');
+            
+            if (submissions.length === 0) {
+                listElement.innerHTML = '<div class="loading">No submissions found</div>';
+                return;
+            }
+
+            const html = submissions.map(submission => {
+                const formData = submission.form_data || {};
+                const patientName = `${formData.first_name || submission.master_patients?.first_name || 'Unknown'} ${formData.last_name || submission.master_patients?.last_name || ''}`.trim();
+                const isTest = isTestSubmission(formData);
+                const date = new Date(submission.created_at).toLocaleDateString();
+                
+                return `
+                    <div class="submission-item ${highlightTests && isTest ? 'test-highlighted' : ''}">
+                        <div class="submission-info">
+                            <h3>${patientName}</h3>
+                            <div class="submission-meta">
+                                ID: ${submission.id} | Type: ${submission.form_type} | Date: ${date}
+                                ${isTest ? '<span class="test-indicator">TEST DATA</span>' : ''}
+                            </div>
+                        </div>
+                        <div>
+                            <a href="/staff/view-unified-form.html?id=${submission.id}" class="btn" target="_blank">👁️ View</a>
+                            <a href="/staff/view-unified-form.html?id=${submission.id}&admin=true" class="btn warning" target="_blank">🔧 Admin View</a>
+                            ${isTest ? `<button class="btn danger" onclick="deleteSubmission('${submission.id}')">🗑️ Delete</button>` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            
+            listElement.innerHTML = html;
+        }
+
+        // Show test submissions only
+        function showTestSubmissions() {
+            const testSubs = allSubmissions.filter(s => isTestSubmission(s.form_data || {}));
+            displaySubmissions(testSubs, true);
+            showMessage(`Showing ${testSubs.length} test submissions`, 'info');
+        }
+
+        // Show real submissions only
+        function showRealSubmissions() {
+            const realSubs = allSubmissions.filter(s => !isTestSubmission(s.form_data || {}));
+            displaySubmissions(realSubs);
+            showMessage(`Showing ${realSubs.length} real submissions`, 'info');
+        }
+
+        // Delete a single submission
+        async function deleteSubmission(submissionId) {
+            if (!confirm('Are you sure you want to delete this test submission? This action cannot be undone.')) {
+                return;
+            }
+
+            try {
+                const { error } = await supabase
+                    .from('patient_forms')
+                    .delete()
+                    .eq('id', submissionId);
+
+                if (error) throw error;
+
+                showMessage('Test submission deleted successfully', 'success');
+                loadSubmissions(); // Refresh the list
+                
+            } catch (error) {
+                console.error('Error deleting submission:', error);
+                showMessage(`Error deleting submission: ${error.message}`, 'error');
+            }
+        }
+
+        // Delete all test submissions
+        async function deleteAllTestSubmissions() {
+            const testSubs = allSubmissions.filter(s => isTestSubmission(s.form_data || {}));
+            
+            if (testSubs.length === 0) {
+                showMessage('No test submissions found to delete', 'info');
+                return;
+            }
+
+            const confirmMessage = `This will permanently delete ${testSubs.length} test submissions. This action cannot be undone.\\n\\nAre you absolutely sure?`;
+            
+            if (!confirm(confirmMessage)) {
+                return;
+            }
+
+            try {
+                showMessage(`Deleting ${testSubs.length} test submissions...`, 'info');
+                
+                const testIds = testSubs.map(s => s.id);
+                const { error } = await supabase
+                    .from('patient_forms')
+                    .delete()
+                    .in('id', testIds);
+
+                if (error) throw error;
+
+                showMessage(`Successfully deleted ${testSubs.length} test submissions`, 'success');
+                loadSubmissions(); // Refresh the list
+                
+            } catch (error) {
+                console.error('Error deleting test submissions:', error);
+                showMessage(`Error deleting test submissions: ${error.message}`, 'error');
+            }
+        }
+
+        // Show message to user
+        function showMessage(message, type = 'info') {
+            const messageArea = document.getElementById('messageArea');
+            const className = type === 'error' ? 'error' : type === 'success' ? 'success' : 'info';
+            
+            messageArea.innerHTML = `<div class="${className}">${message}</div>`;
+            
+            // Auto-hide after 5 seconds for non-error messages
+            if (type !== 'error') {
+                setTimeout(() => {
+                    messageArea.innerHTML = '';
+                }, 5000);
+            }
+        }
+
+        // Load submissions on page load
+        document.addEventListener('DOMContentLoaded', loadSubmissions);
+    </script>
+</body>
+</html>

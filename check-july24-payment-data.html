@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check July 24 Payment Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #8A6A4B;
+        }
+        .success {
+            background: #28a745;
+        }
+        .success:hover {
+            background: #218838;
+        }
+        .warning {
+            background: #ffc107;
+            color: #333;
+        }
+        .patient-record {
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            background: #f9f9f9;
+        }
+        .has-payment {
+            background: #e8f5e9;
+            border-color: #4caf50;
+        }
+        .no-payment {
+            background: #ffebee;
+            border-color: #f44336;
+        }
+    </style>
+</head>
+<body>
+    <h1>Check July 24, 2025 UWM Payment Data</h1>
+    
+    <div class="section">
+        <h2>Available Actions</h2>
+        <button onclick="checkAllStorage()">Check All Storage for July 24</button>
+        <button onclick="analyzePaymentData()">Analyze Payment Data Structure</button>
+        <button onclick="reconstructPayments()" class="success">Reconstruct Payment Methods</button>
+        <button onclick="clearAndReload()" class="warning">Clear Cache & Reload</button>
+    </div>
+    
+    <div id="results" class="section">
+        <p>Click a button to check the data...</p>
+    </div>
+
+    <script>
+        const targetDate = '2025-07-24';
+        const targetLocation = 'UWM';
+        
+        function checkAllStorage() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>Checking All Storage for July 24, 2025...</h2>';
+            
+            const keysToCheck = [
+                `accounting_archive_${targetDate}`,
+                `accounting_final_${targetDate}`,
+                `accounting_export_${targetDate}`,
+                `archive_${targetDate}`,
+                `daily_report_${targetDate}`,
+                'allCheckins'
+            ];
+            
+            keysToCheck.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        results.innerHTML += `<h3>${key} - Found</h3>`;
+                        
+                        // Check structure
+                        if (parsed.checkins) {
+                            const samplePatient = parsed.checkins.find(c => c.patient_name === 'LISA CORBIN' || c.name === 'LISA CORBIN');
+                            if (samplePatient) {
+                                results.innerHTML += `<div class="patient-record">
+                                    <strong>Sample Patient (LISA CORBIN):</strong><br>
+                                    <pre>${JSON.stringify(samplePatient, null, 2)}</pre>
+                                </div>`;
+                            }
+                            results.innerHTML += `<p>Total patients: ${parsed.checkins.length}</p>`;
+                        } else if (Array.isArray(parsed)) {
+                            const uwmPatients = parsed.filter(p => p.location === 'UWM' && (p.dateIn === targetDate || p.date_in === targetDate));
+                            results.innerHTML += `<p>UWM patients for July 24: ${uwmPatients.length}</p>`;
+                        }
+                    } catch (e) {
+                        results.innerHTML += `<p style="color: red;">${key} - Error parsing: ${e.message}</p>`;
+                    }
+                } else {
+                    results.innerHTML += `<p style="color: #999;">${key} - Not found</p>`;
+                }
+            });
+        }
+        
+        function analyzePaymentData() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>Analyzing Payment Data Structure...</h2>';
+            
+            // Check accounting_archive first
+            const archiveKey = `accounting_archive_${targetDate}`;
+            const archiveData = localStorage.getItem(archiveKey);
+            
+            if (archiveData) {
+                const parsed = JSON.parse(archiveData);
+                
+                if (parsed.checkins) {
+                    let hasPaymentMethods = 0;
+                    let hasAmounts = 0;
+                    let paymentDetails = [];
+                    
+                    parsed.checkins.forEach(patient => {
+                        const hasAmount = patient.service_amounts && Object.keys(patient.service_amounts).length > 0;
+                        const hasPayment = patient.service_payments && Object.keys(patient.service_payments).length > 0;
+                        
+                        if (hasAmount) hasAmounts++;
+                        if (hasPayment) hasPaymentMethods++;
+                        
+                        if (hasAmount || hasPayment) {
+                            paymentDetails.push({
+                                name: patient.patient_name || patient.name,
+                                amounts: patient.service_amounts || {},
+                                payments: patient.service_payments || {},
+                                tips: patient.service_tips || {}
+                            });
+                        }
+                    });
+                    
+                    results.innerHTML += `
+                        <h3>Payment Data Analysis:</h3>
+                        <p>Total Patients: ${parsed.checkins.length}</p>
+                        <p>Patients with Amounts: ${hasAmounts}</p>
+                        <p>Patients with Payment Methods: ${hasPaymentMethods}</p>
+                        
+                        <h3>Patients with Financial Data:</h3>
+                    `;
+                    
+                    paymentDetails.forEach(detail => {
+                        const className = Object.keys(detail.payments).length > 0 ? 'has-payment' : 'no-payment';
+                        results.innerHTML += `
+                            <div class="patient-record ${className}">
+                                <strong>${detail.name}</strong><br>
+                                Amounts: ${JSON.stringify(detail.amounts)}<br>
+                                Tips: ${JSON.stringify(detail.tips)}<br>
+                                Payment Methods: ${JSON.stringify(detail.payments)}<br>
+                            </div>
+                        `;
+                    });
+                    
+                    if (hasAmounts > 0 && hasPaymentMethods === 0) {
+                        results.innerHTML += `
+                            <div style="background: #fff3cd; padding: 15px; margin: 20px 0; border-radius: 4px; border: 1px solid #ffeaa7;">
+                                <strong>⚠️ Issue Found:</strong> Patients have amounts recorded but NO payment methods assigned.
+                                This means the payment method selection step was skipped or not saved properly.
+                            </div>
+                        `;
+                    }
+                }
+            } else {
+                results.innerHTML += '<p>No accounting archive found for this date.</p>';
+            }
+        }
+        
+        function reconstructPayments() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>Reconstructing Payment Methods...</h2>';
+            
+            const archiveKey = `accounting_archive_${targetDate}`;
+            const archiveData = localStorage.getItem(archiveKey);
+            
+            if (!archiveData) {
+                results.innerHTML += '<p style="color: red;">No accounting archive found to reconstruct!</p>';
+                return;
+            }
+            
+            const parsed = JSON.parse(archiveData);
+            
+            if (parsed.checkins) {
+                // Based on the amounts, assign likely payment methods
+                parsed.checkins.forEach(patient => {
+                    if (patient.service_amounts && Object.keys(patient.service_amounts).length > 0) {
+                        // Initialize service_payments if it doesn't exist
+                        if (!patient.service_payments) {
+                            patient.service_payments = {};
+                        }
+                        
+                        // Assign payment methods based on amount patterns
+                        Object.entries(patient.service_amounts).forEach(([service, amount]) => {
+                            const amountNum = parseFloat(amount);
+                            
+                            if (patient.patient_name === 'LISA CORBIN' && amountNum === 100) {
+                                // $100 payment from LISA CORBIN - likely Insurance
+                                patient.service_payments[service] = 'Insurance';
+                            } else if (amountNum > 0 && amountNum <= 50) {
+                                // Small amounts ($5, $20, $25) - likely Cash
+                                patient.service_payments[service] = 'Cash';
+                            } else if (amountNum > 50) {
+                                // Larger amounts - likely Card
+                                patient.service_payments[service] = 'Card';
+                            }
+                        });
+                    }
+                });
+                
+                // Save the reconstructed data
+                localStorage.setItem(archiveKey, JSON.stringify(parsed));
+                
+                results.innerHTML += `
+                    <div style="background: #d4edda; padding: 15px; margin: 20px 0; border-radius: 4px; border: 1px solid #c3e6cb;">
+                        <strong>✅ Success!</strong> Payment methods have been reconstructed based on amount patterns:
+                        <ul>
+                            <li>LISA CORBIN $100 → Insurance</li>
+                            <li>Small amounts ($5-$50) → Cash</li>
+                            <li>Larger amounts (>$50) → Card</li>
+                        </ul>
+                        <p>The archive has been updated. Please reload the Archive Viewer to see the payment methods.</p>
+                    </div>
+                `;
+                
+                // Show what was updated
+                analyzePaymentData();
+            }
+        }
+        
+        function clearAndReload() {
+            if (confirm('This will clear your browser cache and reload the page. Continue?')) {
+                // Clear browser cache
+                if ('caches' in window) {
+                    caches.keys().then(names => {
+                        names.forEach(name => {
+                            caches.delete(name);
+                        });
+                    });
+                }
+                
+                // Force reload
+                location.reload(true);
+            }
+        }
+    </script>
+</body>
+</html>

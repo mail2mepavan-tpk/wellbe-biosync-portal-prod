@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Staff Display Test - Minimal Working Version</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            padding: 30px;
+        }
+        
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+            gap: 20px;
+        }
+        
+        .card {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.08);
+        }
+        
+        .card-title {
+            font-size: 1.3rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+        
+        .card-subtitle {
+            opacity: 0.9;
+            margin-bottom: 15px;
+        }
+        
+        .staff-info {
+            background: rgba(255,255,255,0.1);
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+        
+        .status {
+            background: rgba(255,255,255,0.1);
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-family: monospace;
+        }
+        
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #6c757d;
+        }
+        
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Staff Display Test - Minimal Working Version</h1>
+            <p>Testing basic staff loading and display functionality</p>
+        </div>
+        
+        <div id="status" class="status">Initializing...</div>
+        
+        <div id="staff-grid" class="cards-grid">
+            <!-- Staff will be loaded here -->
+        </div>
+    </div>
+
+    <script src="/config.js"></script>
+    <script>
+        let supabaseClient;
+        const statusDiv = document.getElementById('status');
+        const staffGrid = document.getElementById('staff-grid');
+        
+        function updateStatus(message, type = 'info') {
+            console.log(message);
+            statusDiv.innerHTML = `<span class="${type}">${message}</span>`;
+        }
+        
+        // Initialize Supabase
+        function initializeSupabase() {
+            try {
+                // Try global constants first
+                if (typeof SUPABASE_URL !== 'undefined' && typeof SUPABASE_ANON_KEY !== 'undefined') {
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                    updateStatus('✅ Supabase initialized (global constants)', 'success');
+                    return true;
+                }
+                
+                // Try config object
+                if (typeof config !== 'undefined' && config.api && config.api.supabase) {
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(config.api.supabase.url, config.api.supabase.anonKey);
+                    updateStatus('✅ Supabase initialized (config object)', 'success');
+                    return true;
+                }
+                
+                updateStatus('❌ Supabase configuration not found', 'error');
+                return false;
+            } catch (error) {
+                updateStatus(`❌ Supabase initialization error: ${error.message}`, 'error');
+                return false;
+            }
+        }
+        
+        // Load staff from database
+        async function loadStaff() {
+            if (!supabaseClient) {
+                updateStatus('❌ Database not connected', 'error');
+                return;
+            }
+            
+            try {
+                updateStatus('🔍 Loading staff from database...');
+                
+                const { data, error } = await supabaseClient
+                    .from('staff')
+                    .select('*')
+                    .order('name');
+                
+                if (error) {
+                    console.error('Staff query error:', error);
+                    updateStatus(`❌ Database error: ${error.message}`, 'error');
+                    
+                    // Show the actual error in the grid
+                    staffGrid.innerHTML = `
+                        <div class="error">
+                            <h3>Database Error</h3>
+                            <p><strong>Error:</strong> ${error.message}</p>
+                            <p><strong>Code:</strong> ${error.code || 'No code'}</p>
+                            <p><strong>Details:</strong> ${error.details || 'No details'}</p>
+                        </div>
+                    `;
+                    return;
+                }
+                
+                updateStatus(`✅ Found ${data.length} staff members`, 'success');
+                renderStaff(data);
+                
+            } catch (error) {
+                console.error('Load staff exception:', error);
+                updateStatus(`❌ Exception: ${error.message}`, 'error');
+                
+                staffGrid.innerHTML = `
+                    <div class="error">
+                        <h3>Exception Error</h3>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+        
+        // Render staff cards
+        function renderStaff(staffData) {
+            if (!staffData || staffData.length === 0) {
+                staffGrid.innerHTML = `
+                    <div class="empty-state">
+                        <h3>No Staff Members Found</h3>
+                        <p>The database query succeeded but returned 0 results.</p>
+                        <p>You may need to add staff members first.</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            staffGrid.innerHTML = staffData.map(staff => `
+                <div class="card">
+                    <div class="card-title">${staff.name}</div>
+                    <div class="card-subtitle">${staff.title || staff.specialization || 'Staff Member'}</div>
+                    
+                    <div class="staff-info">
+                        <div><strong>Email:</strong> ${staff.email || 'Not provided'}</div>
+                        <div><strong>Phone:</strong> ${staff.phone || 'Not provided'}</div>
+                        <div><strong>Specialization:</strong> ${staff.specialization || 'General'}</div>
+                        <div><strong>ID:</strong> ${staff.id}</div>
+                    </div>
+                    
+                    <div style="font-size: 0.9rem; opacity: 0.8;">
+                        Created: ${staff.created_at ? new Date(staff.created_at).toLocaleDateString() : 'Unknown'}
+                    </div>
+                </div>
+            `).join('');
+        }
+        
+        // Wait for DOM and config to load
+        document.addEventListener('DOMContentLoaded', function() {
+            updateStatus('Page loaded, waiting for config...');
+            
+            setTimeout(() => {
+                if (initializeSupabase()) {
+                    loadStaff();
+                } else {
+                    // Try again after longer delay
+                    setTimeout(() => {
+                        if (initializeSupabase()) {
+                            loadStaff();
+                        } else {
+                            updateStatus('❌ Could not connect to database after multiple attempts', 'error');
+                        }
+                    }, 2000);
+                }
+            }, 1000);
+        });
+    </script>
+</body>
+</html>

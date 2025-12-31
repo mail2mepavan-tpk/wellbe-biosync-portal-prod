@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Existing Service Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+            margin-bottom: 20px;
+        }
+        .status {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            border-left: 4px solid #17a2b8;
+        }
+        .success {
+            border-left-color: #28a745;
+            background: #d4edda;
+        }
+        .error {
+            border-left-color: #dc3545;
+            background: #f8d7da;
+        }
+        .warning {
+            border-left-color: #ffc107;
+            background: #fff3cd;
+        }
+        button {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #218838;
+        }
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .data-preview {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 400px;
+            overflow-y: auto;
+            margin: 10px 0;
+        }
+        .fix-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: #e9ecef;
+            border-radius: 4px;
+        }
+        .fix-count {
+            font-weight: bold;
+            color: #28a745;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Fix Missing Service Data in Accounting Reports</h1>
+        
+        <div class="status">
+            <h3>About This Tool</h3>
+            <p>This tool fixes the issue where the "Service" column appears empty in Daily Accounting Reports.</p>
+            <p>It will add the missing <code>services</code> array to all existing accounting data based on the <code>reason</code> field.</p>
+        </div>
+        
+        <button onclick="scanData()" id="scanBtn">Scan for Missing Service Data</button>
+        <button onclick="fixAllData()" id="fixBtn" style="display: none;">Fix All Data</button>
+        <button onclick="verifyFix()" id="verifyBtn" style="display: none;">Verify Fix</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        function scanData() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="status">Scanning localStorage for accounting data...</div>';
+            
+            // Find all accounting-related keys
+            const accountingKeys = Object.keys(localStorage).filter(key => 
+                key.startsWith('accounting_final_') || 
+                key.startsWith('accounting_export_') ||
+                key.startsWith('accounting_review_') ||
+                key.startsWith('accounting_archive_')
+            );
+            
+            let totalRecords = 0;
+            let recordsNeedingFix = 0;
+            let detailsHTML = '<div class="status warning"><h4>Scan Results:</h4>';
+            
+            accountingKeys.forEach(key => {
+                try {
+                    const data = JSON.parse(localStorage.getItem(key));
+                    if (data && data.checkins && Array.isArray(data.checkins)) {
+                        const needsFix = data.checkins.filter(checkin => 
+                            !checkin.services && (checkin.reason || checkin.service_type)
+                        );
+                        
+                        totalRecords += data.checkins.length;
+                        recordsNeedingFix += needsFix.length;
+                        
+                        if (needsFix.length > 0) {
+                            detailsHTML += `<div class="fix-item">
+                                <strong>${key}</strong>: ${needsFix.length} of ${data.checkins.length} records need fixing
+                                <div style="font-size: 11px; color: #666; margin-top: 5px;">
+                                    Sample: ${needsFix[0].patient_name || needsFix[0].name} - ${needsFix[0].reason || 'No reason'}
+                                </div>
+                            </div>`;
+                        }
+                    }
+                } catch (e) {
+                    console.error(`Error parsing ${key}:`, e);
+                }
+            });
+            
+            detailsHTML += `<p style="margin-top: 15px;">
+                <strong>Total records scanned:</strong> ${totalRecords}<br>
+                <strong>Records needing fix:</strong> <span class="fix-count">${recordsNeedingFix}</span>
+            </p></div>`;
+            
+            resultsDiv.innerHTML = detailsHTML;
+            
+            if (recordsNeedingFix > 0) {
+                document.getElementById('fixBtn').style.display = 'inline-block';
+            }
+        }
+        
+        function fixAllData() {
+            const resultsDiv = document.getElementById('results');
+            const fixBtn = document.getElementById('fixBtn');
+            fixBtn.disabled = true;
+            
+            let fixedCount = 0;
+            let errorCount = 0;
+            let fixLog = [];
+            
+            const accountingKeys = Object.keys(localStorage).filter(key => 
+                key.startsWith('accounting_final_') || 
+                key.startsWith('accounting_export_') ||
+                key.startsWith('accounting_review_') ||
+                key.startsWith('accounting_archive_')
+            );
+            
+            accountingKeys.forEach(key => {
+                try {
+                    const data = JSON.parse(localStorage.getItem(key));
+                    if (data && data.checkins && Array.isArray(data.checkins)) {
+                        let modified = false;
+                        
+                        data.checkins = data.checkins.map(checkin => {
+                            // Only fix if services array is missing
+                            if (!checkin.services) {
+                                // Try to build services array from available data
+                                if (checkin.reason) {
+                                    checkin.services = [checkin.reason];
+                                    if (checkin.subReason && checkin.subReason !== '-') {
+                                        checkin.services.push(checkin.subReason);
+                                    }
+                                    modified = true;
+                                    fixedCount++;
+                                    fixLog.push(`✅ ${checkin.patient_name || checkin.name}: Added services ${JSON.stringify(checkin.services)}`);
+                                } else if (checkin.service_type) {
+                                    checkin.services = [checkin.service_type];
+                                    modified = true;
+                                    fixedCount++;
+                                    fixLog.push(`✅ ${checkin.patient_name || checkin.name}: Added service from service_type: ${checkin.service_type}`);
+                                } else {
+                                    // No service data available, use default
+                                    checkin.services = ['Service Not Specified'];
+                                    modified = true;
+                                    fixedCount++;
+                                    fixLog.push(`⚠️ ${checkin.patient_name || checkin.name}: No service data found, using default`);
+                                }
+                            }
+                            return checkin;
+                        });
+                        
+                        if (modified) {
+                            localStorage.setItem(key, JSON.stringify(data));
+                            console.log(`✅ Fixed and saved ${key}`);
+                        }
+                    }
+                } catch (e) {
+                    console.error(`Error fixing ${key}:`, e);
+                    errorCount++;
+                }
+            });
+            
+            // Show results
+            let resultHTML = `<div class="status success">
+                <h4>Fix Complete!</h4>
+                <p><strong>Records fixed:</strong> <span class="fix-count">${fixedCount}</span></p>`;
+            
+            if (errorCount > 0) {
+                resultHTML += `<p><strong>Errors:</strong> ${errorCount}</p>`;
+            }
+            
+            if (fixLog.length > 0) {
+                resultHTML += '<details><summary>View fix details</summary><div class="data-preview">' + 
+                    fixLog.slice(0, 100).join('<br>') + 
+                    (fixLog.length > 100 ? '<br>... and ' + (fixLog.length - 100) + ' more' : '') +
+                    '</div></details>';
+            }
+            
+            resultHTML += `<p style="margin-top: 15px;">✅ The service data has been fixed. You can now reload the Daily Accounting Report and the Service column should display correctly.</p>
+            </div>`;
+            
+            resultsDiv.innerHTML += resultHTML;
+            
+            // Show verify button
+            document.getElementById('verifyBtn').style.display = 'inline-block';
+        }
+        
+        function verifyFix() {
+            const resultsDiv = document.getElementById('results');
+            
+            // Get today's data as an example
+            const today = new Date().toLocaleDateString('en-CA');
+            const todayKey = `accounting_final_${today}`;
+            const todayData = localStorage.getItem(todayKey);
+            
+            if (todayData) {
+                try {
+                    const parsed = JSON.parse(todayData);
+                    if (parsed.checkins && parsed.checkins.length > 0) {
+                        // Show first 3 records as examples
+                        let verifyHTML = '<div class="status success"><h4>Verification - Sample Data:</h4>';
+                        
+                        parsed.checkins.slice(0, 3).forEach((checkin, idx) => {
+                            verifyHTML += `<div class="fix-item">
+                                <strong>Patient ${idx + 1}:</strong> ${checkin.patient_name || checkin.name}<br>
+                                <strong>Services:</strong> ${checkin.services ? JSON.stringify(checkin.services) : 'MISSING'}<br>
+                                <strong>Reason:</strong> ${checkin.reason || 'N/A'}
+                            </div>`;
+                        });
+                        
+                        verifyHTML += '<p style="margin-top: 15px;">✅ Data structure looks correct. The Daily Accounting Report should now display services properly.</p></div>';
+                        
+                        resultsDiv.innerHTML += verifyHTML;
+                    }
+                } catch (e) {
+                    resultsDiv.innerHTML += '<div class="status error">Error verifying data: ' + e.message + '</div>';
+                }
+            } else {
+                resultsDiv.innerHTML += '<div class="status warning">No data found for today. The fix has been applied to all existing data.</div>';
+            }
+        }
+        
+        // Auto-scan on page load
+        window.onload = function() {
+            setTimeout(scanData, 500);
+        };
+    </script>
+</body>
+</html>

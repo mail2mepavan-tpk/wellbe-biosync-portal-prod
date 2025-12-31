@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Check Today's Archive Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .key-found {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .key-missing {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .data-preview {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .patient-list {
+            margin-top: 20px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: bold;
+        }
+        .action-buttons {
+            margin-top: 20px;
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Check Today's Archive Data</h1>
+        <div id="results"></div>
+        <div class="action-buttons">
+            <button class="btn-primary" onclick="checkData()">Refresh Check</button>
+            <button class="btn-success" onclick="findAllArchiveKeys()">Find All Archive Keys</button>
+            <button class="btn-danger" onclick="checkUWMData()">Check UWM Data Only</button>
+        </div>
+    </div>
+
+    <script>
+        // Get today's date in YYYY-MM-DD format
+        const today = new Date().toLocaleDateString('en-CA');
+        const yesterday = new Date(Date.now() - 24*60*60*1000).toLocaleDateString('en-CA');
+        
+        function checkData() {
+            const results = document.getElementById('results');
+            let html = `<h2>Today's Date: ${today}</h2>`;
+            
+            // Check various keys that might contain today's data
+            const keysToCheck = [
+                `accounting_archive_${today}`,
+                `accounting_export_${today}`,
+                `accounting_final_${today}`,
+                `accounting_review_${today}`,
+                `archive_${today}`,
+                `daily_report_${today}`,
+                // Also check yesterday in case of date mismatch
+                `accounting_archive_${yesterday}`,
+                `accounting_export_${yesterday}`
+            ];
+            
+            keysToCheck.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    html += `<div class="key-found">✅ Found: ${key}`;
+                    try {
+                        const parsed = JSON.parse(data);
+                        const checkins = parsed.checkins || parsed.patients || [];
+                        html += ` (${checkins.length} patients)`;
+                        
+                        // Show UWM patients specifically
+                        const uwmPatients = checkins.filter(c => 
+                            c.location === 'UWM' || 
+                            parsed.location_name === 'UWM' ||
+                            parsed.location_id === '3'
+                        );
+                        
+                        if (uwmPatients.length > 0) {
+                            html += `<br><strong>UWM Patients: ${uwmPatients.length}</strong>`;
+                            html += '<div class="patient-list"><table>';
+                            html += '<tr><th>Name</th><th>Time</th><th>Services</th><th>Location</th></tr>';
+                            uwmPatients.forEach(p => {
+                                html += `<tr>
+                                    <td>${p.patient_name || p.name || 'Unknown'}</td>
+                                    <td>${p.check_in_time || p.timeIn || ''}</td>
+                                    <td>${(p.services || []).join(', ')}</td>
+                                    <td>${p.location || parsed.location_name || ''}</td>
+                                </tr>`;
+                            });
+                            html += '</table></div>';
+                        }
+                        
+                        // Show first few records
+                        html += `<details><summary>View Data Preview</summary>`;
+                        html += `<div class="data-preview">${JSON.stringify(parsed, null, 2)}</div>`;
+                        html += `</details>`;
+                    } catch (e) {
+                        html += ` (Error parsing: ${e.message})`;
+                    }
+                    html += '</div>';
+                } else {
+                    html += `<div class="key-missing">❌ Missing: ${key}</div>`;
+                }
+            });
+            
+            // Check allCheckins for today's data
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => 
+                c.dateIn === today || c.date_in === today
+            );
+            html += `<div class="key-found">📋 allCheckins has ${todayCheckins.length} entries for today`;
+            
+            const uwmInAllCheckins = todayCheckins.filter(c => c.location === 'UWM');
+            if (uwmInAllCheckins.length > 0) {
+                html += ` (${uwmInAllCheckins.length} UWM patients)`;
+            }
+            html += '</div>';
+            
+            results.innerHTML = html;
+        }
+        
+        function findAllArchiveKeys() {
+            const results = document.getElementById('results');
+            let html = '<h2>All Archive Keys in localStorage</h2>';
+            
+            const archiveKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.includes('archive') || key.includes('accounting')) {
+                    archiveKeys.push(key);
+                }
+            }
+            
+            archiveKeys.sort().reverse();
+            
+            html += `<p>Found ${archiveKeys.length} archive-related keys:</p>`;
+            html += '<div class="data-preview">';
+            archiveKeys.forEach(key => {
+                html += key + '<br>';
+            });
+            html += '</div>';
+            
+            results.innerHTML = html;
+        }
+        
+        function checkUWMData() {
+            const results = document.getElementById('results');
+            let html = '<h2>Checking UWM Data Specifically</h2>';
+            
+            // Check all possible keys for UWM data
+            let uwmFound = false;
+            const allUWMPatients = [];
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.includes(today) || key.includes(yesterday)) {
+                    const data = localStorage.getItem(key);
+                    try {
+                        const parsed = JSON.parse(data);
+                        const checkins = parsed.checkins || parsed.patients || [];
+                        const uwmPatients = checkins.filter(c => 
+                            c.location === 'UWM' || 
+                            parsed.location_name === 'UWM' ||
+                            parsed.location_id === '3'
+                        );
+                        
+                        if (uwmPatients.length > 0) {
+                            uwmFound = true;
+                            html += `<div class="key-found">Found ${uwmPatients.length} UWM patients in: ${key}</div>`;
+                            allUWMPatients.push(...uwmPatients.map(p => ({...p, source: key})));
+                        }
+                    } catch (e) {
+                        // Not JSON or error parsing
+                    }
+                }
+            }
+            
+            if (!uwmFound) {
+                html += '<div class="key-missing">No UWM data found for today or yesterday</div>';
+            } else {
+                html += '<div class="patient-list"><h3>All UWM Patients Found:</h3><table>';
+                html += '<tr><th>Name</th><th>Time</th><th>Services</th><th>Source Key</th></tr>';
+                allUWMPatients.forEach(p => {
+                    html += `<tr>
+                        <td>${p.patient_name || p.name || 'Unknown'}</td>
+                        <td>${p.check_in_time || p.timeIn || ''}</td>
+                        <td>${(p.services || []).join(', ')}</td>
+                        <td>${p.source}</td>
+                    </tr>`;
+                });
+                html += '</table></div>';
+            }
+            
+            results.innerHTML = html;
+        }
+        
+        // Run check on load
+        checkData();
+    </script>
+</body>
+</html>

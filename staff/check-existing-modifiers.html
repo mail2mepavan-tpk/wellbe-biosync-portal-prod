@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Existing Modifiers</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+            border: 1px solid #ddd;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        .success { color: #155724; background: #d4edda; padding: 10px; border-radius: 5px; }
+        .error { color: #721c24; background: #f8d7da; padding: 10px; border-radius: 5px; }
+        .warning { color: #856404; background: #fff3cd; padding: 10px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Check Existing Modifier Data</h1>
+        <p>This tool will check what modifier data currently exists in your database so we can preserve it.</p>
+        
+        <button onclick="checkModifiers()">Check Existing Modifiers</button>
+        <button onclick="exportModifiers()">Export All Modifier Data</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://kcyytunmjqonxzlfvpla.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtjeXl0dW5tanFvbnh6bGZ2cGxhIiwicm9sZSI6ImFub24iLCJpYXQiOjE2ODc4MjY5MDQsImV4cCI6MjAwMzQwMjkwNH0._Sad5fBtn9i6fCnCfz7z8Xpd7dNn32e_nNjI3HY21HQ';
+        
+        async function checkModifiers() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Checking existing modifier data...</p>';
+            
+            try {
+                // Check cafe_modifiers table
+                const modifiersResponse = await fetch(`${SUPABASE_URL}/rest/v1/cafe_modifiers?select=*`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`
+                    }
+                });
+                
+                let html = '';
+                
+                if (modifiersResponse.ok) {
+                    const modifiers = await modifiersResponse.json();
+                    html += `
+                        <div class="section">
+                            <h2>Existing cafe_modifiers Table</h2>
+                            <p><strong>Total Modifiers:</strong> ${modifiers.length}</p>
+                            <p class="success">✅ Table exists and contains data</p>
+                            <h3>Sample Data:</h3>
+                            <pre>${JSON.stringify(modifiers.slice(0, 5), null, 2)}</pre>
+                        </div>
+                    `;
+                    
+                    // Group modifiers by group_name
+                    const groupedModifiers = {};
+                    modifiers.forEach(mod => {
+                        const groupName = mod.group_name || 'No Group';
+                        if (!groupedModifiers[groupName]) {
+                            groupedModifiers[groupName] = [];
+                        }
+                        groupedModifiers[groupName].push(mod);
+                    });
+                    
+                    html += `
+                        <div class="section">
+                            <h2>Modifiers Grouped by Category</h2>
+                            ${Object.entries(groupedModifiers).map(([group, mods]) => `
+                                <div style="margin: 10px 0;">
+                                    <strong>${group}:</strong> ${mods.length} modifiers
+                                    <ul>
+                                        ${mods.slice(0, 5).map(m => `
+                                            <li>${m.name} (+$${(m.price_delta_cents / 100).toFixed(2)})</li>
+                                        `).join('')}
+                                        ${mods.length > 5 ? `<li>... and ${mods.length - 5} more</li>` : ''}
+                                    </ul>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    html += '<div class="error">cafe_modifiers table not found or empty</div>';
+                }
+                
+                // Check for modifier_definitions table (from CRITICAL doc)
+                const modDefsResponse = await fetch(`${SUPABASE_URL}/rest/v1/modifier_definitions?select=*`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`
+                    }
+                });
+                
+                if (modDefsResponse.ok) {
+                    const modDefs = await modDefsResponse.json();
+                    html += `
+                        <div class="section">
+                            <h2>modifier_definitions Table</h2>
+                            <p><strong>Total Definitions:</strong> ${modDefs.length}</p>
+                            <p class="success">✅ Table exists</p>
+                            ${modDefs.length > 0 ? `
+                                <h3>Sample Data:</h3>
+                                <pre>${JSON.stringify(modDefs.slice(0, 3), null, 2)}</pre>
+                            ` : ''}
+                        </div>
+                    `;
+                }
+                
+                // Check for modifier_groups table
+                const modGroupsResponse = await fetch(`${SUPABASE_URL}/rest/v1/modifier_groups?select=*`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`
+                    }
+                });
+                
+                if (modGroupsResponse.ok) {
+                    const modGroups = await modGroupsResponse.json();
+                    html += `
+                        <div class="section warning">
+                            <h2>modifier_groups Table</h2>
+                            <p><strong>Total Groups:</strong> ${modGroups.length}</p>
+                            <p>⚠️ This table exists but is different from cafe_modifier_groups</p>
+                            ${modGroups.length > 0 ? `
+                                <h3>Sample Data:</h3>
+                                <pre>${JSON.stringify(modGroups.slice(0, 3), null, 2)}</pre>
+                            ` : ''}
+                        </div>
+                    `;
+                }
+                
+                // Check item_modifier_groups table
+                const itemModGroupsResponse = await fetch(`${SUPABASE_URL}/rest/v1/item_modifier_groups?select=*`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`
+                    }
+                });
+                
+                if (itemModGroupsResponse.ok) {
+                    const itemModGroups = await itemModGroupsResponse.json();
+                    html += `
+                        <div class="section warning">
+                            <h2>item_modifier_groups Table</h2>
+                            <p><strong>Total Assignments:</strong> ${itemModGroups.length}</p>
+                            <p>⚠️ This table exists (not cafe_item_modifier_groups)</p>
+                            ${itemModGroups.length > 0 ? `
+                                <h3>Your configured modifier assignments are here!</h3>
+                                <pre>${JSON.stringify(itemModGroups.slice(0, 5), null, 2)}</pre>
+                            ` : ''}
+                        </div>
+                    `;
+                }
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function exportModifiers() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Exporting all modifier data...</p>';
+            
+            try {
+                const exportData = {};
+                
+                // Export all modifier-related tables
+                const tables = [
+                    'cafe_modifiers',
+                    'modifier_definitions', 
+                    'modifier_groups',
+                    'modifier_group_items',
+                    'item_modifier_groups',
+                    'item_modifiers',
+                    'cafe_items'
+                ];
+                
+                for (const table of tables) {
+                    const response = await fetch(`${SUPABASE_URL}/rest/v1/${table}?select=*`, {
+                        headers: {
+                            'apikey': SUPABASE_KEY,
+                            'Authorization': `Bearer ${SUPABASE_KEY}`
+                        }
+                    });
+                    
+                    if (response.ok) {
+                        exportData[table] = await response.json();
+                    }
+                }
+                
+                // Create download
+                const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `modifier-backup-${new Date().toISOString().split('T')[0]}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                
+                resultsDiv.innerHTML = `
+                    <div class="success">
+                        <h3>✅ Export Complete!</h3>
+                        <p>Your modifier data has been exported to a JSON file.</p>
+                        <p><strong>Tables exported:</strong></p>
+                        <ul>
+                            ${Object.entries(exportData).map(([table, data]) => 
+                                `<li>${table}: ${Array.isArray(data) ? data.length : 0} records</li>`
+                            ).join('')}
+                        </ul>
+                    </div>
+                `;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Export Error: ${error.message}</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

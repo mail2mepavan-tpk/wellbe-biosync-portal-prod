@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Billing Inquiries</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+            margin-bottom: 20px;
+        }
+        .status-item {
+            margin: 15px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border-left: 4px solid #dee2e6;
+        }
+        .status-item.success {
+            border-left-color: #28a745;
+            background: #d4edda;
+        }
+        .status-item.error {
+            border-left-color: #dc3545;
+            background: #f8d7da;
+        }
+        .status-item.warning {
+            border-left-color: #ffc107;
+            background: #fff3cd;
+        }
+        .btn {
+            background: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn:hover {
+            background: #0056b3;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        .inquiry-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: #e9ecef;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Billing Inquiries Diagnostic Tool</h1>
+        <p>This tool checks why billing inquiries might not be showing up.</p>
+        
+        <button class="btn" onclick="runDiagnostics()">Run Full Diagnostics</button>
+        <button class="btn" onclick="checkTableExists()">Check Table Exists</button>
+        <button class="btn" onclick="countInquiries()">Count Inquiries</button>
+        <button class="btn" onclick="showRecentInquiries()">Show Recent Inquiries</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTc4MDExOTYsImV4cCI6MjAzMzM3NzE5Nn0.EBYFMxVOUKdVk5pPKhEY_5mQ-SDM5gfJfZG-6pPdLHI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        const resultsDiv = document.getElementById('results');
+        
+        function addResult(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `status-item ${type}`;
+            div.innerHTML = message;
+            resultsDiv.appendChild(div);
+        }
+        
+        async function runDiagnostics() {
+            resultsDiv.innerHTML = '';
+            addResult('<h3>Starting Full Diagnostics...</h3>');
+            
+            // Check authentication
+            const user = localStorage.getItem('userEmail');
+            if (user) {
+                addResult(`✅ Logged in as: ${user}`, 'success');
+            } else {
+                addResult('⚠️ No user logged in', 'warning');
+            }
+            
+            // Check table exists
+            await checkTableExists();
+            
+            // Count inquiries
+            await countInquiries();
+            
+            // Show recent inquiries
+            await showRecentInquiries();
+            
+            // Check for errors
+            await checkForErrors();
+        }
+        
+        async function checkTableExists() {
+            try {
+                addResult('<h3>Checking if billing_inquiries table exists...</h3>');
+                
+                // Try to query the table
+                const { data, error } = await supabase
+                    .from('billing_inquiries')
+                    .select('id')
+                    .limit(1);
+                
+                if (error) {
+                    if (error.message.includes('relation') && error.message.includes('does not exist')) {
+                        addResult('❌ Table "billing_inquiries" does NOT exist!', 'error');
+                        addResult('This is why no inquiries are showing. The table needs to be created.', 'error');
+                    } else {
+                        addResult(`❌ Error accessing table: ${error.message}`, 'error');
+                    }
+                } else {
+                    addResult('✅ Table "billing_inquiries" exists', 'success');
+                    
+                    // Check columns
+                    const { data: cols, error: colError } = await supabase.rpc('get_table_columns', {
+                        table_name: 'billing_inquiries'
+                    }).single();
+                    
+                    if (!colError && cols) {
+                        addResult(`Table has columns: ${Object.keys(cols).join(', ')}`, 'success');
+                    }
+                }
+            } catch (err) {
+                addResult(`❌ Unexpected error: ${err.message}`, 'error');
+            }
+        }
+        
+        async function countInquiries() {
+            try {
+                addResult('<h3>Counting billing inquiries...</h3>');
+                
+                const { count, error } = await supabase
+                    .from('billing_inquiries')
+                    .select('*', { count: 'exact', head: true });
+                
+                if (error) {
+                    addResult(`❌ Error counting: ${error.message}`, 'error');
+                } else {
+                    if (count === 0) {
+                        addResult(`⚠️ Found ${count} billing inquiries - The table exists but is empty!`, 'warning');
+                        addResult('This is why nothing is showing. No inquiries have been created yet.', 'warning');
+                    } else {
+                        addResult(`✅ Found ${count} billing inquiries`, 'success');
+                    }
+                }
+            } catch (err) {
+                addResult(`❌ Count failed: ${err.message}`, 'error');
+            }
+        }
+        
+        async function showRecentInquiries() {
+            try {
+                addResult('<h3>Loading recent inquiries...</h3>');
+                
+                const { data: inquiries, error } = await supabase
+                    .from('billing_inquiries')
+                    .select(`
+                        *,
+                        patient:patient_id (
+                            id,
+                            first_name,
+                            last_name,
+                            email,
+                            phone
+                        )
+                    `)
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) {
+                    addResult(`❌ Error loading inquiries: ${error.message}`, 'error');
+                    return;
+                }
+                
+                if (!inquiries || inquiries.length === 0) {
+                    addResult('⚠️ No inquiries found to display', 'warning');
+                } else {
+                    addResult(`✅ Found ${inquiries.length} recent inquiries:`, 'success');
+                    
+                    inquiries.forEach(inquiry => {
+                        const patientName = inquiry.patient ? 
+                            `${inquiry.patient.first_name} ${inquiry.patient.last_name}` : 
+                            'Unknown Patient';
+                        const created = new Date(inquiry.created_at).toLocaleString();
+                        
+                        const html = `
+                            <div class="inquiry-item">
+                                <strong>${patientName}</strong><br>
+                                Status: ${inquiry.status}<br>
+                                Created: ${created}<br>
+                                Note: ${inquiry.note.substring(0, 100)}...
+                                ${inquiry.assigned_to ? `<br>Assigned to: ${inquiry.assigned_to}` : ''}
+                            </div>
+                        `;
+                        addResult(html);
+                    });
+                }
+            } catch (err) {
+                addResult(`❌ Failed to show inquiries: ${err.message}`, 'error');
+            }
+        }
+        
+        async function checkForErrors() {
+            addResult('<h3>Checking for common issues...</h3>');
+            
+            // Check localStorage for cached data
+            const cachedInquiries = localStorage.getItem('billing_inquiries_cache');
+            if (cachedInquiries) {
+                try {
+                    const data = JSON.parse(cachedInquiries);
+                    addResult(`📦 Found cached data with ${data.length} inquiries`, 'warning');
+                } catch (e) {
+                    addResult('📦 Found corrupted cache data', 'error');
+                }
+            }
+            
+            // Check for date filtering issues
+            const today = new Date().toISOString().split('T')[0];
+            addResult(`📅 Today's date: ${today}`);
+            
+            // Check Supabase connection
+            const { data: test } = await supabase.from('master_patients').select('id').limit(1);
+            if (test) {
+                addResult('✅ Supabase connection working', 'success');
+            } else {
+                addResult('❌ Supabase connection issue', 'error');
+            }
+        }
+        
+        // Auto-run basic check on load
+        window.onload = function() {
+            addResult('Page loaded. Click "Run Full Diagnostics" to check everything.');
+        };
+    </script>
+</body>
+</html>

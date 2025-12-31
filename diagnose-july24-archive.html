@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Diagnose July 24 Archive Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .data-source {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            background: #f9f9f9;
+        }
+        .found {
+            background: #d4edda;
+            border-color: #c3e6cb;
+        }
+        .not-found {
+            background: #f8d7da;
+            border-color: #f5c6cb;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            padding: 8px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background-color: #f0f0f0;
+            font-weight: bold;
+        }
+        .highlight {
+            background-color: #fffacd;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Diagnose July 24, 2024 Archive Data</h1>
+        
+        <div>
+            <button onclick="checkAllSources()">Check All Data Sources</button>
+            <button onclick="comparePatientCounts()">Compare Patient Counts</button>
+            <button onclick="showFinancialData()">Show Financial Data</button>
+            <button onclick="window.location.href='archive-viewer.html?date=2024-07-24'">Open Archive Viewer</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const date = '2024-07-24';
+        const resultsDiv = document.getElementById('results');
+
+        function checkAllSources() {
+            resultsDiv.innerHTML = '<h2>Checking All Data Sources for ' + date + '</h2>';
+            
+            const sources = [
+                { key: `accounting_archive_${date}`, name: 'Accounting Archive (PRIMARY)' },
+                { key: `archive_${date}`, name: 'Archive' },
+                { key: `daily_report_${date}`, name: 'Daily Report' },
+                { key: `accounting_export_${date}`, name: 'Accounting Export' },
+                { key: `accounting_final_${date}`, name: 'Accounting Final' },
+                { key: `accounting_review_${date}`, name: 'Accounting Review' }
+            ];
+            
+            sources.forEach(source => {
+                const data = localStorage.getItem(source.key);
+                let html = `<div class="data-source ${data ? 'found' : 'not-found'}">`;
+                html += `<h3>${source.name}</h3>`;
+                
+                if (data) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        const checkins = parsed.checkins || parsed.patients || parsed;
+                        const count = Array.isArray(checkins) ? checkins.length : 0;
+                        
+                        html += `<p><strong>Status:</strong> FOUND ✅</p>`;
+                        html += `<p><strong>Patient Count:</strong> ${count}</p>`;
+                        
+                        if (count > 0 && checkins[0]) {
+                            const sample = checkins[0];
+                            html += `<p><strong>Sample Patient:</strong> ${sample.patient_name || sample.name || 'Unknown'}</p>`;
+                            
+                            // Check for financial data
+                            const hasFinancialData = sample.practitioner_assignments || 
+                                                   sample.payment_method || 
+                                                   sample.service_amounts;
+                            html += `<p><strong>Has Financial Data:</strong> ${hasFinancialData ? 'YES ✅' : 'NO ❌'}</p>`;
+                            
+                            if (source.key.includes('accounting_archive')) {
+                                html += '<h4>First Patient Details:</h4>';
+                                html += '<pre>' + JSON.stringify(sample, null, 2) + '</pre>';
+                            }
+                        }
+                    } catch (e) {
+                        html += `<p><strong>Error parsing data:</strong> ${e.message}</p>`;
+                    }
+                } else {
+                    html += `<p><strong>Status:</strong> NOT FOUND ❌</p>`;
+                }
+                
+                html += '</div>';
+                resultsDiv.innerHTML += html;
+            });
+            
+            // Also check allCheckins for this date
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const dateCheckins = allCheckins.filter(c => c.dateIn === date || c.date_in === date);
+            
+            let html = `<div class="data-source ${dateCheckins.length > 0 ? 'found' : 'not-found'}">`;
+            html += '<h3>Current allCheckins</h3>';
+            html += `<p><strong>Status:</strong> ${dateCheckins.length > 0 ? 'FOUND ✅' : 'NOT FOUND ❌'}</p>`;
+            html += `<p><strong>Patient Count:</strong> ${dateCheckins.length}</p>`;
+            html += '</div>';
+            resultsDiv.innerHTML += html;
+        }
+
+        function comparePatientCounts() {
+            resultsDiv.innerHTML = '<h2>Patient Count Comparison for ' + date + '</h2>';
+            
+            const counts = {};
+            
+            // Check each source
+            const sources = [
+                'accounting_archive_',
+                'archive_',
+                'daily_report_',
+                'accounting_export_',
+                'accounting_final_'
+            ];
+            
+            sources.forEach(prefix => {
+                const data = localStorage.getItem(prefix + date);
+                if (data) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        const checkins = parsed.checkins || parsed.patients || parsed;
+                        counts[prefix] = Array.isArray(checkins) ? checkins.length : 0;
+                    } catch (e) {
+                        counts[prefix] = 'Error';
+                    }
+                } else {
+                    counts[prefix] = 0;
+                }
+            });
+            
+            // Check allCheckins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            counts['allCheckins'] = allCheckins.filter(c => c.dateIn === date || c.date_in === date).length;
+            
+            // Display comparison table
+            let html = '<table>';
+            html += '<tr><th>Data Source</th><th>Patient Count</th><th>Status</th></tr>';
+            
+            for (const [source, count] of Object.entries(counts)) {
+                const status = count === 0 ? '❌ No data' : 
+                              count === 'Error' ? '⚠️ Parse error' : 
+                              '✅ ' + count + ' patients';
+                html += `<tr class="${source.includes('accounting_archive') ? 'highlight' : ''}">`;
+                html += `<td>${source}</td>`;
+                html += `<td>${count}</td>`;
+                html += `<td>${status}</td>`;
+                html += '</tr>';
+            }
+            
+            html += '</table>';
+            html += '<p><em>Note: accounting_archive_ is the PRIMARY source for Archive Viewer</em></p>';
+            
+            resultsDiv.innerHTML += html;
+        }
+
+        function showFinancialData() {
+            resultsDiv.innerHTML = '<h2>Financial Data Analysis for ' + date + '</h2>';
+            
+            const accountingArchiveData = localStorage.getItem(`accounting_archive_${date}`);
+            
+            if (!accountingArchiveData) {
+                resultsDiv.innerHTML += '<div class="data-source not-found">No accounting_archive data found for this date!</div>';
+                return;
+            }
+            
+            const parsed = JSON.parse(accountingArchiveData);
+            const checkins = parsed.checkins || [];
+            
+            let html = '<div class="data-source found">';
+            html += `<h3>Financial Data Summary (${checkins.length} patients)</h3>`;
+            
+            // Count patients with financial data
+            let withPractitioner = 0;
+            let withPayment = 0;
+            let withAmounts = 0;
+            
+            // Build detailed table
+            html += '<table>';
+            html += '<tr><th>Patient</th><th>Services</th><th>Practitioners</th><th>Payment</th><th>Amount</th><th>Tips</th></tr>';
+            
+            checkins.forEach(checkin => {
+                if (checkin.practitioner_assignments && Object.keys(checkin.practitioner_assignments).length > 0) {
+                    withPractitioner++;
+                }
+                if (checkin.payment_method) {
+                    withPayment++;
+                }
+                if (checkin.service_amounts && Object.keys(checkin.service_amounts).length > 0) {
+                    withAmounts++;
+                }
+                
+                const practitioners = checkin.practitioner_assignments ? 
+                    Object.entries(checkin.practitioner_assignments).map(([service, prac]) => 
+                        `${service}: ${prac}`
+                    ).join('<br>') : '-';
+                
+                const amounts = checkin.service_amounts ? 
+                    Object.entries(checkin.service_amounts).map(([service, amt]) => 
+                        `${service}: $${amt}`
+                    ).join('<br>') : '-';
+                
+                const tips = checkin.service_tips ? 
+                    Object.entries(checkin.service_tips).map(([service, tip]) => 
+                        `${service}: $${tip}`
+                    ).join('<br>') : '-';
+                
+                html += '<tr>';
+                html += `<td>${checkin.patient_name}</td>`;
+                html += `<td>${checkin.services ? checkin.services.join(', ') : '-'}</td>`;
+                html += `<td>${practitioners}</td>`;
+                html += `<td>${checkin.payment_method || '-'}</td>`;
+                html += `<td>${amounts}</td>`;
+                html += `<td>${tips}</td>`;
+                html += '</tr>';
+            });
+            
+            html += '</table>';
+            
+            html += '<h4>Summary:</h4>';
+            html += `<p>Patients with practitioner assignments: ${withPractitioner} / ${checkins.length}</p>`;
+            html += `<p>Patients with payment method: ${withPayment} / ${checkins.length}</p>`;
+            html += `<p>Patients with amounts: ${withAmounts} / ${checkins.length}</p>`;
+            
+            html += '</div>';
+            
+            resultsDiv.innerHTML += html;
+        }
+    </script>
+</body>
+</html>

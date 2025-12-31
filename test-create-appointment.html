@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Create Appointment</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        button:hover {
+            background: #2d4328;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Create Appointment</h1>
+    <p>This will create a test appointment with pending_payment status that should show in the approval queue.</p>
+    
+    <button onclick="createTestAppointment()">Create Test Appointment</button>
+    
+    <div id="result"></div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function createTestAppointment() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<p>Creating appointment...</p>';
+            
+            // First, create or find a test patient
+            const patientEmail = 'test-' + Date.now() + '@example.com';
+            const { data: patient, error: patientError } = await supabase
+                .from('master_patients')
+                .insert({
+                    id: crypto.randomUUID(),
+                    first_name: 'Test',
+                    last_name: 'Patient ' + Date.now(),
+                    email: patientEmail,
+                    phone: '555-' + Math.floor(1000 + Math.random() * 9000),
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString()
+                })
+                .select()
+                .single();
+                
+            if (patientError) {
+                resultDiv.innerHTML = `<p class="error">Error creating patient: ${patientError.message}</p>`;
+                return;
+            }
+            
+            // Create appointment
+            const appointmentId = 'BW-' + Date.now().toString().slice(-6) + '-TEST';
+            const startTime = new Date(Date.now() + 24 * 60 * 60 * 1000); // Tomorrow
+            const endTime = new Date(startTime.getTime() + 60 * 60 * 1000); // 1 hour later
+            
+            const appointment = {
+                id: crypto.randomUUID(),
+                patient_id: patient.id,
+                master_patient_id: patient.id,
+                start_time: startTime.toISOString(),
+                end_time: endTime.toISOString(),
+                location: 'Birmingham',
+                service_key: 'massage-60',
+                service_name: 'Massage Therapy - 60 min',
+                service_id: 'srv-massage-60',
+                service_price: 12000, // $120.00 in cents
+                service_duration: '60 minutes',
+                provider: 'Rachelle PA',
+                notes: 'Test appointment created for debugging approval queue',
+                status: 'pending_payment', // This should show in approval queue
+                patient_name: patient.first_name + ' ' + patient.last_name,
+                appointment_date: startTime.toISOString().split('T')[0],
+                appointment_time: startTime.toTimeString().slice(0, 5),
+                appointment_id: appointmentId,
+                first_visit: 'yes',
+                first_name: patient.first_name,
+                last_name: patient.last_name,
+                email: patient.email,
+                phone: patient.phone,
+                balance_due: 0,
+                amount_paid: 12000, // Authorized but not captured
+                payment_status: 'authorized',
+                payment_method: 'card',
+                meta: {
+                    stripe_session_id: 'cs_test_debug_' + Date.now(),
+                    payment_intent_id: 'pi_test_debug_' + Date.now(),
+                    booking_source: 'test_debug'
+                },
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString()
+            };
+            
+            const { data: createdAppt, error: apptError } = await supabase
+                .from('appointments')
+                .insert(appointment)
+                .select()
+                .single();
+                
+            if (apptError) {
+                resultDiv.innerHTML = `
+                    <p class="error">Error creating appointment: ${apptError.message}</p>
+                    <pre>${JSON.stringify(apptError, null, 2)}</pre>
+                `;
+            } else {
+                resultDiv.innerHTML = `
+                    <p class="success">✅ Appointment created successfully!</p>
+                    <p><strong>Appointment ID:</strong> ${appointmentId}</p>
+                    <p><strong>Status:</strong> ${appointment.status}</p>
+                    <p>This appointment should now appear in the <a href="/staff/appointment-approval-queue.html" target="_blank">Approval Queue</a></p>
+                    <pre>${JSON.stringify(createdAppt, null, 2)}</pre>
+                `;
+            }
+        }
+    </script>
+</body>
+</html>

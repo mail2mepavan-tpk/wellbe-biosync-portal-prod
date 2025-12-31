@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Form Data Debug Tool</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #3e5b3d;
+        }
+        .form-group {
+            margin: 15px 0;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input, select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        button {
+            background: #3e5b3d;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #2c4a2c;
+        }
+        .result {
+            background: #f8f9fa;
+            padding: 15px;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            margin: 20px 0;
+            white-space: pre-wrap;
+            font-family: monospace;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 5px;
+        }
+        .field {
+            margin: 5px 0;
+            padding: 5px;
+            background: white;
+            border-radius: 3px;
+        }
+        .field-name {
+            font-weight: bold;
+            color: #007bff;
+        }
+        .field-value {
+            margin-left: 10px;
+            color: #333;
+        }
+        .missing {
+            color: #dc3545;
+            font-style: italic;
+        }
+        .array {
+            color: #28a745;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Form Data Debug Tool</h1>
+        <p>This tool shows exactly what data is stored vs. what's being displayed for patient forms</p>
+        
+        <div class="form-group">
+            <label for="formId">Form ID (from URL or form list):</label>
+            <input type="text" id="formId" placeholder="e.g., 123456789">
+        </div>
+        
+        <button onclick="debugForm()">🔍 Debug Form Data</button>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    
+    <script>
+        function log(message, type = 'info') {
+            const results = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = `result ${type}`;
+            div.textContent = message;
+            results.appendChild(div);
+        }
+        
+        function logHTML(html, type = 'info') {
+            const results = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = `result ${type}`;
+            div.innerHTML = html;
+            results.appendChild(div);
+        }
+        
+        async function debugForm() {
+            const formId = document.getElementById('formId').value.trim();
+            
+            if (!formId) {
+                alert('Please enter a form ID');
+                return;
+            }
+            
+            document.getElementById('results').innerHTML = '';
+            
+            log('🔍 DEBUGGING FORM ID: ' + formId, 'info');
+            
+            try {
+                // Test the same API call the viewer uses
+                log('📡 Calling patient-forms-view API...', 'info');
+                
+                const response = await fetch('/.netlify/functions/patient-forms-view', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ form_id: formId })
+                });
+                
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    log('❌ API Error: ' + response.status + ' ' + errorText, 'error');
+                    return;
+                }
+                
+                const apiData = await response.json();
+                log('✅ API Response received', 'success');
+                
+                if (!apiData.form) {
+                    log('❌ No form data in API response', 'error');
+                    log('Raw API response: ' + JSON.stringify(apiData, null, 2));
+                    return;
+                }
+                
+                const form = apiData.form;
+                log('📋 Form Type: ' + form.form_type, 'info');
+                log('👤 Patient: ' + form.patient_name, 'info');
+                log('📅 Submitted: ' + form.submitted_at, 'info');
+                
+                // Show complete form object structure
+                logHTML(`
+                    <div class="section">
+                        <h3>📊 Complete Form Object Structure</h3>
+                        <div class="result">
+${JSON.stringify(form, null, 2)}
+                        </div>
+                    </div>
+                `);
+                
+                // Analyze form_data specifically
+                if (form.form_data) {
+                    log('📝 FORM DATA ANALYSIS:', 'info');
+                    
+                    const formData = form.form_data;
+                    const fieldCount = Object.keys(formData).length;
+                    
+                    log('Total fields in form_data: ' + fieldCount, 'info');
+                    
+                    // Categorize fields
+                    const categories = {
+                        'Personal Info': ['first_name', 'last_name', 'email', 'phone', 'mobile_phone', 'date_of_birth', 'sex', 'address', 'city', 'state', 'zip_code', 'ssn', 'social_security_number'],
+                        'Medical History': ['conditions', 'medications', 'allergies', 'surgeries', 'family_history', 'previous_treatment'],
+                        'Symptoms': ['pain_areas', 'symptoms', 'primary_complaint', 'pain_level', 'symptom_duration', 'pain_description'],
+                        'Insurance': ['insurance_type', 'insurance_carrier', 'policy_number', 'group_number'],
+                        'Emergency Contact': ['emergency_contact_name', 'emergency_contact_phone'],
+                        'Consent': ['consent_agree', 'consent_signature', 'electronic_signature', 'treatment_consent', 'financial_consent']
+                    };
+                    
+                    let analysisHTML = '<div class="section"><h3>📋 Field Analysis by Category</h3>';
+                    
+                    for (const [category, fields] of Object.entries(categories)) {
+                        analysisHTML += `<div class="section"><h4>${category}</h4>`;
+                        
+                        for (const field of fields) {
+                            const value = formData[field];
+                            const hasValue = value !== undefined && value !== null && value !== '';
+                            
+                            analysisHTML += `<div class="field">
+                                <span class="field-name">${field}:</span>
+                                <span class="field-value ${hasValue ? '' : 'missing'}">
+                                    ${hasValue ? 
+                                        (Array.isArray(value) ? 
+                                            `<span class="array">[Array: ${value.length} items] ${JSON.stringify(value)}</span>` : 
+                                            JSON.stringify(value)
+                                        ) : 
+                                        '<span class="missing">NOT PROVIDED</span>'
+                                    }
+                                </span>
+                            </div>`;
+                        }
+                        
+                        analysisHTML += '</div>';
+                    }
+                    
+                    // Show all other fields not in categories
+                    const allCategoryFields = Object.values(categories).flat();
+                    const otherFields = Object.keys(formData).filter(field => !allCategoryFields.includes(field));
+                    
+                    if (otherFields.length > 0) {
+                        analysisHTML += '<div class="section"><h4>🔍 Other Fields</h4>';
+                        for (const field of otherFields) {
+                            const value = formData[field];
+                            analysisHTML += `<div class="field">
+                                <span class="field-name">${field}:</span>
+                                <span class="field-value">
+                                    ${Array.isArray(value) ? 
+                                        `<span class="array">[Array: ${value.length} items] ${JSON.stringify(value)}</span>` : 
+                                        JSON.stringify(value)
+                                    }
+                                </span>
+                            </div>`;
+                        }
+                        analysisHTML += '</div>';
+                    }
+                    
+                    analysisHTML += '</div>';
+                    logHTML(analysisHTML);
+                    
+                } else {
+                    log('❌ No form_data found in form object', 'error');
+                }
+                
+                // Check for uploaded files
+                if (form.uploaded_files && form.uploaded_files.length > 0) {
+                    log('📎 Uploaded Files: ' + form.uploaded_files.length, 'info');
+                    for (const file of form.uploaded_files) {
+                        log('  - ' + file.file_name + ' (' + file.type + ')', 'info');
+                    }
+                } else {
+                    log('📎 No uploaded files', 'info');
+                }
+                
+                // Direct database check
+                log('🔍 DIRECT DATABASE CHECK:', 'info');
+                try {
+                    const supabase = window.supabase.createClient(window.config.supabaseUrl, window.config.supabaseKey);
+                    
+                    const { data: dbForm, error } = await supabase
+                        .from('patient_forms_view')
+                        .select('*')
+                        .eq('id', formId)
+                        .single();
+                    
+                    if (error) {
+                        log('❌ Database error: ' + error.message, 'error');
+                    } else if (dbForm) {
+                        log('✅ Direct database query successful', 'success');
+                        
+                        // Compare API vs DB data
+                        const apiFields = Object.keys(form.form_data || {});
+                        const dbFields = Object.keys(dbForm.form_data || {});
+                        
+                        log('API form_data fields: ' + apiFields.length, 'info');
+                        log('DB form_data fields: ' + dbFields.length, 'info');
+                        
+                        if (apiFields.length !== dbFields.length) {
+                            log('⚠️ FIELD COUNT MISMATCH!', 'warning');
+                            
+                            const missingInAPI = dbFields.filter(f => !apiFields.includes(f));
+                            const missingInDB = apiFields.filter(f => !dbFields.includes(f));
+                            
+                            if (missingInAPI.length > 0) {
+                                log('Missing in API: ' + missingInAPI.join(', '), 'error');
+                            }
+                            if (missingInDB.length > 0) {
+                                log('Missing in DB: ' + missingInDB.join(', '), 'error');
+                            }
+                        } else {
+                            log('✅ Field counts match between API and DB', 'success');
+                        }
+                    }
+                } catch (dbError) {
+                    log('❌ Database check failed: ' + dbError.message, 'error');
+                }
+                
+            } catch (error) {
+                log('❌ Debug Error: ' + error.message, 'error');
+                console.error('Debug error:', error);
+            }
+        }
+        
+        // Auto-load form ID from URL if present
+        window.onload = function() {
+            const params = new URLSearchParams(window.location.search);
+            const formId = params.get('id') || params.get('form_id');
+            if (formId) {
+                document.getElementById('formId').value = formId;
+                log('📋 Form ID loaded from URL: ' + formId, 'info');
+            }
+        };
+    </script>
+</body>
+</html>

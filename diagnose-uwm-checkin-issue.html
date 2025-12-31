@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UWM Check-in Diagnostic Tool</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #3E5B3D;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        .section {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+            border-left: 4px solid #3E5B3D;
+        }
+
+        .section h2 {
+            color: #3E5B3D;
+            margin-bottom: 15px;
+        }
+
+        .test-results {
+            background: #e8f5e8;
+            border: 1px solid #c3e6c3;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 15px 0;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .error {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+
+        .warning {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            color: #856404;
+        }
+
+        .success {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+
+        button {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 10px 5px;
+            font-size: 16px;
+        }
+
+        button:hover {
+            background: #4A6B47;
+        }
+
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+
+        .data-table th,
+        .data-table td {
+            border: 1px solid #dee2e6;
+            padding: 8px;
+            text-align: left;
+        }
+
+        .data-table th {
+            background: #3E5B3D;
+            color: white;
+        }
+
+        .data-table tr:nth-child(even) {
+            background: #f2f2f2;
+        }
+
+        .url-test {
+            background: #e3f2fd;
+            border: 1px solid #90caf9;
+            color: #0d47a1;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 UWM iPad Check-in Diagnostic Tool</h1>
+        
+        <div class="section">
+            <h2>🎯 Problem Analysis</h2>
+            <p>You reported that UWM iPad check-ins aren't showing up on the front desk dashboard. This tool will help identify why.</p>
+            
+            <button onclick="runFullDiagnostic()">🚀 Run Full Diagnostic</button>
+            <button onclick="testUWMConnection()">📡 Test UWM Connection</button>
+            <button onclick="checkLocalStorage()">💾 Check Local Storage</button>
+            <button onclick="testCloudflareRecovery()">☁️ Test Cloudflare Recovery</button>
+        </div>
+
+        <div class="section">
+            <h2>📊 Current System Status</h2>
+            <div id="systemStatus" class="test-results">
+                Click "Run Full Diagnostic" to see system status...
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>🏥 Location Configuration</h2>
+            <div id="locationConfig" class="test-results">
+                Testing location configuration...
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>📱 iPad Check-in Flow Test</h2>
+            <div id="checkinFlow" class="test-results">
+                Ready to test check-in flow...
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>📡 Dashboard Sync Test</h2>
+            <div id="dashboardSync" class="test-results">
+                Ready to test dashboard synchronization...
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>🔧 Possible Solutions</h2>
+            <div id="solutions" class="test-results">
+                Run diagnostic first to get recommended solutions...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Test results object
+        const diagnostics = {
+            systemStatus: {},
+            locationConfig: {},
+            checkinFlow: {},
+            dashboardSync: {},
+            solutions: []
+        };
+
+        function log(section, message, type = 'info') {
+            const element = document.getElementById(section);
+            const timestamp = new Date().toLocaleTimeString();
+            let className = '';
+            
+            switch(type) {
+                case 'error': className = 'error'; break;
+                case 'warning': className = 'warning'; break;
+                case 'success': className = 'success'; break;
+                default: className = '';
+            }
+            
+            if (element) {
+                element.innerHTML += `[${timestamp}] ${message}\n`;
+                element.className = `test-results ${className}`;
+                element.scrollTop = element.scrollHeight;
+            }
+        }
+
+        function clearLog(section) {
+            const element = document.getElementById(section);
+            if (element) {
+                element.innerHTML = '';
+                element.className = 'test-results';
+            }
+        }
+
+        async function runFullDiagnostic() {
+            // Clear all logs
+            ['systemStatus', 'locationConfig', 'checkinFlow', 'dashboardSync', 'solutions'].forEach(clearLog);
+            
+            log('systemStatus', '🔍 Starting comprehensive UWM check-in diagnostic...', 'info');
+            
+            // Test 1: System Status
+            await testSystemStatus();
+            
+            // Test 2: Location Configuration
+            await testLocationConfiguration();
+            
+            // Test 3: Check-in Flow
+            await testCheckinFlow();
+            
+            // Test 4: Dashboard Sync
+            await testDashboardSyncFlow();
+            
+            // Test 5: Generate Solutions
+            generateSolutions();
+            
+            log('systemStatus', '✅ Full diagnostic completed!', 'success');
+        }
+
+        async function testSystemStatus() {
+            log('systemStatus', '📋 Testing system status...', 'info');
+            
+            // Test current URL and location detection
+            const currentUrl = window.location.href;
+            log('systemStatus', `Current URL: ${currentUrl}`);
+            
+            // Test if we can detect URL parameters
+            const urlParams = new URLSearchParams(window.location.search);
+            const locationParam = urlParams.get('location');
+            log('systemStatus', `URL location parameter: ${locationParam || 'Not set'}`);
+            
+            // Test localStorage
+            try {
+                const kioskLocation = localStorage.getItem('kioskLocation');
+                const selectedLocation = localStorage.getItem('selectedLocation');
+                const allCheckins = localStorage.getItem('allCheckins');
+                
+                log('systemStatus', `Kiosk location setting: ${kioskLocation || 'Not set'}`);
+                log('systemStatus', `Dashboard location setting: ${selectedLocation || 'Not set'}`);
+                log('systemStatus', `LocalStorage has check-ins: ${allCheckins ? 'YES' : 'NO'}`);
+                
+                if (allCheckins) {
+                    const checkins = JSON.parse(allCheckins);
+                    const uwmCheckins = checkins.filter(c => c.location === 'UWM' || c.location === 'uwm');
+                    log('systemStatus', `UWM check-ins in localStorage: ${uwmCheckins.length}`, 'info');
+                    
+                    if (uwmCheckins.length > 0) {
+                        log('systemStatus', `Latest UWM check-in: ${uwmCheckins[uwmCheckins.length - 1].name} at ${uwmCheckins[uwmCheckins.length - 1].timeIn}`, 'success');
+                    }
+                }
+            } catch (error) {
+                log('systemStatus', `❌ LocalStorage error: ${error.message}`, 'error');
+            }
+            
+            // Test if we're in surgical mode (UWM specific)
+            const isUWMMode = window.UWM_SURGICAL_MODE || window.__UWM_SAFE_MODE__;
+            log('systemStatus', `UWM surgical mode active: ${isUWMMode ? 'YES' : 'NO'}`, isUWMMode ? 'warning' : 'info');
+            
+            // Test if this is the dashboard or check-in page
+            const pageType = window.location.pathname.includes('dashboard') ? 'Dashboard' : 
+                           window.location.pathname.includes('checkin') ? 'Check-in' : 'Unknown';
+            log('systemStatus', `Page type: ${pageType}`);
+        }
+
+        async function testLocationConfiguration() {
+            log('locationConfig', '🏥 Testing location configuration...', 'info');
+            
+            // Test the normalize location function (from dashboard)
+            function normalizeLocation(location) {
+                if (!location || location === 'Unknown' || location === 'unknown' || location === '') {
+                    return null;
+                }
+                
+                const trimmed = location.toString().trim();
+                const locationMap = {
+                    'Birmingham': 'Birmingham',
+                    'Bham': 'Birmingham',
+                    'bham': 'Birmingham',
+                    'birmingham': 'Birmingham',
+                    'Berkley': 'Berkley',
+                    'berk': 'Berkley',
+                    'berkley': 'Berkley',
+                    'UWM': 'UWM',
+                    'uwm': 'UWM'
+                };
+                
+                if (locationMap[trimmed]) {
+                    return locationMap[trimmed];
+                }
+                
+                return null;
+            }
+            
+            // Test various location inputs
+            const testLocations = ['UWM', 'uwm', 'Birmingham', 'Berkley', '', null, 'Unknown'];
+            testLocations.forEach(loc => {
+                const normalized = normalizeLocation(loc);
+                log('locationConfig', `"${loc}" normalizes to: ${normalized}`);
+            });
+            
+            // Check if UWM URL would work
+            const testUWMUrl = `${window.location.origin}/patient-checkin.html?location=UWM`;
+            log('locationConfig', `UWM iPad URL should be: ${testUWMUrl}`, 'info');
+            
+            // Check dashboard URL
+            const testDashboardUrl = `${window.location.origin}/front-desk-dashboard.html?location=UWM`;
+            log('locationConfig', `UWM Dashboard URL should be: ${testDashboardUrl}`, 'info');
+        }
+
+        async function testCheckinFlow() {
+            log('checkinFlow', '📱 Testing check-in flow...', 'info');
+            
+            // Simulate a UWM check-in
+            const mockCheckin = {
+                name: 'Test Patient UWM',
+                phone: '(555) 123-4567',
+                location: 'UWM',
+                dateIn: new Date().toLocaleDateString('en-CA'),
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+                reason: 'Chiropractic',
+                firstVisit: 'NO',
+                status: 'waiting',
+                id: 'test_' + Date.now()
+            };
+            
+            log('checkinFlow', 'Mock UWM check-in data:', 'info');
+            log('checkinFlow', JSON.stringify(mockCheckin, null, 2));
+            
+            // Test if this would be saved correctly
+            try {
+                const existingCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const testCheckins = [...existingCheckins, mockCheckin];
+                
+                // Test filtering logic
+                const uwmOnly = testCheckins.filter(c => {
+                    function normalizeLocation(location) {
+                        if (!location || location === 'Unknown' || location === 'unknown' || location === '') {
+                            return null;
+                        }
+                        const locationMap = {
+                            'UWM': 'UWM',
+                            'uwm': 'UWM'
+                        };
+                        return locationMap[location.toString().trim()] || null;
+                    }
+                    
+                    return normalizeLocation(c.location) === 'UWM';
+                });
+                
+                log('checkinFlow', `Test: UWM filtered check-ins would be: ${uwmOnly.length}`, 'success');
+                
+                // Test today's date filtering
+                const today = new Date().toLocaleDateString('en-CA');
+                const todayUWM = uwmOnly.filter(c => c.dateIn === today);
+                log('checkinFlow', `Test: Today's UWM check-ins would be: ${todayUWM.length}`, 'success');
+                
+            } catch (error) {
+                log('checkinFlow', `❌ Check-in flow test error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testDashboardSyncFlow() {
+            log('dashboardSync', '📡 Testing dashboard sync...', 'info');
+            
+            // Test if dashboard would see UWM check-ins
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                log('dashboardSync', `Total check-ins in storage: ${allCheckins.length}`);
+                
+                // Test UWM filtering on dashboard
+                const uwmCheckins = allCheckins.filter(c => {
+                    function normalizeLocation(location) {
+                        if (!location || location === 'Unknown' || location === 'unknown' || location === '') {
+                            return null;
+                        }
+                        const locationMap = {
+                            'UWM': 'UWM',
+                            'uwm': 'UWM'
+                        };
+                        return locationMap[location.toString().trim()] || null;
+                    }
+                    
+                    return normalizeLocation(c.location) === 'UWM';
+                });
+                
+                log('dashboardSync', `UWM check-ins found: ${uwmCheckins.length}`);
+                
+                if (uwmCheckins.length > 0) {
+                    log('dashboardSync', 'Latest UWM check-ins:', 'success');
+                    uwmCheckins.slice(-3).forEach(c => {
+                        log('dashboardSync', `  - ${c.name} at ${c.timeIn} on ${c.dateIn} (${c.status})`);
+                    });
+                } else {
+                    log('dashboardSync', '⚠️ No UWM check-ins found in localStorage!', 'warning');
+                }
+                
+                // Test surgical mode impact
+                const hasUWMSurgical = localStorage.getItem('UWM_SURGICAL_MODE') || window.UWM_SURGICAL_MODE;
+                if (hasUWMSurgical) {
+                    log('dashboardSync', '⚠️ UWM Surgical Mode is active - dashboard uses server-only data', 'warning');
+                    log('dashboardSync', 'This means localStorage data is ignored for UWM dashboard', 'warning');
+                }
+                
+            } catch (error) {
+                log('dashboardSync', `❌ Dashboard sync test error: ${error.message}`, 'error');
+            }
+        }
+
+        function generateSolutions() {
+            log('solutions', '🔧 Generating solutions based on diagnostic results...', 'info');
+            
+            // Common solutions for UWM check-in issues
+            const solutions = [
+                '1. VERIFY IPAD URL: Ensure the iPad at UWM is loading:\n   https://bewelllifestylecenters.com/patient-checkin.html?location=UWM',
+                
+                '2. CHECK DASHBOARD LOCATION: Ensure the front desk dashboard is set to UWM:\n   https://bewelllifestylecenters.com/front-desk-dashboard.html?location=UWM',
+                
+                '3. CLEAR BROWSER CACHE: Clear the iPad Safari cache and cookies',
+                
+                '4. TEST MANUAL CHECK-IN: Try manually adding a patient from the dashboard to test if the issue is with the iPad or dashboard',
+                
+                '5. CHECK CLOUDFLARE STATUS: After the recent outage, verify all services are restored',
+                
+                '6. VERIFY LOCATION SETTING: Check if the iPad has the wrong location stored:\n   - Triple-click the Be Well logo on check-in screen\n   - Confirm reset location setup\n   - Reload page with proper ?location=UWM parameter',
+                
+                '7. SURGICAL MODE CHECK: UWM may be in server-only mode, bypassing localStorage:\n   - This is normal for UWM but requires server sync to work properly\n   - Check if server functions are responding'
+            ];
+            
+            solutions.forEach(solution => {
+                log('solutions', solution, 'info');
+                log('solutions', ''); // Empty line for readability
+            });
+            
+            // Add specific recommendations based on findings
+            const allCheckins = localStorage.getItem('allCheckins');
+            if (!allCheckins) {
+                log('solutions', '🚨 CRITICAL: No check-ins found in localStorage!', 'error');
+                log('solutions', 'This suggests the iPad may not be saving check-ins properly.', 'error');
+                log('solutions', 'Solution: Clear iPad cache and test a manual check-in.', 'error');
+            }
+            
+            const selectedLocation = localStorage.getItem('selectedLocation');
+            if (selectedLocation && selectedLocation !== 'UWM') {
+                log('solutions', `⚠️ WARNING: Dashboard location is set to "${selectedLocation}", not UWM`, 'warning');
+                log('solutions', 'Solution: Change dashboard location filter to UWM', 'warning');
+            }
+        }
+
+        async function testUWMConnection() {
+            log('systemStatus', '🔗 Testing UWM specific connection...', 'info');
+            
+            // Test if we can load the UWM check-in page
+            const uwmCheckinUrl = `${window.location.origin}/patient-checkin.html?location=UWM`;
+            
+            try {
+                const response = await fetch(uwmCheckinUrl, { method: 'HEAD' });
+                if (response.ok) {
+                    log('systemStatus', `✅ UWM check-in page accessible: ${response.status}`, 'success');
+                } else {
+                    log('systemStatus', `❌ UWM check-in page error: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                log('systemStatus', `❌ Connection error: ${error.message}`, 'error');
+            }
+            
+            // Test dashboard connection
+            const uwmDashboardUrl = `${window.location.origin}/front-desk-dashboard.html?location=UWM`;
+            try {
+                const response = await fetch(uwmDashboardUrl, { method: 'HEAD' });
+                if (response.ok) {
+                    log('systemStatus', `✅ UWM dashboard accessible: ${response.status}`, 'success');
+                } else {
+                    log('systemStatus', `❌ UWM dashboard error: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                log('systemStatus', `❌ Dashboard connection error: ${error.message}`, 'error');
+            }
+        }
+
+        function checkLocalStorage() {
+            clearLog('systemStatus');
+            log('systemStatus', '💾 Detailed localStorage analysis...', 'info');
+            
+            try {
+                // Check all localStorage keys
+                const keys = Object.keys(localStorage);
+                log('systemStatus', `Total localStorage keys: ${keys.length}`);
+                
+                // Look for check-in related keys
+                const checkinKeys = keys.filter(k => k.includes('checkin') || k.includes('Checkin'));
+                log('systemStatus', `Check-in related keys: ${checkinKeys.length}`);
+                checkinKeys.forEach(key => {
+                    const value = localStorage.getItem(key);
+                    if (value && value.length > 100) {
+                        log('systemStatus', `  ${key}: ${value.length} characters`);
+                    } else {
+                        log('systemStatus', `  ${key}: ${value}`);
+                    }
+                });
+                
+                // Check for UWM specific data
+                const allCheckins = localStorage.getItem('allCheckins');
+                if (allCheckins) {
+                    const checkins = JSON.parse(allCheckins);
+                    const uwmCheckins = checkins.filter(c => 
+                        c.location && c.location.toLowerCase().includes('uwm')
+                    );
+                    
+                    log('systemStatus', `\nUWM check-ins found: ${uwmCheckins.length}`, uwmCheckins.length > 0 ? 'success' : 'warning');
+                    
+                    if (uwmCheckins.length > 0) {
+                        log('systemStatus', 'Recent UWM check-ins:');
+                        uwmCheckins.slice(-5).forEach(c => {
+                            log('systemStatus', `  ${c.name} - ${c.dateIn} ${c.timeIn} (${c.status}) [${c.location}]`);
+                        });
+                    }
+                    
+                    // Check for today's UWM check-ins
+                    const today = new Date().toLocaleDateString('en-CA');
+                    const todayUWM = uwmCheckins.filter(c => c.dateIn === today);
+                    log('systemStatus', `Today's UWM check-ins: ${todayUWM.length}`, 'info');
+                }
+                
+            } catch (error) {
+                log('systemStatus', `❌ LocalStorage analysis error: ${error.message}`, 'error');
+            }
+        }
+
+        function testCloudflareRecovery() {
+            clearLog('systemStatus');
+            log('systemStatus', '☁️ Testing post-Cloudflare outage recovery...', 'info');
+            
+            // Test main domain
+            const mainDomain = 'https://bewelllifestylecenters.com';
+            const directDomain = 'https://wellbe-biosync-portal.netlify.app';
+            
+            Promise.all([
+                fetch(mainDomain, { method: 'HEAD', mode: 'no-cors' }).catch(e => ({ error: e.message })),
+                fetch(directDomain, { method: 'HEAD', mode: 'no-cors' }).catch(e => ({ error: e.message }))
+            ]).then(results => {
+                log('systemStatus', 'Domain accessibility test results:', 'info');
+                log('systemStatus', `Main domain (${mainDomain}): ${results[0].error ? 'ERROR - ' + results[0].error : 'OK'}`, results[0].error ? 'error' : 'success');
+                log('systemStatus', `Direct Netlify (${directDomain}): ${results[1].error ? 'ERROR - ' + results[1].error : 'OK'}`, results[1].error ? 'error' : 'success');
+                
+                if (results[0].error && !results[1].error) {
+                    log('systemStatus', '⚠️ Main domain still affected by Cloudflare - use direct URLs', 'warning');
+                }
+            });
+            
+            // Check if we're currently on direct domain
+            if (window.location.hostname.includes('netlify.app')) {
+                log('systemStatus', '✅ Currently using direct Netlify domain - bypassing Cloudflare', 'success');
+            } else {
+                log('systemStatus', '⚠️ Using main domain - may still be affected by Cloudflare issues', 'warning');
+            }
+        }
+
+        // Initialize page
+        document.addEventListener('DOMContentLoaded', function() {
+            log('systemStatus', 'UWM Check-in Diagnostic Tool loaded', 'success');
+            log('systemStatus', 'Ready to diagnose UWM iPad check-in issues...', 'info');
+            
+            // Auto-detect some basic info
+            testLocationConfiguration();
+        });
+    </script>
+</body>
+</html>

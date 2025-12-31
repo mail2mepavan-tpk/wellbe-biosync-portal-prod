@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Berkley Data Issue</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .debug-section { background: #f8f9fa; padding: 15px; margin: 15px 0; border-radius: 5px; border-left: 4px solid #007bff; }
+        .error { border-left-color: #dc3545; background: #f8d7da; }
+        .success { border-left-color: #28a745; background: #d4edda; }
+        .warning { border-left-color: #ffc107; background: #fff3cd; }
+        pre { background: #f1f1f1; padding: 10px; border-radius: 3px; overflow-x: auto; font-size: 12px; }
+        button { background: #007bff; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin: 5px; }
+        button:hover { background: #0056b3; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Debug Berkley Data Issue</h1>
+    <p>This page will help diagnose why Daily Entry shows 0 patients for Berkley.</p>
+    
+    <button onclick="runDiagnostics()">🔍 Run Full Diagnostics</button>
+    <button onclick="clearAndReload()">🗑️ Clear Cache & Reload</button>
+    
+    <div id="results"></div>
+    
+    <script>
+        function log(message, type = 'info') {
+            const results = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = `debug-section ${type}`;
+            div.innerHTML = message;
+            results.appendChild(div);
+        }
+        
+        function runDiagnostics() {
+            document.getElementById('results').innerHTML = '';
+            
+            log('<h3>🚀 Starting Diagnostics...</h3>');
+            
+            // Step 1: Check what localStorage keys exist for 2025-09-05
+            log('<h4>Step 1: Available localStorage Keys</h4>');
+            const availableKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.includes('2025-09-05')) {
+                    availableKeys.push(key);
+                }
+            }
+            
+            if (availableKeys.length === 0) {
+                log('❌ <strong>No localStorage keys found for 2025-09-05!</strong><br>This explains why Daily Entry shows no data.', 'error');
+                return;
+            }
+            
+            log(`✅ Found ${availableKeys.length} keys for 2025-09-05:<br><pre>${availableKeys.join('\\n')}</pre>`, 'success');
+            
+            // Step 2: Check each key's data
+            availableKeys.forEach(key => {
+                log(`<h4>Step 2: Examining ${key}</h4>`);
+                
+                try {
+                    const data = localStorage.getItem(key);
+                    if (!data) {
+                        log(`⚠️ Key ${key} exists but has no data`, 'warning');
+                        return;
+                    }
+                    
+                    const parsed = JSON.parse(data);
+                    log(`📊 Key: ${key}<br>Checkins: ${parsed.checkins ? parsed.checkins.length : 0}`);
+                    
+                    if (parsed.checkins && parsed.checkins.length > 0) {
+                        log('<h5>Location Data:</h5>');
+                        parsed.checkins.forEach((checkin, i) => {
+                            log(`${i+1}. ${checkin.patient_name || checkin.name || 'Unknown'} - Location: '${checkin.location}'`);
+                        });
+                        
+                        // Test Berkley filtering
+                        const berkleyVariations = [
+                            parsed.checkins.filter(c => c.location === 'Berkley'),
+                            parsed.checkins.filter(c => c.location === 'Berkeley'),
+                            parsed.checkins.filter(c => c.location && c.location.toLowerCase() === 'berkley'),
+                            parsed.checkins.filter(c => c.location && c.location.toLowerCase() === 'berkeley')
+                        ];
+                        
+                        log(`<h5>Filtering Test Results:</h5>
+                            Exact 'Berkley': ${berkleyVariations[0].length} patients<br>
+                            Exact 'Berkeley': ${berkleyVariations[1].length} patients<br>
+                            Lowercase 'berkley': ${berkleyVariations[2].length} patients<br>
+                            Lowercase 'berkeley': ${berkleyVariations[3].length} patients`);
+                    }
+                    
+                } catch (e) {
+                    log(`❌ Error parsing ${key}: ${e.message}`, 'error');
+                }
+            });
+            
+            // Step 3: Check what Daily Entry expects
+            log(`<h4>Step 3: Daily Entry Expected Key</h4>`);
+            const expectedKey = 'accounting_final_2025-09-05';
+            const expectedData = localStorage.getItem(expectedKey);
+            
+            if (expectedData) {
+                log(`✅ Daily Entry key '${expectedKey}' exists`, 'success');
+            } else {
+                log(`❌ Daily Entry key '${expectedKey}' is missing!<br>Daily Entry specifically looks for this key.`, 'error');
+                
+                // Suggest fix
+                const alternativeKeys = availableKeys.filter(k => k.includes('accounting'));
+                if (alternativeKeys.length > 0) {
+                    log(`💡 <strong>Potential Fix:</strong><br>Copy data from '${alternativeKeys[0]}' to '${expectedKey}'<br><button onclick="copyData('${alternativeKeys[0]}', '${expectedKey}')">🔧 Fix Now</button>`, 'warning');
+                }
+            }
+        }
+        
+        function copyData(fromKey, toKey) {
+            try {
+                const data = localStorage.getItem(fromKey);
+                if (data) {
+                    localStorage.setItem(toKey, data);
+                    log(`✅ Successfully copied data from '${fromKey}' to '${toKey}'<br><a href="/accounting/daily-entry.html?date=2025-09-05&location=Berkley" target="_blank">🔗 Test Daily Entry Now</a>`, 'success');
+                } else {
+                    log(`❌ No data found in '${fromKey}' to copy`, 'error');
+                }
+            } catch (e) {
+                log(`❌ Error copying data: ${e.message}`, 'error');
+            }
+        }
+        
+        function clearAndReload() {
+            // Clear all 2025-09-05 keys
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.includes('2025-09-05')) {
+                    keysToRemove.push(key);
+                }
+            }
+            
+            keysToRemove.forEach(key => localStorage.removeItem(key));
+            log(`🗑️ Cleared ${keysToRemove.length} keys. Please re-run Export Review to regenerate data.`, 'warning');
+        }
+        
+        // Auto-run diagnostics on load
+        window.addEventListener('load', runDiagnostics);
+    </script>
+</body>
+</html>

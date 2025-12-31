@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Apply Payment System Database Updates</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            margin-bottom: 10px;
+        }
+        .warning {
+            background: #fef3c7;
+            border: 1px solid #f59e0b;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .success {
+            background: #d1fae5;
+            border: 1px solid #10b981;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .error {
+            background: #fee2e2;
+            border: 1px solid #ef4444;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #5a3ca8;
+        }
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+        pre {
+            background: #f3f4f6;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .log {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            padding: 20px;
+            border-radius: 5px;
+            margin-top: 20px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .step {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #e5e7eb;
+            border-radius: 5px;
+        }
+        .step h3 {
+            margin-top: 0;
+            color: #1f2937;
+        }
+        .status {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            margin-left: 10px;
+        }
+        .status.pending {
+            background: #fbbf24;
+            color: #92400e;
+        }
+        .status.running {
+            background: #60a5fa;
+            color: #1e40af;
+        }
+        .status.success {
+            background: #34d399;
+            color: #065f46;
+        }
+        .status.error {
+            background: #f87171;
+            color: #991b1b;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Apply Payment System Database Updates</h1>
+        <p>This page will apply the necessary database updates to enable the payment editing functionality in the appointments modal.</p>
+        
+        <div class="warning">
+            <strong>⚠️ Important:</strong> This will modify your database structure. Make sure you have a backup before proceeding.
+        </div>
+
+        <div class="step">
+            <h3>Step 1: Check Current Database Structure <span id="status-check" class="status pending">Pending</span></h3>
+            <p>First, let's check if the payment columns already exist.</p>
+            <button onclick="checkDatabase()" id="check-btn">Check Database</button>
+            <div id="check-results"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 2: Add Payment Columns to patient_check_ins <span id="status-checkins" class="status pending">Pending</span></h3>
+            <p>This will add payment tracking columns to the patient_check_ins table.</p>
+            <button onclick="updateCheckIns()" id="checkins-btn" disabled>Update patient_check_ins</button>
+            <div id="checkins-results"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 3: Create payment_transactions Table <span id="status-transactions" class="status pending">Pending</span></h3>
+            <p>This will create a new table to track all payment transactions.</p>
+            <button onclick="createTransactions()" id="transactions-btn" disabled>Create payment_transactions</button>
+            <div id="transactions-results"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 4: Add Payment Fields to appointments <span id="status-appointments" class="status pending">Pending</span></h3>
+            <p>This will add payment fields to the appointments table for quick reference.</p>
+            <button onclick="updateAppointments()" id="appointments-btn" disabled>Update appointments</button>
+            <div id="appointments-results"></div>
+        </div>
+
+        <div class="log">
+            <h3>Execution Log:</h3>
+            <pre id="log-output">Waiting for actions...</pre>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE2OTk3MzgzMDMsImV4cCI6MjAxNTMxNDMwM307._sH5KisMkVdRAe-dv6XkMhPXBpP0NBZXRJ7nQPuNvY';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        let log = [];
+
+        function addLog(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            log.push(`[${timestamp}] ${type.toUpperCase()}: ${message}`);
+            document.getElementById('log-output').textContent = log.join('\n');
+        }
+
+        function updateStatus(id, status) {
+            const element = document.getElementById(id);
+            element.className = `status ${status}`;
+            element.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+        }
+
+        async function checkDatabase() {
+            updateStatus('status-check', 'running');
+            addLog('Checking database structure...');
+            
+            try {
+                // Check patient_check_ins columns
+                const { data: checkinsColumns, error: checkinsError } = await supabase.rpc('get_table_columns', {
+                    table_name: 'patient_check_ins'
+                }).catch(() => ({ data: null, error: 'Function not found' }));
+
+                // Check if payment_transactions exists
+                const { data: transTest, error: transError } = await supabase
+                    .from('payment_transactions')
+                    .select('id')
+                    .limit(1);
+
+                // Check appointments columns
+                const { data: appointmentsColumns, error: appointmentsError } = await supabase.rpc('get_table_columns', {
+                    table_name: 'appointments'
+                }).catch(() => ({ data: null, error: 'Function not found' }));
+
+                // Simple existence checks
+                const checksComplete = {
+                    patient_check_ins: {
+                        payment_status: false,
+                        payment_amount: false,
+                        payment_method: false,
+                        balance_due: false
+                    },
+                    payment_transactions: transError ? false : true,
+                    appointments: {
+                        payment_status: false,
+                        payment_amount: false,
+                        payment_method: false,
+                        balance_due: false
+                    }
+                };
+
+                // Try a simple select to check columns
+                const { data: checkinsTest } = await supabase
+                    .from('patient_check_ins')
+                    .select('id, payment_status, payment_amount, payment_method, balance_due')
+                    .limit(1);
+                
+                if (checkinsTest) {
+                    checksComplete.patient_check_ins.payment_status = true;
+                    checksComplete.patient_check_ins.payment_amount = true;
+                    checksComplete.patient_check_ins.payment_method = true;
+                    checksComplete.patient_check_ins.balance_due = true;
+                }
+
+                const { data: appointmentsTest } = await supabase
+                    .from('appointments')
+                    .select('id, payment_status, payment_amount, payment_method, balance_due')
+                    .limit(1);
+                
+                if (appointmentsTest) {
+                    checksComplete.appointments.payment_status = true;
+                    checksComplete.appointments.payment_amount = true;
+                    checksComplete.appointments.payment_method = true;
+                    checksComplete.appointments.balance_due = true;
+                }
+
+                document.getElementById('check-results').innerHTML = `
+                    <div class="success" style="margin-top: 10px;">
+                        <h4>Database Check Results:</h4>
+                        <p><strong>patient_check_ins table:</strong></p>
+                        <ul>
+                            <li>payment_status: ${checksComplete.patient_check_ins.payment_status ? '✓ Exists' : '✗ Missing'}</li>
+                            <li>payment_amount: ${checksComplete.patient_check_ins.payment_amount ? '✓ Exists' : '✗ Missing'}</li>
+                            <li>payment_method: ${checksComplete.patient_check_ins.payment_method ? '✓ Exists' : '✗ Missing'}</li>
+                            <li>balance_due: ${checksComplete.patient_check_ins.balance_due ? '✓ Exists' : '✗ Missing'}</li>
+                        </ul>
+                        <p><strong>payment_transactions table:</strong> ${checksComplete.payment_transactions ? '✓ Exists' : '✗ Missing'}</p>
+                        <p><strong>appointments table:</strong></p>
+                        <ul>
+                            <li>payment_status: ${checksComplete.appointments.payment_status ? '✓ Exists' : '✗ Missing'}</li>
+                            <li>payment_amount: ${checksComplete.appointments.payment_amount ? '✓ Exists' : '✗ Missing'}</li>
+                            <li>payment_method: ${checksComplete.appointments.payment_method ? '✓ Exists' : '✗ Missing'}</li>
+                            <li>balance_due: ${checksComplete.appointments.balance_due ? '✓ Exists' : '✗ Missing'}</li>
+                        </ul>
+                    </div>
+                `;
+
+                updateStatus('status-check', 'success');
+                document.getElementById('checkins-btn').disabled = false;
+                document.getElementById('transactions-btn').disabled = false;
+                document.getElementById('appointments-btn').disabled = false;
+                addLog('Database check completed', 'success');
+
+            } catch (error) {
+                updateStatus('status-check', 'error');
+                addLog('Database check failed: ' + error.message, 'error');
+                document.getElementById('check-results').innerHTML = `
+                    <div class="error" style="margin-top: 10px;">
+                        Error checking database: ${error.message}
+                    </div>
+                `;
+            }
+        }
+
+        async function updateCheckIns() {
+            updateStatus('status-checkins', 'running');
+            addLog('Updating patient_check_ins table...');
+            
+            document.getElementById('checkins-results').innerHTML = `
+                <div class="warning" style="margin-top: 10px;">
+                    <p>To add payment columns to patient_check_ins, please run the following SQL in your Supabase SQL Editor:</p>
+                    <pre>${getCheckInsSQL()}</pre>
+                    <p>Copy the SQL above and paste it into the Supabase SQL Editor, then click "Run".</p>
+                </div>
+            `;
+            
+            updateStatus('status-checkins', 'success');
+            addLog('SQL generated for patient_check_ins', 'success');
+        }
+
+        async function createTransactions() {
+            updateStatus('status-transactions', 'running');
+            addLog('Creating payment_transactions table...');
+            
+            document.getElementById('transactions-results').innerHTML = `
+                <div class="warning" style="margin-top: 10px;">
+                    <p>To create the payment_transactions table, please run the following SQL in your Supabase SQL Editor:</p>
+                    <pre>${getTransactionsSQL()}</pre>
+                    <p>Copy the SQL above and paste it into the Supabase SQL Editor, then click "Run".</p>
+                </div>
+            `;
+            
+            updateStatus('status-transactions', 'success');
+            addLog('SQL generated for payment_transactions', 'success');
+        }
+
+        async function updateAppointments() {
+            updateStatus('status-appointments', 'running');
+            addLog('Updating appointments table...');
+            
+            document.getElementById('appointments-results').innerHTML = `
+                <div class="warning" style="margin-top: 10px;">
+                    <p>To add payment columns to appointments, please run the following SQL in your Supabase SQL Editor:</p>
+                    <pre>${getAppointmentsSQL()}</pre>
+                    <p>Copy the SQL above and paste it into the Supabase SQL Editor, then click "Run".</p>
+                </div>
+            `;
+            
+            updateStatus('status-appointments', 'success');
+            addLog('SQL generated for appointments', 'success');
+        }
+
+        function getCheckInsSQL() {
+            return `-- Add payment tracking columns to patient_check_ins table
+ALTER TABLE patient_check_ins 
+ADD COLUMN IF NOT EXISTS payment_status VARCHAR(50) DEFAULT 'unpaid',
+ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(10,2) DEFAULT 0,
+ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50),
+ADD COLUMN IF NOT EXISTS balance_due DECIMAL(10,2) DEFAULT 0,
+ADD COLUMN IF NOT EXISTS total_service_cost DECIMAL(10,2) DEFAULT 0;
+
+-- Create index for faster queries
+CREATE INDEX IF NOT EXISTS idx_patient_checkins_payment_status ON patient_check_ins(payment_status);
+CREATE INDEX IF NOT EXISTS idx_patient_checkins_balance_due ON patient_check_ins(balance_due);`;
+        }
+
+        function getTransactionsSQL() {
+            return `-- Create payment_transactions table to track all payments
+CREATE TABLE IF NOT EXISTS payment_transactions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    patient_id UUID,
+    appointment_id UUID,
+    checkin_id UUID,
+    amount DECIMAL(10,2) NOT NULL,
+    payment_method VARCHAR(50) NOT NULL,
+    transaction_type VARCHAR(50) DEFAULT 'payment',
+    notes TEXT,
+    created_by VARCHAR(100),
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Create indexes
+CREATE INDEX IF NOT EXISTS idx_payment_transactions_patient_id ON payment_transactions(patient_id);
+CREATE INDEX IF NOT EXISTS idx_payment_transactions_appointment_id ON payment_transactions(appointment_id);
+CREATE INDEX IF NOT EXISTS idx_payment_transactions_checkin_id ON payment_transactions(checkin_id);
+
+-- Enable RLS
+ALTER TABLE payment_transactions ENABLE ROW LEVEL SECURITY;
+
+-- Create policy for staff access
+CREATE POLICY "Staff can manage payment transactions" ON payment_transactions
+    FOR ALL USING (true);`;
+        }
+
+        function getAppointmentsSQL() {
+            return `-- Add payment fields to appointments table
+ALTER TABLE appointments 
+ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50),
+ADD COLUMN IF NOT EXISTS payment_status VARCHAR(20) DEFAULT 'unpaid',
+ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(10,2),
+ADD COLUMN IF NOT EXISTS balance_due DECIMAL(10,2) DEFAULT 0;
+
+-- Add index for faster queries
+CREATE INDEX IF NOT EXISTS idx_appointments_payment_status ON appointments(payment_status);
+CREATE INDEX IF NOT EXISTS idx_appointments_balance_due ON appointments(balance_due) WHERE balance_due > 0;`;
+        }
+    </script>
+</body>
+</html>

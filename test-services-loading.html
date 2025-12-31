@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Services Loading</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .error { color: red; }
+        .success { color: green; }
+        pre { background: #f5f5f5; padding: 10px; border-radius: 3px; overflow-x: auto; }
+        table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background-color: #f2f2f2; }
+    </style>
+</head>
+<body>
+    <h1>Services Loading Test</h1>
+    <button onclick="testServicesLoading()">🔍 Test Services Loading</button>
+    
+    <div id="results"></div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function testServicesLoading() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>🔍 Testing Services Loading...</h2>';
+            
+            try {
+                // Test 1: Load all services
+                results.innerHTML += '<div class="section"><h3>Test 1: All Services</h3>';
+                const { data: allServices, error: allError } = await supabase
+                    .from('services')
+                    .select('*');
+                
+                if (allError) {
+                    results.innerHTML += `<p class="error">❌ Error loading all services: ${allError.message}</p>`;
+                } else {
+                    results.innerHTML += `<p class="success">✅ Found ${allServices?.length || 0} total services</p>`;
+                    if (allServices && allServices.length > 0) {
+                        results.innerHTML += `
+                            <table>
+                                <tr><th>ID</th><th>Name</th><th>is_active</th><th>base_price</th><th>duration_minutes</th></tr>
+                                ${allServices.slice(0, 10).map(service => `
+                                    <tr>
+                                        <td>${service.id?.slice(0, 8)}...</td>
+                                        <td>${service.name}</td>
+                                        <td>${service.is_active}</td>
+                                        <td>$${service.base_price || 'N/A'}</td>
+                                        <td>${service.duration_minutes || 'N/A'}</td>
+                                    </tr>
+                                `).join('')}
+                            </table>
+                        `;
+                    }
+                }
+                results.innerHTML += '</div>';
+                
+                // Test 2: Load active services (same query as front desk booking)
+                results.innerHTML += '<div class="section"><h3>Test 2: Active Services (Front Desk Query)</h3>';
+                const { data: activeServices, error: activeError } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .order('display_order');
+                
+                if (activeError) {
+                    results.innerHTML += `<p class="error">❌ Error loading active services: ${activeError.message}</p>`;
+                } else {
+                    results.innerHTML += `<p class="success">✅ Found ${activeServices?.length || 0} active services</p>`;
+                    if (activeServices && activeServices.length > 0) {
+                        results.innerHTML += `
+                            <table>
+                                <tr><th>ID</th><th>Name</th><th>base_price</th><th>duration_minutes</th><th>display_order</th></tr>
+                                ${activeServices.map(service => `
+                                    <tr>
+                                        <td>${service.id?.slice(0, 8)}...</td>
+                                        <td>${service.name}</td>
+                                        <td>$${service.base_price || 'N/A'}</td>
+                                        <td>${service.duration_minutes || 'N/A'}</td>
+                                        <td>${service.display_order || 'N/A'}</td>
+                                    </tr>
+                                `).join('')}
+                            </table>
+                        `;
+                    } else {
+                        results.innerHTML += '<p class="error">⚠️ No active services found! This explains why the dropdown is empty.</p>';
+                        results.innerHTML += '<button onclick="activateServices()" style="background: green; color: white; padding: 10px; border: none; border-radius: 5px; cursor: pointer;">🔧 Activate Services</button>';
+                    }
+                }
+                results.innerHTML += '</div>';
+                
+                // Test 3: Check services table structure
+                results.innerHTML += '<div class="section"><h3>Test 3: Services Table Structure</h3>';
+                if (allServices && allServices.length > 0) {
+                    const fields = Object.keys(allServices[0]);
+                    results.innerHTML += `
+                        <p><strong>Table Fields:</strong></p>
+                        <ul>
+                            ${fields.map(field => `<li>${field}</li>`).join('')}
+                        </ul>
+                    `;
+                }
+                results.innerHTML += '</div>';
+                
+            } catch (error) {
+                results.innerHTML += `<div class="section error"><h3>❌ Test Failed</h3><pre>${error.message}</pre></div>`;
+            }
+        }
+        
+        async function activateServices() {
+            const results = document.getElementById('results');
+            results.innerHTML += '<div class="section"><h3>🔧 Activating Services...</h3><div id="activate-progress">Starting...</div></div>';
+            
+            try {
+                // Get all inactive services
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('id, name, is_active')
+                    .eq('is_active', false);
+                
+                if (error) throw error;
+                
+                let activated = 0;
+                const progress = document.getElementById('activate-progress');
+                
+                for (const service of services) {
+                    // Activate each service
+                    const { error: updateError } = await supabase
+                        .from('services')
+                        .update({ is_active: true })
+                        .eq('id', service.id);
+                    
+                    if (!updateError) {
+                        activated++;
+                        progress.innerHTML = `Activated ${activated}/${services.length} services...`;
+                    }
+                }
+                
+                progress.innerHTML = `✅ Complete! Activated ${activated} services.`;
+                
+                // Re-test
+                setTimeout(() => {
+                    testServicesLoading();
+                }, 2000);
+                
+            } catch (error) {
+                document.getElementById('activate-progress').innerHTML = `❌ Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>

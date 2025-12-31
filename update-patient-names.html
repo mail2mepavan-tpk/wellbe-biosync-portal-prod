@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Update Patient Names - Be Well Admin Tool</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            margin-bottom: 20px;
+        }
+        .info {
+            background: #e8f4f8;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+        input, select {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #553399;
+        }
+        .secondary {
+            background: #6c757d;
+        }
+        .secondary:hover {
+            background: #545b62;
+        }
+        #results {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            display: none;
+        }
+        .patient-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: white;
+            border-radius: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .success {
+            color: #28a745;
+        }
+        .error {
+            color: #dc3545;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Update Patient Names Across All Records</h1>
+        
+        <div class="info">
+            <strong>Purpose:</strong> This tool updates a patient's name across all related records in the database when you've corrected a misspelling in the Master Patient Database.
+        </div>
+
+        <div>
+            <label for="patientSearch">Search for Patient:</label>
+            <input type="text" id="patientSearch" placeholder="Enter patient name, email, or ID">
+            
+            <div id="searchResults" style="margin: 10px 0;"></div>
+            
+            <div id="selectedPatient" style="display: none; margin: 20px 0; padding: 15px; background: #f0f4ff; border-radius: 5px;">
+                <h3>Selected Patient:</h3>
+                <p id="patientInfo"></p>
+                
+                <label>First Name:</label>
+                <input type="text" id="firstName">
+                
+                <label>Last Name:</label>
+                <input type="text" id="lastName">
+                
+                <button onclick="updateName()">Update Name Everywhere</button>
+                <button class="secondary" onclick="clearSelection()">Clear</button>
+            </div>
+        </div>
+
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        let selectedPatient = null;
+        let searchTimeout = null;
+
+        // Search patients as user types
+        document.getElementById('patientSearch').addEventListener('input', function(e) {
+            clearTimeout(searchTimeout);
+            const query = e.target.value.trim();
+            
+            if (query.length < 2) {
+                document.getElementById('searchResults').innerHTML = '';
+                return;
+            }
+            
+            searchTimeout = setTimeout(() => searchPatients(query), 300);
+        });
+
+        async function searchPatients(query) {
+            try {
+                let { data: patients } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .or(`first_name.ilike.%${query}%,last_name.ilike.%${query}%,email.ilike.%${query}%,patient_id.ilike.%${query}%`)
+                    .limit(10);
+
+                const resultsDiv = document.getElementById('searchResults');
+                
+                if (patients && patients.length > 0) {
+                    resultsDiv.innerHTML = '<h4>Select a patient:</h4>' + 
+                        patients.map(p => `
+                            <div class="patient-item">
+                                <div>
+                                    <strong>${p.first_name} ${p.last_name}</strong><br>
+                                    <small>${p.email || 'No email'} | ID: ${p.patient_id || p.id}</small>
+                                </div>
+                                <button onclick="selectPatient('${p.id}', '${p.first_name}', '${p.last_name}', '${p.email || ''}')">Select</button>
+                            </div>
+                        `).join('');
+                } else {
+                    resultsDiv.innerHTML = '<p>No patients found</p>';
+                }
+            } catch (error) {
+                console.error('Search error:', error);
+                document.getElementById('searchResults').innerHTML = '<p class="error">Error searching patients</p>';
+            }
+        }
+
+        function selectPatient(id, firstName, lastName, email) {
+            selectedPatient = { id, firstName, lastName, email };
+            
+            document.getElementById('selectedPatient').style.display = 'block';
+            document.getElementById('patientInfo').innerHTML = `
+                <strong>${firstName} ${lastName}</strong><br>
+                Email: ${email || 'No email'}<br>
+                ID: ${id}
+            `;
+            
+            document.getElementById('firstName').value = firstName;
+            document.getElementById('lastName').value = lastName;
+            
+            document.getElementById('searchResults').innerHTML = '';
+            document.getElementById('patientSearch').value = '';
+        }
+
+        function clearSelection() {
+            selectedPatient = null;
+            document.getElementById('selectedPatient').style.display = 'none';
+            document.getElementById('results').style.display = 'none';
+        }
+
+        async function updateName() {
+            if (!selectedPatient) return;
+            
+            const firstName = document.getElementById('firstName').value.trim();
+            const lastName = document.getElementById('lastName').value.trim();
+            
+            if (!firstName || !lastName) {
+                alert('Please enter both first and last name');
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = '<p>Updating patient name across all records...</p>';
+            
+            const fullName = `${firstName} ${lastName}`;
+            const updates = [];
+            
+            try {
+                // Update master_patients first
+                const masterUpdate = await supabase
+                    .from('master_patients')
+                    .update({ 
+                        first_name: firstName,
+                        last_name: lastName
+                    })
+                    .eq('id', selectedPatient.id);
+                
+                updates.push({ table: 'master_patients', status: masterUpdate.error ? 'error' : 'success' });
+                
+                // Update BioSync reports
+                const { data: biosyncReports } = await supabase
+                    .from('biosync_reports')
+                    .select('id, form_data')
+                    .or(`master_patient_id.eq.${selectedPatient.id},patient_email.eq.${selectedPatient.email}`);
+                
+                if (biosyncReports && biosyncReports.length > 0) {
+                    for (const report of biosyncReports) {
+                        const updatedFormData = report.form_data || {};
+                        updatedFormData.first_name = firstName;
+                        updatedFormData.last_name = lastName;
+                        updatedFormData.patient_name = fullName;
+                        
+                        const update = await supabase
+                            .from('biosync_reports')
+                            .update({
+                                patient_name: fullName,
+                                form_data: updatedFormData
+                            })
+                            .eq('id', report.id);
+                        
+                        if (!update.error) updates.push({ table: 'biosync_reports', id: report.id, status: 'success' });
+                    }
+                }
+                
+                // Update other tables
+                const tablesToUpdate = [
+                    { name: 'tt_intakes', field: 'patient_name' },
+                    { name: 'patient_check_ins', field: 'patient_name' },
+                    { name: 'master_patient_labs', field: 'patient_name' },
+                    { name: 'tt_weekly_plans', field: 'patient_name' }
+                ];
+                
+                for (const table of tablesToUpdate) {
+                    const update = await supabase
+                        .from(table.name)
+                        .update({ [table.field]: fullName })
+                        .eq('patient_id', selectedPatient.id);
+                    
+                    updates.push({ 
+                        table: table.name, 
+                        status: update.error ? 'error' : 'success',
+                        error: update.error?.message 
+                    });
+                }
+                
+                // Display results
+                resultsDiv.innerHTML = `
+                    <h3>Update Results:</h3>
+                    <p class="success">✓ Name updated to: <strong>${fullName}</strong></p>
+                    <h4>Tables Updated:</h4>
+                    <ul>
+                        ${updates.map(u => `
+                            <li class="${u.status}">
+                                ${u.status === 'success' ? '✓' : '✗'} ${u.table}
+                                ${u.id ? ` (ID: ${u.id})` : ''}
+                                ${u.error ? ` - ${u.error}` : ''}
+                            </li>
+                        `).join('')}
+                    </ul>
+                    <p><strong>Total updates: ${updates.filter(u => u.status === 'success').length} successful</strong></p>
+                `;
+                
+            } catch (error) {
+                console.error('Update error:', error);
+                resultsDiv.innerHTML = `<p class="error">Error updating records: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

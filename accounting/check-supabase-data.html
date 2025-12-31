@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Check Supabase Accounting Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .section {
+            background: #f5f5f5;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+            background: white;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #28a745;
+            color: white;
+        }
+        .highlight {
+            background: yellow;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .delete-btn {
+            background: #dc3545;
+        }
+        .delete-btn:hover {
+            background: #c82333;
+        }
+    </style>
+</head>
+<body>
+    <h1>Check Supabase Accounting Data</h1>
+    
+    <div class="section">
+        <h2>What's Actually in Supabase Tables?</h2>
+        <button onclick="checkAllTables()">Check All Tables</button>
+        <button onclick="checkSpecificDate()">Check Sep 4, 2025 Data</button>
+        <div id="results"></div>
+    </div>
+
+    <div class="section">
+        <h2>Compare with localStorage</h2>
+        <button onclick="compareWithLocal()">Compare Supabase vs localStorage</button>
+        <div id="compareResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>Clean Up Options</h2>
+        <button onclick="showCleanupOptions()" class="delete-btn">Show Cleanup Options</button>
+        <div id="cleanupOptions" style="display: none;">
+            <p><strong>⚠️ Warning:</strong> These actions cannot be undone!</p>
+            <button onclick="deleteTestData()" class="delete-btn">Delete Sep 4 Test Data</button>
+            <button onclick="clearAllSupabaseData()" class="delete-btn">Clear ALL Supabase Data</button>
+        </div>
+    </div>
+
+    <script>
+        // Supabase client
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        async function checkAllTables() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h3>Checking all accounting tables...</h3>';
+            
+            try {
+                // Check daily entries
+                const { data: dailyEntries, error: dailyError } = await supabase
+                    .from('accounting_daily_entries')
+                    .select('*')
+                    .order('entry_date', { ascending: false })
+                    .limit(20);
+                
+                results.innerHTML += '<h4>Daily Entries:</h4>';
+                if (dailyError) {
+                    results.innerHTML += `<p class="error">Error: ${dailyError.message}</p>`;
+                } else if (dailyEntries.length === 0) {
+                    results.innerHTML += '<p>No daily entries found!</p>';
+                } else {
+                    results.innerHTML += '<table><tr><th>Date</th><th>Location</th><th>Patients</th><th>Services</th><th>Revenue</th><th>Tips</th><th>Grand Total</th><th>Created By</th></tr>';
+                    dailyEntries.forEach(entry => {
+                        results.innerHTML += `<tr>
+                            <td class="highlight">${entry.entry_date}</td>
+                            <td>${entry.location_name}</td>
+                            <td>${entry.total_patients}</td>
+                            <td>${entry.total_services}</td>
+                            <td>$${parseFloat(entry.total_service_revenue).toFixed(2)}</td>
+                            <td>$${parseFloat(entry.total_tips).toFixed(2)}</td>
+                            <td>$${parseFloat(entry.grand_total).toFixed(2)}</td>
+                            <td>${entry.created_by}</td>
+                        </tr>`;
+                    });
+                    results.innerHTML += '</table>';
+                }
+                
+                // Check patient entries count
+                const { data: patientEntries, count: patientCount } = await supabase
+                    .from('accounting_patient_entries')
+                    .select('*', { count: 'exact' })
+                    .order('entry_date', { ascending: false })
+                    .limit(10);
+                
+                results.innerHTML += `<h4>Patient Entries (Total: ${patientCount || 0}):</h4>`;
+                if (patientEntries && patientEntries.length > 0) {
+                    results.innerHTML += '<table><tr><th>Date</th><th>Patient</th><th>Location</th><th>New Patient</th></tr>';
+                    patientEntries.forEach(patient => {
+                        results.innerHTML += `<tr>
+                            <td>${patient.entry_date}</td>
+                            <td>${patient.patient_name}</td>
+                            <td>${patient.location_name}</td>
+                            <td>${patient.is_new_patient ? 'NEW' : 'Returning'}</td>
+                        </tr>`;
+                    });
+                    results.innerHTML += '</table>';
+                }
+                
+                // Check service entries count
+                const { data: serviceEntries, count: serviceCount } = await supabase
+                    .from('accounting_service_entries')
+                    .select('*', { count: 'exact' })
+                    .order('entry_date', { ascending: false })
+                    .limit(10);
+                
+                results.innerHTML += `<h4>Service Entries (Total: ${serviceCount || 0}):</h4>`;
+                if (serviceEntries && serviceEntries.length > 0) {
+                    results.innerHTML += '<table><tr><th>Date</th><th>Service</th><th>Practitioner</th><th>Amount</th><th>Tip</th></tr>';
+                    serviceEntries.forEach(service => {
+                        results.innerHTML += `<tr>
+                            <td>${service.entry_date}</td>
+                            <td>${service.service_name}</td>
+                            <td>${service.practitioner_name || 'Unassigned'}</td>
+                            <td>$${parseFloat(service.service_amount).toFixed(2)}</td>
+                            <td>$${parseFloat(service.tip_amount).toFixed(2)}</td>
+                        </tr>`;
+                    });
+                    results.innerHTML += '</table>';
+                }
+                
+            } catch (error) {
+                results.innerHTML += `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+
+        async function checkSpecificDate() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h3>Checking Sep 4, 2025 data...</h3>';
+            
+            try {
+                // Get daily entry for Sep 4
+                const { data: dailyEntry, error } = await supabase
+                    .from('accounting_daily_entries')
+                    .select('*')
+                    .eq('entry_date', '2025-09-04')
+                    .eq('location_name', 'Birmingham')
+                    .single();
+                
+                if (error) {
+                    results.innerHTML += `<p class="error">No data found for Sep 4, 2025</p>`;
+                    return;
+                }
+                
+                results.innerHTML += `<h4>Sep 4, 2025 Daily Entry:</h4>`;
+                results.innerHTML += `<pre>${JSON.stringify(dailyEntry, null, 2)}</pre>`;
+                
+                // Get patient entries for that day
+                const { data: patients } = await supabase
+                    .from('accounting_patient_entries')
+                    .select('*')
+                    .eq('daily_entry_id', dailyEntry.id);
+                
+                results.innerHTML += `<h4>Patients for Sep 4:</h4>`;
+                if (patients && patients.length > 0) {
+                    results.innerHTML += '<ul>';
+                    patients.forEach(p => {
+                        results.innerHTML += `<li>${p.patient_name} - ${p.is_new_patient ? 'NEW' : 'Returning'}</li>`;
+                    });
+                    results.innerHTML += '</ul>';
+                }
+                
+                // Get service entries
+                const { data: services } = await supabase
+                    .from('accounting_service_entries')
+                    .select('*')
+                    .eq('daily_entry_id', dailyEntry.id);
+                
+                results.innerHTML += `<h4>Services for Sep 4:</h4>`;
+                if (services && services.length > 0) {
+                    let totalRevenue = 0;
+                    let totalTips = 0;
+                    results.innerHTML += '<table><tr><th>Service</th><th>Practitioner</th><th>Amount</th><th>Tip</th></tr>';
+                    services.forEach(s => {
+                        totalRevenue += parseFloat(s.service_amount);
+                        totalTips += parseFloat(s.tip_amount);
+                        results.innerHTML += `<tr>
+                            <td>${s.service_name}</td>
+                            <td>${s.practitioner_name || 'Unassigned'}</td>
+                            <td>$${parseFloat(s.service_amount).toFixed(2)}</td>
+                            <td>$${parseFloat(s.tip_amount).toFixed(2)}</td>
+                        </tr>`;
+                    });
+                    results.innerHTML += '</table>';
+                    results.innerHTML += `<p><strong>Calculated Total Revenue: $${totalRevenue.toFixed(2)}</strong></p>`;
+                    results.innerHTML += `<p><strong>Calculated Total Tips: $${totalTips.toFixed(2)}</strong></p>`;
+                    results.innerHTML += `<p><strong>Calculated Grand Total: $${(totalRevenue + totalTips).toFixed(2)}</strong></p>`;
+                }
+                
+            } catch (error) {
+                results.innerHTML += `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+
+        async function compareWithLocal() {
+            const results = document.getElementById('compareResults');
+            results.innerHTML = '<h3>Comparing Supabase vs localStorage...</h3>';
+            
+            // Get Supabase dates
+            const { data: supabaseDates } = await supabase
+                .from('accounting_daily_entries')
+                .select('entry_date, location_name, grand_total');
+            
+            // Get localStorage dates
+            const localKeys = Object.keys(localStorage)
+                .filter(key => key.startsWith('accounting_final_'));
+            
+            results.innerHTML += '<h4>Data in localStorage:</h4>';
+            results.innerHTML += '<table><tr><th>Date</th><th>Location</th><th>Patients</th><th>Grand Total</th><th>In Supabase?</th></tr>';
+            
+            for (const key of localKeys) {
+                try {
+                    const data = JSON.parse(localStorage.getItem(key));
+                    const date = key.replace('accounting_final_', '');
+                    
+                    // Calculate totals
+                    let totalRevenue = 0;
+                    let totalTips = 0;
+                    if (data.checkins) {
+                        data.checkins.forEach(checkin => {
+                            Object.values(checkin.service_amounts || {}).forEach(amt => {
+                                totalRevenue += parseFloat(amt) || 0;
+                            });
+                            Object.values(checkin.service_tips || {}).forEach(tip => {
+                                totalTips += parseFloat(tip) || 0;
+                            });
+                        });
+                    }
+                    
+                    const grandTotal = totalRevenue + totalTips + (data.cafe_sales || 0) + (data.retail_sales || 0);
+                    
+                    // Check if in Supabase
+                    const inSupabase = supabaseDates?.some(s => 
+                        s.entry_date === date && 
+                        s.location_name === data.location_name
+                    );
+                    
+                    results.innerHTML += `<tr>
+                        <td>${date}</td>
+                        <td>${data.location_name || 'Unknown'}</td>
+                        <td>${data.checkins?.length || 0}</td>
+                        <td>$${grandTotal.toFixed(2)}</td>
+                        <td class="${inSupabase ? 'success' : 'error'}">${inSupabase ? '✓ Yes' : '✗ No'}</td>
+                    </tr>`;
+                    
+                } catch (e) {
+                    console.error('Error parsing:', e);
+                }
+            }
+            results.innerHTML += '</table>';
+            
+            results.innerHTML += '<h4>Data in Supabase:</h4>';
+            results.innerHTML += '<table><tr><th>Date</th><th>Location</th><th>Grand Total</th><th>In localStorage?</th></tr>';
+            
+            if (supabaseDates) {
+                supabaseDates.forEach(entry => {
+                    const inLocal = localKeys.includes(`accounting_final_${entry.entry_date}`);
+                    results.innerHTML += `<tr>
+                        <td>${entry.entry_date}</td>
+                        <td>${entry.location_name}</td>
+                        <td>$${parseFloat(entry.grand_total).toFixed(2)}</td>
+                        <td class="${inLocal ? 'success' : 'error'}">${inLocal ? '✓ Yes' : '✗ No (might be test data)'}</td>
+                    </tr>`;
+                });
+            }
+        }
+
+        function showCleanupOptions() {
+            document.getElementById('cleanupOptions').style.display = 
+                document.getElementById('cleanupOptions').style.display === 'none' ? 'block' : 'none';
+        }
+
+        async function deleteTestData() {
+            if (!confirm('Delete Sep 4, 2025 data from Supabase? This cannot be undone!')) return;
+            
+            try {
+                // First get the daily entry ID
+                const { data: dailyEntry } = await supabase
+                    .from('accounting_daily_entries')
+                    .select('id')
+                    .eq('entry_date', '2025-09-04')
+                    .single();
+                
+                if (dailyEntry) {
+                    // Delete in reverse order due to foreign keys
+                    await supabase.from('accounting_service_entries').delete().eq('daily_entry_id', dailyEntry.id);
+                    await supabase.from('accounting_patient_entries').delete().eq('daily_entry_id', dailyEntry.id);
+                    await supabase.from('accounting_service_summaries').delete().eq('daily_entry_id', dailyEntry.id);
+                    await supabase.from('accounting_daily_entries').delete().eq('id', dailyEntry.id);
+                    
+                    alert('Sep 4, 2025 data deleted from Supabase');
+                    checkAllTables();
+                }
+            } catch (error) {
+                alert('Error deleting: ' + error.message);
+            }
+        }
+
+        async function clearAllSupabaseData() {
+            if (!confirm('⚠️ DELETE ALL ACCOUNTING DATA FROM SUPABASE? This cannot be undone!')) return;
+            if (!confirm('Are you REALLY sure? This will delete ALL accounting data from the cloud!')) return;
+            
+            try {
+                // Delete in order due to foreign keys
+                await supabase.from('accounting_service_entries').delete().gte('id', '00000000-0000-0000-0000-000000000000');
+                await supabase.from('accounting_patient_entries').delete().gte('id', '00000000-0000-0000-0000-000000000000');
+                await supabase.from('accounting_service_summaries').delete().gte('id', '00000000-0000-0000-0000-000000000000');
+                await supabase.from('accounting_daily_entries').delete().gte('id', '00000000-0000-0000-0000-000000000000');
+                
+                alert('All accounting data cleared from Supabase');
+                checkAllTables();
+            } catch (error) {
+                alert('Error clearing data: ' + error.message);
+            }
+        }
+
+        // Auto-run on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkAllTables();
+        });
+    </script>
+</body>
+</html>

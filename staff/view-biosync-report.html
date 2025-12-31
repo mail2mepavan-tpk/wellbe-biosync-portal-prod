@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>View BioSync Report</title>
+    <link rel="stylesheet" href="/biosync-styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #f5f5f5;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .header h1 {
+            font-size: 24px;
+            margin: 0 0 10px 0;
+        }
+        .header p {
+            font-size: 14px;
+            margin: 0;
+        }
+        .report-content {
+            background: white;
+            padding: 40px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            min-height: 600px;
+            font-size: 14px;
+        }
+        /* Ensure AI sections are visible */
+        .ai-clinical-section {
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+        }
+        /* Override report body width */
+        #reportContent body {
+            max-width: 100% !important;
+            padding: 0 !important;
+        }
+        /* Ensure nested content respects width */
+        #reportContent > div {
+            max-width: 100% !important;
+        }
+        /* Override any inline max-width styles */
+        [style*="max-width: 800px"],
+        [style*="max-width: 1100px"] {
+            max-width: 100% !important;
+        }
+        /* Unified font sizes for all report content */
+        #reportContent {
+            font-size: 14px !important;
+        }
+        #reportContent h1 {
+            font-size: 24px !important;
+            margin-bottom: 15px !important;
+        }
+        #reportContent h2 {
+            font-size: 20px !important;
+            margin-top: 20px !important;
+            margin-bottom: 15px !important;
+        }
+        #reportContent h3 {
+            font-size: 16px !important;
+            margin-top: 15px !important;
+            margin-bottom: 10px !important;
+        }
+        #reportContent h4 {
+            font-size: 14px !important;
+            font-weight: 600 !important;
+            margin-top: 10px !important;
+            margin-bottom: 8px !important;
+        }
+        #reportContent p {
+            font-size: 14px !important;
+            line-height: 1.6 !important;
+            margin-bottom: 10px !important;
+        }
+        #reportContent ul, #reportContent ol {
+            font-size: 14px !important;
+            line-height: 1.6 !important;
+        }
+        #reportContent table {
+            font-size: 13px !important;
+        }
+        #reportContent table th {
+            font-size: 12px !important;
+        }
+        #reportContent table td {
+            font-size: 13px !important;
+        }
+        .report-frame {
+            width: 100%;
+            height: 800px;
+            border: none;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .practitioner-notes {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 20px;
+            border-left: 4px solid #667eea;
+        }
+        .practitioner-notes h3 {
+            color: #667eea;
+            margin-top: 0;
+            margin-bottom: 15px;
+            font-size: 16px;
+        }
+        .practitioner-notes .notes-content {
+            color: #495057;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-size: 14px;
+        }
+        .practitioner-notes .notes-empty {
+            color: #999;
+            font-style: italic;
+            font-size: 14px;
+        }
+        .practitioner-notes .notes-metadata {
+            color: #666;
+            font-size: 12px;
+            margin-top: 10px;
+            font-style: italic;
+        }
+        .controls {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            padding: 10px 20px;
+            background: #667eea;
+            color: white;
+            text-decoration: none;
+            border-radius: 6px;
+            border: none;
+            cursor: pointer;
+        }
+        .btn:hover {
+            background: #5a67d8;
+        }
+        .error {
+            background: #fee;
+            color: #c00;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        /* Uploaded files section styles */
+        .uploaded-files {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 20px;
+            border-left: 4px solid #48bb78;
+        }
+        .uploaded-files h3 {
+            color: #48bb78;
+            margin-top: 0;
+            margin-bottom: 15px;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .files-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .file-card {
+            background: white;
+            padding: 15px;
+            border-radius: 6px;
+            border: 1px solid #e9ecef;
+            transition: all 0.2s;
+        }
+        .file-card:hover {
+            border-color: #48bb78;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .file-card h4 {
+            margin: 0 0 8px 0;
+            font-size: 14px;
+            color: #2d3436;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-weight: 600;
+        }
+        .file-meta {
+            font-size: 12px;
+            color: #636e72;
+            margin-bottom: 10px;
+        }
+        .file-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        .file-actions a {
+            padding: 6px 12px;
+            font-size: 12px;
+            text-decoration: none;
+            border-radius: 4px;
+            transition: all 0.2s;
+        }
+        .file-view {
+            background: #667eea;
+            color: white;
+        }
+        .file-view:hover {
+            background: #5a67d8;
+        }
+        .file-download {
+            background: #e9ecef;
+            color: #495057;
+        }
+        .file-download:hover {
+            background: #dee2e6;
+        }
+        .file-delete:hover {
+            background: #c82333 !important;
+        }
+        .ai-status {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 500;
+            margin-top: 8px;
+        }
+        .ai-status.completed {
+            background: #d4edda;
+            color: #155724;
+        }
+        .ai-status.processing {
+            background: #fff3cd;
+            color: #856404;
+        }
+        .ai-status.failed {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .no-files {
+            color: #999;
+            font-style: italic;
+        }
+        /* AI Lab Analysis Styles - Match Edit View */
+        .ai-lab-analysis {
+            background: #f8f9fc;
+            padding: 25px;
+            margin: 20px 0;
+            border-radius: 12px;
+            border: 1px solid #e1e8f0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            font-size: 14px;
+        }
+        .ai-lab-analysis h2 {
+            color: #3b49df;
+            margin-bottom: 20px;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        .ai-lab-analysis h3 {
+            color: #1a1a1a;
+            font-size: 16px;
+            margin-top: 25px;
+            margin-bottom: 15px;
+            font-weight: 600;
+        }
+        /* Format the AI content properly */
+        .ai-analysis-content {
+            white-space: pre-wrap;
+            line-height: 1.8;
+        }
+        .ai-analysis-content p {
+            margin-bottom: 15px;
+        }
+        .biosync-report.ai-analysis {
+            /* Preserve original formatting from database */
+        }
+        .biosync-report.ai-analysis h2 {
+            color: #0369a1 !important;
+            font-size: 20px !important;
+            margin: 20px 0 15px 0 !important;
+        }
+        .biosync-report.ai-analysis h3 {
+            color: #1a1a1a !important;
+            font-size: 16px !important;
+            margin: 20px 0 10px 0 !important;
+        }
+        .biosync-report.ai-analysis table {
+            border-collapse: collapse !important;
+            width: 100% !important;
+            margin: 15px 0 !important;
+            font-size: 13px !important;
+        }
+        .biosync-report.ai-analysis table th,
+        .biosync-report.ai-analysis table td {
+            border: 1px solid #ddd !important;
+            padding: 8px !important;
+            text-align: left !important;
+        }
+        .biosync-report.ai-analysis table th {
+            background-color: #f2f2f2 !important;
+            font-weight: bold !important;
+        }
+        .ai-lab-analysis table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .ai-lab-analysis table th,
+        .ai-lab-analysis table td {
+            border: 1px solid #e5e7eb;
+            padding: 12px;
+            text-align: left;
+        }
+        .ai-lab-analysis table th {
+            background-color: #f3f4f6;
+            font-weight: 600;
+            color: #374151;
+            text-transform: uppercase;
+            font-size: 12px;
+            letter-spacing: 0.5px;
+        }
+        .ai-lab-analysis table td {
+            color: #4b5563;
+            font-size: 13px;
+        }
+        .ai-lab-analysis table td.status-low {
+            color: #dc2626;
+            font-weight: 600;
+        }
+        .ai-lab-analysis table td.status-high {
+            color: #dc2626;
+            font-weight: 600;
+        }
+        .ai-lab-analysis ul {
+            margin: 15px 0 15px 25px;
+            line-height: 1.8;
+            color: #4b5563;
+        }
+        .ai-lab-analysis ul li {
+            margin-bottom: 8px;
+        }
+        .ai-lab-analysis .significance-box {
+            background: #fef3c7;
+            border: 1px solid #f59e0b;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        .ai-lab-analysis .recommendation-section {
+            background: #f0fdf4;
+            border: 1px solid #86efac;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        .ai-lab-analysis .priority-section {
+            background: #fee2e2;
+            border: 1px solid #fca5a5;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        .ai-lab-analysis p {
+            line-height: 1.8;
+            color: #4b5563;
+            margin-bottom: 15px;
+        }
+        .ai-lab-analysis strong {
+            color: #1f2937;
+            font-weight: 600;
+        }
+        /* AI Clinical Analysis Section */
+        .ai-clinical-analysis-section {
+            margin: 20px 0;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+        .ai-clinical-analysis-section .biosync-report {
+            /* Inherits styles from AI Lab Analysis */
+        }
+        .ai-clinical-analysis-section h2 {
+            color: #0369a1;
+            margin-bottom: 20px;
+            font-size: 20px !important;
+        }
+        .ai-clinical-analysis-section h3 {
+            font-size: 16px !important;
+            margin: 20px 0 10px 0 !important;
+            color: #1a1a1a !important;
+        }
+        .ai-clinical-analysis-section p {
+            margin-bottom: 15px;
+            line-height: 1.8;
+        }
+        .ai-clinical-analysis-section ul,
+        .ai-clinical-analysis-section ol {
+            margin: 15px 0 15px 25px;
+        }
+        .ai-clinical-analysis-section li {
+            margin-bottom: 8px;
+        }
+        /* Ensure bullets show properly */
+        .ai-clinical-analysis-section br + • {
+            margin-left: 20px;
+        }
+        @media print {
+            .header, .controls {
+                display: none;
+            }
+            body {
+                padding: 0;
+            }
+            .report-content {
+                box-shadow: none;
+                padding: 20px;
+            }
+            /* Ensure AI analysis is visible in print */
+            .ai-lab-analysis {
+                page-break-inside: avoid;
+                print-color-adjust: exact;
+                -webkit-print-color-adjust: exact;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>BioSync Report Viewer</h1>
+            <p>Viewing report for submission: <strong id="submissionId">Loading...</strong></p>
+        </div>
+        
+        <div class="controls">
+            <button class="btn" onclick="window.print()">Print Report</button>
+            <a href="/staff/biosync-reports-v2.html" class="btn">Back to Reports List</a>
+        </div>
+        
+        <div id="error" class="error" style="display: none;"></div>
+        
+        <div id="reportContent" class="report-content" style="display: none;">
+            <div class="loading">Loading report...</div>
+        </div>
+        
+        <iframe id="reportFrame" class="report-frame" style="display: none;"></iframe>
+    </div>
+    
+    <script>
+        // Initialize Supabase client
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+
+        // Get report data from URL parameters
+        const urlParams = new URLSearchParams(window.location.search);
+        const reportUrl = urlParams.get('url');
+        const submissionId = urlParams.get('id');
+        const isDataUrl = urlParams.get('data') === '1';
+        const shouldPrint = urlParams.get('print') === 'true';
+        const debugMode = urlParams.get('debug') === 'true';
+        
+        if (submissionId) {
+            document.getElementById('submissionId').textContent = submissionId;
+        }
+        
+        async function loadReport() {
+            if (reportUrl) {
+                // Display the report in iframe
+                document.getElementById('reportFrame').style.display = 'block';
+                document.getElementById('reportFrame').src = reportUrl;
+            } else if (submissionId && !isDataUrl) {
+                // Fetch from database
+                document.getElementById('reportContent').style.display = 'block';
+                
+                try {
+                    let data = null;
+                    let error = null;
+                    
+                    // First try biosync_reports table
+                    const biosyncResult = await supabaseClient
+                        .from('biosync_reports')
+                        .select('*')
+                        .eq('id', submissionId)
+                        .single();
+                    
+                    if (!biosyncResult.error && biosyncResult.data) {
+                        data = biosyncResult.data;
+                        console.log('Found report in biosync_reports table');
+                    } else {
+                        // Try patient_forms table using Netlify function to avoid RLS issues
+                        console.log('Report not found in biosync_reports, trying patient_forms via function...');
+                        try {
+                            const functionResponse = await fetch('/.netlify/functions/patient-forms-view', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ form_id: submissionId })
+                            });
+                            
+                            if (functionResponse.ok) {
+                                const functionResult = await functionResponse.json();
+                                if (functionResult.success && functionResult.form) {
+                                    // Transform patient_forms data to biosync_reports format
+                                    const form = functionResult.form;
+                                    data = {
+                                        id: form.id,
+                                        patient_name: form.patient_name,
+                                        patient_email: form.patient_email || form.email,
+                                        created_at: form.submitted_at || form.created_at,
+                                        report_html: form.form_data && form.form_data.report_html ? form.form_data.report_html : null,
+                                        clinical_analysis: form.form_data && form.form_data.clinical_analysis ? form.form_data.clinical_analysis : null,
+                                        practitioner_notes: form.practitioner_notes || null,
+                                        notes_updated_by: form.notes_updated_by || null,
+                                        notes_updated_at: form.notes_updated_at || null,
+                                        report_status: form.status || 'completed',
+                                        form_type: form.form_type,
+                                        source_table: 'patient_forms'
+                                    };
+                                    console.log('Found report in patient_forms table via function');
+                                }
+                            }
+                        } catch (functionError) {
+                            console.error('Function call failed:', functionError);
+                        }
+                    }
+
+                    if (!data) {
+                        // Show more helpful error message with debugging info
+                        const errorMsg = biosyncResult.error ? biosyncResult.error.message : 'Unknown error';
+                        throw new Error(`BioSync report not found (ID: ${submissionId}). Error: ${errorMsg}. The report may have been deleted, moved, or you may not have permission to view it.`);
+                    }
+                    
+                    // Debug log to see what fields are available
+                    console.log('Report data fields:', {
+                        hasReportHTML: !!data.report_html,
+                        hasReportURL: !!data.report_url,
+                        hasClinicalAnalysis: !!data.clinical_analysis,
+                        hasAIAnalysisData: !!data.ai_analysis_data,
+                        hasAISections: !!data.ai_sections,
+                        aiAnalysisDataType: typeof data.ai_analysis_data,
+                        fields: Object.keys(data)
+                    });
+
+                    // Display the report HTML
+                    let reportHTML = '';
+                    let baseReportFound = false;
+                    
+                    if (data.report_html) {
+                        reportHTML = data.report_html;
+                        baseReportFound = true;
+                    } else if (data.report_url && data.report_url.startsWith('data:')) {
+                        // If it's a data URL, decode and display it
+                        const base64 = data.report_url.split(',')[1];
+                        reportHTML = atob(base64);
+                        baseReportFound = true;
+                    }
+                    
+                    // If no base report found, create a minimal structure
+                    if (!baseReportFound) {
+                        console.log('No base report found, creating structure');
+                        reportHTML = `
+                            <html>
+                            <head>
+                                <style>
+                                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 20px; }
+                                    h1, h2 { color: #2c3e50; }
+                                    .section { margin: 20px 0; }
+                                </style>
+                            </head>
+                            <body>
+                                <!-- Content will be inserted here -->
+                            </body>
+                            </html>
+                        `;
+                    }
+                    
+                    // Check if we have AI analysis data to display
+                    if (data.ai_analysis_data) {
+                        try {
+                            const aiData = typeof data.ai_analysis_data === 'string' 
+                                ? JSON.parse(data.ai_analysis_data) 
+                                : data.ai_analysis_data;
+                            
+                            // Create the formatted AI Lab Analysis section
+                            const aiAnalysisHTML = `
+                                <div class="ai-lab-analysis" style="background: #f8f9fc; padding: 20px; margin: 20px 0; border-radius: 8px; border: 1px solid #e1e8f0;">
+                                    <h2 style="color: #3b49df; margin-bottom: 20px;">BioSync AI Lab Analysis</h2>
+                                    
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
+                                        <div>
+                                            <strong>Patient:</strong> ${escapeHtml(aiData.patient || data.patient_name || 'Unknown')}
+                                        </div>
+                                        <div>
+                                            <strong>Date:</strong> ${aiData.date || new Date(data.created_at).toLocaleDateString()}
+                                        </div>
+                                        <div>
+                                            <strong>AI Engine:</strong> ${escapeHtml(aiData.engine || 'Claude 3.5 Vision')}
+                                        </div>
+                                        <div>
+                                            <strong>Source:</strong> ${escapeHtml(aiData.source || 'Lab work.pdf')}
+                                        </div>
+                                    </div>
+                                    
+                                    ${aiData.content || ''}
+                                    
+                                    ${aiData.disclaimer ? `
+                                        <div style="background: #f0f5ff; padding: 15px; margin-top: 20px; border-radius: 6px; border: 1px solid #d0e2ff; font-size: 0.9em; color: #4a5568;">
+                                            ${aiData.disclaimer}
+                                        </div>
+                                    ` : ''}
+                                </div>
+                            `;
+                            
+                            // Find the best insertion point for AI analysis
+                            // First, try to find the end of the "DIAGNOSTIC WORKUP & BLOOD LABS" section
+                            const bloodLabsIndex = reportHTML.indexOf('5) DIAGNOSTIC WORKUP & BLOOD LABS');
+                            const beWellServicesIndex = reportHTML.indexOf('6) BE WELL SERVICES MAPPING');
+                            
+                            if (bloodLabsIndex > -1 && beWellServicesIndex > -1) {
+                                // Insert between sections 5 and 6
+                                reportHTML = reportHTML.substring(0, beWellServicesIndex) + 
+                                           aiAnalysisHTML +
+                                           reportHTML.substring(beWellServicesIndex);
+                            } else if (reportHTML.includes('<!-- AI_INSERTION_POINT -->')) {
+                                // Use explicit insertion point if available
+                                reportHTML = reportHTML.replace('<!-- AI_INSERTION_POINT -->', aiAnalysisHTML);
+                            } else {
+                                // Try other insertion points
+                                const clinicalSectionIndex = reportHTML.indexOf('<div class="clinical-section">');
+                                if (clinicalSectionIndex > -1) {
+                                    reportHTML = reportHTML.substring(0, clinicalSectionIndex) + 
+                                               aiAnalysisHTML +
+                                               reportHTML.substring(clinicalSectionIndex);
+                                } else {
+                                    // Insert before practitioner notes or at the end
+                                    const practitionerNotesIndex = reportHTML.indexOf('<h2>PRACTITIONER NOTES</h2>');
+                                    if (practitionerNotesIndex > -1) {
+                                        reportHTML = reportHTML.substring(0, practitionerNotesIndex) + 
+                                                   aiAnalysisHTML +
+                                                   reportHTML.substring(practitionerNotesIndex);
+                                    } else {
+                                        // Insert before closing body tag
+                                        reportHTML = reportHTML.replace('</body>', aiAnalysisHTML + '</body>');
+                                    }
+                                }
+                            }
+                        } catch (e) {
+                            console.error('Error parsing AI analysis data:', e);
+                        }
+                    }
+                    
+                    // Insert clinical analysis if it exists (this contains the AI Lab Analysis)
+                    if (data.clinical_analysis) {
+                        console.log('Found clinical_analysis, checking content...');
+                        
+                        // Check if it's already in the HTML to avoid duplication
+                        const analysisPreview = data.clinical_analysis.substring(0, 100);
+                        if (!reportHTML.includes(analysisPreview) && !reportHTML.includes('BioSync AI Lab Analysis')) {
+                            console.log('Inserting AI Lab Analysis from clinical_analysis field');
+                            
+                            // Process the clinical analysis to ensure proper formatting
+                            let formattedAnalysis = data.clinical_analysis;
+                            
+                            // If the analysis doesn't have proper HTML structure, enhance it
+                            if (!formattedAnalysis.includes('<table') && formattedAnalysis.includes('TSH')) {
+                                // This appears to be plain text that needs formatting
+                                formattedAnalysis = formattedAnalysis
+                                    .replace(/\n/g, '<br>')
+                                    .replace(/- /g, '• ');
+                            }
+                            
+                            // Wrap in a container div to ensure proper styling
+                            const wrappedAnalysis = `
+                                <div class="ai-clinical-analysis-section">
+                                    ${formattedAnalysis}
+                                </div>
+                            `;
+                            
+                            // Find the best insertion point - after section 5 (DIAGNOSTIC WORKUP & BLOOD LABS)
+                            const bloodLabsIndex = reportHTML.indexOf('5) DIAGNOSTIC WORKUP & BLOOD LABS');
+                            const beWellServicesIndex = reportHTML.indexOf('6) BE WELL SERVICES MAPPING');
+                            
+                            if (bloodLabsIndex > -1 && beWellServicesIndex > -1) {
+                                // Insert between sections 5 and 6
+                                reportHTML = reportHTML.substring(0, beWellServicesIndex) + 
+                                           wrappedAnalysis +
+                                           reportHTML.substring(beWellServicesIndex);
+                            } else if (reportHTML.includes('<!-- AI_INSERTION_POINT -->')) {
+                                // Use explicit insertion point if available
+                                reportHTML = reportHTML.replace('<!-- AI_INSERTION_POINT -->', wrappedAnalysis);
+                            } else {
+                                // Insert before practitioner notes or at the end
+                                const practitionerNotesIndex = reportHTML.indexOf('<h2>PRACTITIONER NOTES</h2>');
+                                if (practitionerNotesIndex > -1) {
+                                    reportHTML = reportHTML.substring(0, practitionerNotesIndex) + 
+                                               wrappedAnalysis +
+                                               reportHTML.substring(practitionerNotesIndex);
+                                } else {
+                                    // Insert before closing body tag
+                                    reportHTML = reportHTML.replace('</body>', wrappedAnalysis + '</body>');
+                                }
+                            }
+                        } else {
+                            console.log('AI Lab Analysis already present in HTML or clinical_analysis is empty');
+                        }
+                    }
+                    
+                    // Display the report
+                    if (debugMode) {
+                        // Show HTML structure for debugging
+                        document.getElementById('reportContent').innerHTML = `
+                            <div style="background: #f0f0f0; padding: 20px; border-radius: 8px;">
+                                <h3>Debug Mode - HTML Structure</h3>
+                                <pre style="background: white; padding: 15px; border: 1px solid #ddd; overflow-x: auto; white-space: pre-wrap;">
+${escapeHtml(reportHTML)}
+                                </pre>
+                                <h4>AI Sections Found:</h4>
+                                <ul>
+                                    ${reportHTML.includes('<!-- AI_INSERTION_POINT -->') ? '<li>✅ AI Insertion Point marker found</li>' : '<li>❌ AI Insertion Point marker NOT found</li>'}
+                                    ${reportHTML.includes('ai-clinical-section') ? '<li>✅ AI Clinical sections found</li>' : '<li>❌ No AI Clinical sections found</li>'}
+                                    ${reportHTML.includes('AI Clinical Analysis Section') ? '<li>✅ AI header found</li>' : '<li>❌ AI header NOT found</li>'}
+                                    ${data.clinical_analysis ? '<li>✅ Clinical analysis data exists</li>' : '<li>❌ No clinical analysis data</li>'}
+                                </ul>
+                            </div>
+                        `;
+                    } else {
+                        // Create a container to hold the report HTML
+                        const reportContainer = document.createElement('div');
+                        
+                        // Fix any hardcoded max-width styles in the HTML
+                        reportHTML = reportHTML.replace(/max-width:\s*800px/g, 'max-width: 100%');
+                        reportHTML = reportHTML.replace(/max-width:\s*1100px/g, 'max-width: 100%');
+                        
+                        reportContainer.innerHTML = reportHTML;
+                        
+                        // Find and fix any body elements with max-width
+                        const bodyElements = reportContainer.querySelectorAll('body');
+                        bodyElements.forEach(body => {
+                            body.style.maxWidth = '100%';
+                            body.style.margin = '0';
+                            body.style.padding = '0';
+                        });
+                        
+                        // Fix any divs with inline max-width styles
+                        const limitedDivs = reportContainer.querySelectorAll('[style*="max-width"]');
+                        limitedDivs.forEach(div => {
+                            if (div.style.maxWidth && (div.style.maxWidth.includes('800px') || div.style.maxWidth.includes('1100px'))) {
+                                div.style.maxWidth = '100%';
+                            }
+                        });
+                        
+                        // Log what we're about to display
+                        console.log('Report display info:', {
+                            htmlLength: reportHTML.length,
+                            hasAISection: reportHTML.includes('ai-clinical-section'),
+                            hasAIHeader: reportHTML.includes('AI Clinical Analysis Section'),
+                            hasInsertionPoint: reportHTML.includes('<!-- AI_INSERTION_POINT -->'),
+                            hasClinicalAnalysis: !!data.clinical_analysis
+                        });
+                        
+                        // Clear and set the content
+                        document.getElementById('reportContent').innerHTML = '';
+                        document.getElementById('reportContent').appendChild(reportContainer);
+                    }
+                    
+                    // Load and display uploaded files
+                    await loadUploadedFiles(submissionId);
+                    
+                    // Always add practitioner notes section from database at the bottom
+                    if (data.practitioner_notes || true) {
+                        const notesHTML = `
+                            <hr style="margin: 30px 0; border: none; border-top: 1px solid #e9ecef;">
+                            <div class="practitioner-notes" style="margin-top: 30px;">
+                                <h3>📝 Practitioner Notes</h3>
+                                ${data.practitioner_notes ? `
+                                    <div class="notes-content">${escapeHtml(data.practitioner_notes)}</div>
+                                    ${data.notes_updated_by ? `
+                                        <div class="notes-metadata">
+                                            Last updated by ${data.notes_updated_by}
+                                            ${data.notes_updated_at ? ` on ${new Date(data.notes_updated_at).toLocaleString()}` : ''}
+                                        </div>
+                                    ` : ''}
+                                ` : `
+                                    <div class="notes-empty">No practitioner notes have been added to this report yet.</div>
+                                `}
+                            </div>
+                        `;
+                        // Create a separate div for notes to avoid overwriting report content
+                        const notesDiv = document.createElement('div');
+                        notesDiv.innerHTML = notesHTML;
+                        document.getElementById('reportContent').appendChild(notesDiv);
+                    }
+
+                    // Mark as viewed
+                    if (data.report_status !== 'viewed') {
+                        await supabaseClient
+                            .from('biosync_reports')
+                            .update({ 
+                                viewed_at: new Date().toISOString()
+                            })
+                            .eq('id', submissionId);
+                    }
+
+                    // Auto-print if requested
+                    if (shouldPrint) {
+                        setTimeout(() => {
+                            window.print();
+                        }, 1000); // Wait for content to render
+                    }
+
+                } catch (error) {
+                    console.error('Error loading report:', error);
+                    document.getElementById('error').style.display = 'block';
+                    document.getElementById('error').textContent = 'Failed to load report from database: ' + error.message;
+                    document.getElementById('reportContent').style.display = 'none';
+                }
+            } else {
+                // No report URL or ID provided
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = 'No report URL or ID provided.';
+            }
+        }
+        
+        // Helper function to escape HTML
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        // Load uploaded files for the report
+        async function loadUploadedFiles(reportId) {
+            try {
+                const { data: files, error } = await supabaseClient
+                    .from('biosync_uploaded_files')
+                    .select('*')
+                    .eq('report_id', reportId)
+                    .order('created_at', { ascending: false });
+                
+                if (error) {
+                    console.error('Error loading files:', error);
+                    return;
+                }
+                
+                if (files && files.length > 0) {
+                    const filesHTML = `
+                        <hr style="margin: 30px 0; border: none; border-top: 1px solid #e9ecef;">
+                        <div class="uploaded-files" style="margin-top: 30px;">
+                            <h3>📎 Uploaded Files (${files.length})</h3>
+                            <div class="files-grid">
+                                ${files.map(file => `
+                                    <div class="file-card">
+                                        <h4>${getFileIcon(file.mime_type)} ${escapeHtml(file.file_name)}</h4>
+                                        <div class="file-meta">
+                                            <div>Type: ${file.file_type}</div>
+                                            <div>Size: ${formatFileSize(file.file_size)}</div>
+                                            <div>Uploaded: ${new Date(file.created_at).toLocaleDateString()}</div>
+                                            ${file.uploaded_by ? `<div>By: ${escapeHtml(file.uploaded_by)}</div>` : ''}
+                                        </div>
+                                        ${file.ai_analysis_status && file.file_type === 'bloodwork' ? `
+                                            <div class="ai-status ${file.ai_analysis_status}">
+                                                AI Analysis: ${file.ai_analysis_status}
+                                            </div>
+                                        ` : ''}
+                                        <div class="file-actions">
+                                            <a href="${file.metadata?.public_url || file.file_path}" 
+                                               target="_blank" rel="noopener noreferrer" 
+                                               class="file-view" rel="noopener noreferrer" rel="noopener noreferrer">
+                                                View
+                                            </a>
+                                            <a href="${file.metadata?.public_url || file.file_path}" 
+                                               download="${file.file_name}"
+                                               class="file-download">
+                                                Download
+                                            </a>
+                                            <button onclick="deleteUploadedFile('${file.id}', '${reportId}', '${escapeHtml(file.file_name)}')"
+                                                    class="file-delete"
+                                                    style="background: #dc3545; color: white; border: none; padding: 6px 12px; font-size: 0.875rem; border-radius: 4px; cursor: pointer; transition: all 0.2s;">
+                                                Delete
+                                            </button>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                    
+                    // Add files section before practitioner notes
+                    const filesDiv = document.createElement('div');
+                    filesDiv.innerHTML = filesHTML;
+                    document.getElementById('reportContent').appendChild(filesDiv);
+                }
+            } catch (error) {
+                console.error('Error in loadUploadedFiles:', error);
+            }
+        }
+        
+        // Get file icon based on mime type
+        function getFileIcon(mimeType) {
+            if (!mimeType) return '📄';
+            if (mimeType === 'application/pdf') return '📑';
+            if (mimeType.startsWith('image/')) return '🖼️';
+            if (mimeType.includes('word')) return '📝';
+            return '📄';
+        }
+        
+        // Format file size
+        function formatFileSize(bytes) {
+            if (!bytes) return 'Unknown';
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+        
+        // Delete uploaded file
+        async function deleteUploadedFile(fileId, reportId, fileName) {
+            if (!confirm(`Are you sure you want to delete "${fileName}"?\n\nThis action cannot be undone.`)) {
+                return;
+            }
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-delete-upload', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        fileId,
+                        reportId,
+                        fileName
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    alert(`File "${fileName}" deleted successfully`);
+                    // Reload the uploaded files
+                    loadUploadedFiles(reportId);
+                } else {
+                    alert(result.error || 'Failed to delete file');
+                }
+            } catch (error) {
+                console.error('Delete error:', error);
+                alert('Failed to delete file');
+            }
+        }
+        
+        // Load report on page load
+        window.addEventListener('DOMContentLoaded', loadReport);
+    </script>
+</body>
+</html>

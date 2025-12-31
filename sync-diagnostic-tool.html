@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Sync Diagnostic Tool</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .computer { background: white; padding: 20px; margin: 20px 0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin: 20px 0; }
+        .stat { background: #f0f0f0; padding: 15px; border-radius: 5px; text-align: center; }
+        .stat h3 { margin: 0; color: #333; font-size: 24px; }
+        .stat p { margin: 5px 0 0 0; color: #666; }
+        .warning { background: #fff3cd; border: 1px solid #ffeaa7; padding: 15px; border-radius: 5px; margin: 20px 0; }
+        .error { background: #f8d7da; border: 1px solid #f5c6cb; padding: 15px; border-radius: 5px; margin: 20px 0; }
+        .success { background: #d4edda; border: 1px solid #c3e6cb; padding: 15px; border-radius: 5px; margin: 20px 0; }
+        button { padding: 10px 20px; margin: 5px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .danger { background: #dc3545; }
+        .danger:hover { background: #c82333; }
+        pre { background: #f0f0f0; padding: 10px; overflow: auto; max-height: 300px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Be Well Sync Diagnostic Tool</h1>
+        
+        <div class="warning">
+            <strong>⚠️ Sync Issue Detected:</strong> Different computers are showing different patient counts. Use this tool to diagnose and fix the synchronization problem.
+        </div>
+        
+        <div class="computer">
+            <h2>This Computer's Data</h2>
+            <div class="stats" id="localStats"></div>
+            <div id="localDetails"></div>
+        </div>
+        
+        <div class="computer">
+            <h2>Diagnostic Information</h2>
+            <div id="diagnostics"></div>
+        </div>
+        
+        <div class="computer">
+            <h2>Actions</h2>
+            <button onclick="runFullDiagnostic()">🔍 Run Full Diagnostic</button>
+            <button onclick="compareStorageKeys()">📊 Compare Storage Keys</button>
+            <button onclick="checkCloudSync()">☁️ Check Cloud Sync Status</button>
+            <button onclick="consolidateData()">🔧 Consolidate All Data</button>
+            <button onclick="forceCloudPull()" class="danger">⬇️ Force Pull from Cloud</button>
+            <button onclick="clearDuplicates()">🧹 Clear Duplicates</button>
+        </div>
+        
+        <div class="computer">
+            <h2>Raw Data</h2>
+            <div id="rawData"></div>
+        </div>
+    </div>
+    
+    <script>
+        function runFullDiagnostic() {
+            const diag = document.getElementById('diagnostics');
+            let html = '<h3>System Diagnostic Results:</h3>';
+            
+            // Check location settings
+            const dashboardLocation = localStorage.getItem('dashboardLocation');
+            const selectedLocation = localStorage.getItem('selectedLocation');
+            const kioskLocation = localStorage.getItem('kioskLocation');
+            
+            html += '<h4>Location Settings:</h4>';
+            html += `<p>Dashboard Location: <strong>${dashboardLocation || 'Not Set'}</strong></p>`;
+            html += `<p>Selected Location: <strong>${selectedLocation || 'Not Set'}</strong></p>`;
+            html += `<p>Kiosk Location: <strong>${kioskLocation || 'Not Set'}</strong></p>`;
+            
+            // Check dates and times
+            html += '<h4>Date/Time Settings:</h4>';
+            html += `<p>System Date: <strong>${new Date().toLocaleDateString()}</strong></p>`;
+            html += `<p>System Time: <strong>${new Date().toLocaleTimeString()}</strong></p>`;
+            html += `<p>Today (en-CA): <strong>${new Date().toLocaleDateString('en-CA')}</strong></p>`;
+            html += `<p>Timezone: <strong>${Intl.DateTimeFormat().resolvedOptions().timeZone}</strong></p>`;
+            
+            // Check sync settings
+            html += '<h4>Sync Settings:</h4>';
+            const cloudSyncDisabled = localStorage.getItem('DISABLE_CLOUD_SYNC');
+            html += `<p>Cloud Sync: <strong>${cloudSyncDisabled === 'true' ? 'DISABLED' : 'Enabled'}</strong></p>`;
+            
+            // Count patients by source
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            const todayCheckins = allCheckins.filter(c => c.dateIn === today);
+            
+            html += '<h4>Data Sources:</h4>';
+            const sources = {};
+            todayCheckins.forEach(c => {
+                const source = c.source || 'Unknown';
+                sources[source] = (sources[source] || 0) + 1;
+            });
+            
+            Object.keys(sources).forEach(source => {
+                html += `<p>${source}: <strong>${sources[source]} patients</strong></p>`;
+            });
+            
+            diag.innerHTML = html;
+            
+            // Also update local stats
+            updateLocalStats();
+        }
+        
+        function updateLocalStats() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            const todayCheckins = allCheckins.filter(c => c.dateIn === today);
+            
+            let waiting = 0, active = 0, completed = 0;
+            let totalWaitTime = 0, waitingCount = 0;
+            
+            todayCheckins.forEach(c => {
+                if (c.status === 'waiting') {
+                    waiting++;
+                    if (c.timeIn) {
+                        const waitTime = calculateWaitTime(c.timeIn);
+                        totalWaitTime += waitTime;
+                        waitingCount++;
+                    }
+                } else if (c.status === 'active') {
+                    active++;
+                } else if (c.status === 'completed') {
+                    completed++;
+                }
+            });
+            
+            const avgWait = waitingCount > 0 ? Math.round(totalWaitTime / waitingCount) : 0;
+            
+            const statsHtml = `
+                <div class="stat">
+                    <h3>${waiting}</h3>
+                    <p>Waiting</p>
+                </div>
+                <div class="stat">
+                    <h3>${active}</h3>
+                    <p>Being Seen</p>
+                </div>
+                <div class="stat">
+                    <h3>${completed}</h3>
+                    <p>Completed Today</p>
+                </div>
+                <div class="stat">
+                    <h3>${avgWait}</h3>
+                    <p>Avg Wait (min)</p>
+                </div>
+                <div class="stat">
+                    <h3>${todayCheckins.length}</h3>
+                    <p>Total Today</p>
+                </div>
+                <div class="stat">
+                    <h3>${allCheckins.length}</h3>
+                    <p>Total in System</p>
+                </div>
+            `;
+            
+            document.getElementById('localStats').innerHTML = statsHtml;
+            
+            // Show patient list
+            let detailsHtml = '<h3>Today\'s Patients:</h3><ul>';
+            todayCheckins.forEach(c => {
+                detailsHtml += `<li>${c.name} - ${c.status} - ${c.location} - ${c.timeIn}</li>`;
+            });
+            detailsHtml += '</ul>';
+            document.getElementById('localDetails').innerHTML = detailsHtml;
+        }
+        
+        function calculateWaitTime(timeIn) {
+            const [time, period] = timeIn.split(' ');
+            const [hours, minutes] = time.split(':').map(Number);
+            let hour24 = hours;
+            if (period === 'PM' && hours !== 12) hour24 += 12;
+            if (period === 'AM' && hours === 12) hour24 = 0;
+            
+            const checkInTime = new Date();
+            checkInTime.setHours(hour24, minutes, 0, 0);
+            
+            const now = new Date();
+            const waitMinutes = Math.floor((now - checkInTime) / 60000);
+            return Math.max(0, waitMinutes);
+        }
+        
+        function compareStorageKeys() {
+            const keys = [
+                'allCheckins',
+                'birmingham_allCheckins',
+                'berkley_allCheckins',
+                'uwm_allCheckins',
+                'patientCheckins'
+            ];
+            
+            let html = '<h3>Storage Key Comparison:</h3>';
+            
+            keys.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    const parsed = JSON.parse(data);
+                    const today = new Date().toLocaleDateString('en-CA');
+                    const todayCount = parsed.filter(c => c.dateIn === today).length;
+                    html += `<p><strong>${key}:</strong> ${parsed.length} total, ${todayCount} today</p>`;
+                } else {
+                    html += `<p><strong>${key}:</strong> <em>Not found</em></p>`;
+                }
+            });
+            
+            document.getElementById('rawData').innerHTML = html;
+        }
+        
+        async function checkCloudSync() {
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase');
+                const data = await response.json();
+                
+                if (data.success) {
+                    const today = new Date().toLocaleDateString('en-CA');
+                    const cloudToday = data.checkins.filter(c => c.dateIn === today);
+                    
+                    let html = '<h3>Cloud Data:</h3>';
+                    html += `<p>Total in cloud: <strong>${data.checkins.length}</strong></p>`;
+                    html += `<p>Today in cloud: <strong>${cloudToday.length}</strong></p>`;
+                    html += '<h4>Cloud patients today:</h4><ul>';
+                    
+                    cloudToday.forEach(c => {
+                        html += `<li>${c.name} - ${c.status} - ${c.location}</li>`;
+                    });
+                    html += '</ul>';
+                    
+                    document.getElementById('rawData').innerHTML = html;
+                } else {
+                    document.getElementById('rawData').innerHTML = '<div class="error">Failed to fetch cloud data</div>';
+                }
+            } catch (error) {
+                document.getElementById('rawData').innerHTML = '<div class="error">Error connecting to cloud: ' + error.message + '</div>';
+            }
+        }
+        
+        function consolidateData() {
+            if (!confirm('This will merge all location-specific data into the main storage. Continue?')) return;
+            
+            const keys = ['birmingham_allCheckins', 'berkley_allCheckins', 'uwm_allCheckins', 'patientCheckins'];
+            const allData = [];
+            const seenIds = new Set();
+            
+            // First get existing allCheckins
+            const existing = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            existing.forEach(c => {
+                if (!seenIds.has(c.id)) {
+                    seenIds.add(c.id);
+                    allData.push(c);
+                }
+            });
+            
+            // Then merge from location-specific keys
+            keys.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    const parsed = JSON.parse(data);
+                    parsed.forEach(c => {
+                        if (!seenIds.has(c.id)) {
+                            seenIds.add(c.id);
+                            allData.push(c);
+                        }
+                    });
+                }
+            });
+            
+            // Save consolidated data
+            localStorage.setItem('allCheckins', JSON.stringify(allData));
+            
+            alert(`Consolidated ${allData.length} unique patients into main storage`);
+            updateLocalStats();
+        }
+        
+        async function forceCloudPull() {
+            if (!confirm('WARNING: This will REPLACE all local data with cloud data. Are you sure?')) return;
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase');
+                const data = await response.json();
+                
+                if (data.success) {
+                    localStorage.setItem('allCheckins', JSON.stringify(data.checkins));
+                    alert(`Pulled ${data.checkins.length} patients from cloud`);
+                    updateLocalStats();
+                } else {
+                    alert('Failed to pull from cloud');
+                }
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+        
+        function clearDuplicates() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const unique = [];
+            const seenIds = new Set();
+            
+            allCheckins.forEach(c => {
+                if (!seenIds.has(c.id)) {
+                    seenIds.add(c.id);
+                    unique.push(c);
+                }
+            });
+            
+            const removed = allCheckins.length - unique.length;
+            
+            if (removed > 0) {
+                localStorage.setItem('allCheckins', JSON.stringify(unique));
+                alert(`Removed ${removed} duplicate entries`);
+                updateLocalStats();
+            } else {
+                alert('No duplicates found');
+            }
+        }
+        
+        // Run diagnostic on load
+        runFullDiagnostic();
+    </script>
+</body>
+</html>

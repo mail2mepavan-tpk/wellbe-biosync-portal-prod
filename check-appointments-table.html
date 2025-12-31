@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Appointments Table - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .sql-block {
+            background: #f8f8f8;
+            border: 1px solid #e0e0e0;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            font-family: monospace;
+            font-size: 14px;
+            white-space: pre-wrap;
+            overflow-x: auto;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .success {
+            color: #10b981;
+            background: #d1fae5;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .error {
+            color: #ef4444;
+            background: #fee2e2;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #5a3ab0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Check Appointments Table Structure</h1>
+        
+        <div id="tableInfo"></div>
+        
+        <h2>If the table doesn't exist, run this SQL:</h2>
+        <div class="sql-block">-- Create appointments table
+CREATE TABLE IF NOT EXISTS appointments (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    patient_id UUID,
+    staff_id UUID REFERENCES staff_members(id),
+    service_id UUID REFERENCES services(id),
+    start_time TIMESTAMP WITH TIME ZONE NOT NULL,
+    end_time TIMESTAMP WITH TIME ZONE NOT NULL,
+    location VARCHAR(100),
+    service_key VARCHAR(50),
+    service_name VARCHAR(255),
+    provider VARCHAR(255),
+    notes TEXT,
+    status VARCHAR(50) DEFAULT 'scheduled',
+    meta JSONB,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Create indexes
+CREATE INDEX IF NOT EXISTS idx_appointments_start_time ON appointments(start_time);
+CREATE INDEX IF NOT EXISTS idx_appointments_staff_id ON appointments(staff_id);
+CREATE INDEX IF NOT EXISTS idx_appointments_patient_id ON appointments(patient_id);
+CREATE INDEX IF NOT EXISTS idx_appointments_status ON appointments(status);
+
+-- Create trigger for updated_at
+CREATE TRIGGER update_appointments_updated_at BEFORE UPDATE
+    ON appointments FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();</div>
+        
+        <button onclick="copySQL()">Copy SQL</button>
+        <button onclick="testInsert()">Test Insert</button>
+        
+        <div id="result"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function checkTable() {
+            const tableInfoDiv = document.getElementById('tableInfo');
+            
+            try {
+                // Try to query the table
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .limit(1);
+                
+                if (error) {
+                    tableInfoDiv.innerHTML = `<div class="error">Error: ${error.message}<br>Code: ${error.code}<br>Details: ${error.details}</div>`;
+                    
+                    if (error.code === '42P01') {
+                        tableInfoDiv.innerHTML += '<div class="error">Table "appointments" does not exist. Please run the SQL above.</div>';
+                    }
+                } else {
+                    tableInfoDiv.innerHTML = '<div class="success">✅ Appointments table exists!</div>';
+                    
+                    // Get column info
+                    if (data && data.length > 0) {
+                        tableInfoDiv.innerHTML += '<h3>Table Columns:</h3>';
+                        tableInfoDiv.innerHTML += '<pre>' + JSON.stringify(Object.keys(data[0]), null, 2) + '</pre>';
+                    }
+                }
+            } catch (error) {
+                tableInfoDiv.innerHTML = `<div class="error">Error checking table: ${error.message}</div>`;
+            }
+        }
+        
+        function copySQL() {
+            const sqlText = document.querySelector('.sql-block').textContent;
+            navigator.clipboard.writeText(sqlText).then(() => {
+                alert('SQL copied to clipboard!');
+            });
+        }
+        
+        async function testInsert() {
+            const resultDiv = document.getElementById('result');
+            
+            try {
+                const testData = {
+                    patient_id: null,
+                    start_time: new Date().toISOString(),
+                    end_time: new Date(Date.now() + 3600000).toISOString(), // 1 hour later
+                    location: 'Birmingham',
+                    service_key: 'test',
+                    service_name: 'Test Service',
+                    provider: 'Test Provider',
+                    notes: 'Test appointment',
+                    status: 'scheduled',
+                    meta: {
+                        patient_name: 'Test Patient',
+                        provider_id: '123',
+                        created_by: 'test'
+                    }
+                };
+                
+                resultDiv.innerHTML = '<div>Attempting insert with data:</div>';
+                resultDiv.innerHTML += '<pre>' + JSON.stringify(testData, null, 2) + '</pre>';
+                
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .insert(testData);
+                
+                if (error) {
+                    resultDiv.innerHTML += `<div class="error">Insert Error: ${error.message}<br>Code: ${error.code}<br>Details: ${JSON.stringify(error.details)}</div>`;
+                } else {
+                    resultDiv.innerHTML += '<div class="success">✅ Test insert successful!</div>';
+                }
+            } catch (error) {
+                resultDiv.innerHTML += `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        // Check on load
+        window.onload = checkTable;
+    </script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Recent Appointments</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #4CAF50;
+            color: white;
+        }
+        tr:nth-child(even) {
+            background-color: #f2f2f2;
+        }
+        .status {
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .pending_payment {
+            background: #FFA500;
+            color: white;
+        }
+        .pending_approval {
+            background: #FF6347;
+            color: white;
+        }
+        .confirmed {
+            background: #4CAF50;
+            color: white;
+        }
+        .cancelled {
+            background: #DC143C;
+            color: white;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Recent Appointments Diagnostic</h1>
+        
+        <h2>Last 10 Appointments (Any Status)</h2>
+        <div id="allAppointments">Loading...</div>
+        
+        <h2>Pending Appointments (pending_payment or pending_approval)</h2>
+        <div id="pendingAppointments">Loading...</div>
+        
+        <h2>Today's Appointments</h2>
+        <div id="todayAppointments">Loading...</div>
+        
+        <h2>Raw Query Results</h2>
+        <pre id="rawData">Loading...</pre>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function formatDate(dateStr) {
+            return new Date(dateStr).toLocaleString();
+        }
+
+        function createTable(appointments, containerId) {
+            const container = document.getElementById(containerId);
+            
+            if (!appointments || appointments.length === 0) {
+                container.innerHTML = '<p>No appointments found</p>';
+                return;
+            }
+            
+            const table = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Patient Name</th>
+                            <th>Status</th>
+                            <th>Start Time</th>
+                            <th>Location</th>
+                            <th>Service</th>
+                            <th>Provider</th>
+                            <th>Created</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${appointments.map(apt => `
+                            <tr>
+                                <td>${apt.id.substring(0, 8)}...</td>
+                                <td>${apt.patient_name || 'Unknown'}</td>
+                                <td><span class="status ${apt.status}">${apt.status}</span></td>
+                                <td>${formatDate(apt.start_time)}</td>
+                                <td>${apt.location || 'N/A'}</td>
+                                <td>${apt.service_name || 'N/A'}</td>
+                                <td>${apt.provider || 'Not assigned'}</td>
+                                <td>${formatDate(apt.created_at)}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+            
+            container.innerHTML = table;
+        }
+
+        async function loadAppointments() {
+            try {
+                // 1. Get last 10 appointments
+                const { data: allAppts, error: allError } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (allError) throw allError;
+                createTable(allAppts, 'allAppointments');
+                
+                // 2. Get pending appointments
+                const { data: pendingAppts, error: pendingError } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .in('status', ['pending_approval', 'pending_payment'])
+                    .order('created_at', { ascending: false });
+                
+                if (pendingError) throw pendingError;
+                createTable(pendingAppts, 'pendingAppointments');
+                
+                // 3. Get today's appointments
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                const tomorrow = new Date(today);
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                
+                const { data: todayAppts, error: todayError } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .gte('start_time', today.toISOString())
+                    .lt('start_time', tomorrow.toISOString())
+                    .order('start_time', { ascending: true });
+                
+                if (todayError) throw todayError;
+                createTable(todayAppts, 'todayAppointments');
+                
+                // 4. Show raw data for debugging
+                document.getElementById('rawData').textContent = JSON.stringify({
+                    allAppointments: allAppts,
+                    pendingAppointments: pendingAppts,
+                    todaysAppointments: todayAppts,
+                    counts: {
+                        total: allAppts?.length || 0,
+                        pending: pendingAppts?.length || 0,
+                        today: todayAppts?.length || 0
+                    }
+                }, null, 2);
+                
+            } catch (error) {
+                console.error('Error loading appointments:', error);
+                document.getElementById('rawData').textContent = 'Error: ' + error.message;
+            }
+        }
+
+        // Load on page ready
+        window.addEventListener('DOMContentLoaded', loadAppointments);
+    </script>
+</body>
+</html>

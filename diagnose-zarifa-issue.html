@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Zarifa Check-in Issue</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        button {
+            background: #dc3545;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #c82333;
+        }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning { color: #ffc107; font-weight: bold; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        .highlight {
+            background: yellow;
+            font-weight: bold;
+        }
+        .fix-section {
+            background: #d4edda;
+            padding: 20px;
+            border-radius: 4px;
+            margin: 20px 0;
+            border: 2px solid #28a745;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Diagnose Zarifa Check-in Issue</h1>
+        
+        <button onclick="findZarifa()">Find Zarifa in localStorage</button>
+        <button onclick="checkIDFormats()">Check ID Format Issues</button>
+        <button onclick="fixZarifa()">Fix Zarifa's Check-in</button>
+        
+        <div id="result"></div>
+        
+        <div class="fix-section" style="display: none;" id="fixSection">
+            <h2>✅ Quick Fix</h2>
+            <button onclick="manualCheckinZarifa()">Manually Check In Zarifa</button>
+            <div id="fixResult"></div>
+        </div>
+    </div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        
+        function findZarifa() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<h2>Searching for Zarifa...</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            // Find all patients named Zarifa (case insensitive)
+            const zarifaPatients = allCheckins.filter(c => 
+                c.name && c.name.toLowerCase().includes('zarifa') ||
+                c.patient_name && c.patient_name.toLowerCase().includes('zarifa')
+            );
+            
+            if (zarifaPatients.length === 0) {
+                resultDiv.innerHTML += '<p class="error">❌ No patients named Zarifa found in localStorage</p>';
+                return;
+            }
+            
+            resultDiv.innerHTML += `<p class="success">✅ Found ${zarifaPatients.length} patient(s) named Zarifa</p>`;
+            
+            // Show details
+            zarifaPatients.forEach((patient, index) => {
+                const isBirmingham = patient.location === 'Birmingham';
+                const isToday = patient.dateIn === today || patient.date_in === today;
+                
+                resultDiv.innerHTML += `
+                    <h3>Zarifa #${index + 1}:</h3>
+                    <table>
+                        <tr><td>ID:</td><td class="highlight">${patient.id}</td></tr>
+                        <tr><td>ID Type:</td><td>${typeof patient.id}</td></tr>
+                        <tr><td>Name:</td><td>${patient.name || patient.patient_name}</td></tr>
+                        <tr><td>Location:</td><td class="${isBirmingham ? 'success' : 'error'}">${patient.location}</td></tr>
+                        <tr><td>Date:</td><td class="${isToday ? 'success' : 'warning'}">${patient.dateIn || patient.date_in}</td></tr>
+                        <tr><td>Time:</td><td>${patient.timeIn || patient.check_in_time}</td></tr>
+                        <tr><td>Status:</td><td>${patient.status}</td></tr>
+                    </table>
+                    <h4>Full Data:</h4>
+                    <pre>${JSON.stringify(patient, null, 2)}</pre>
+                `;
+            });
+            
+            // Show fix section
+            document.getElementById('fixSection').style.display = 'block';
+        }
+        
+        function checkIDFormats() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<h2>Checking ID Formats...</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            // Group by ID type
+            const idTypes = {};
+            allCheckins.forEach(c => {
+                const type = typeof c.id;
+                if (!idTypes[type]) idTypes[type] = [];
+                idTypes[type].push(c);
+            });
+            
+            let html = '<h3>ID Type Distribution:</h3>';
+            html += '<table>';
+            html += '<tr><th>Type</th><th>Count</th><th>Example IDs</th></tr>';
+            
+            Object.entries(idTypes).forEach(([type, patients]) => {
+                const examples = patients.slice(0, 3).map(p => p.id).join(', ');
+                html += `<tr>
+                    <td>${type}</td>
+                    <td>${patients.length}</td>
+                    <td>${examples}</td>
+                </tr>`;
+            });
+            html += '</table>';
+            
+            // Check for problematic IDs
+            const problematicIds = allCheckins.filter(c => 
+                !c.id || 
+                c.id === 'undefined' || 
+                c.id === 'null' ||
+                c.id.includes(' ') ||
+                c.id.includes('\n')
+            );
+            
+            if (problematicIds.length > 0) {
+                html += `<p class="error">❌ Found ${problematicIds.length} patients with problematic IDs</p>`;
+                html += '<ul>';
+                problematicIds.slice(0, 5).forEach(p => {
+                    html += `<li>${p.name || p.patient_name} - ID: "${p.id}"</li>`;
+                });
+                html += '</ul>';
+            }
+            
+            resultDiv.innerHTML += html;
+        }
+        
+        function fixZarifa() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<h2>Fixing Zarifa...</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            let fixedCount = 0;
+            
+            // Fix all Zarifa entries
+            allCheckins.forEach(checkin => {
+                if (checkin.name && checkin.name.toLowerCase().includes('zarifa') ||
+                    checkin.patient_name && checkin.patient_name.toLowerCase().includes('zarifa')) {
+                    
+                    // Ensure ID is a string
+                    if (typeof checkin.id !== 'string') {
+                        checkin.id = String(checkin.id);
+                        fixedCount++;
+                    }
+                    
+                    // Ensure proper date format
+                    if (!checkin.dateIn) {
+                        checkin.dateIn = checkin.date_in || today;
+                    }
+                    if (!checkin.date_in) {
+                        checkin.date_in = checkin.dateIn || today;
+                    }
+                    
+                    // Ensure name is in both fields
+                    if (!checkin.name && checkin.patient_name) {
+                        checkin.name = checkin.patient_name;
+                    }
+                    if (!checkin.patient_name && checkin.name) {
+                        checkin.patient_name = checkin.name;
+                    }
+                }
+            });
+            
+            // Save back
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            resultDiv.innerHTML += `<p class="success">✅ Fixed ${fixedCount} issues with Zarifa's data</p>`;
+            resultDiv.innerHTML += '<p>Try refreshing the dashboard and checking in again</p>';
+        }
+        
+        function manualCheckinZarifa() {
+            const fixResultDiv = document.getElementById('fixResult');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            // Find Zarifa
+            const zarifaIndex = allCheckins.findIndex(c => 
+                (c.name && c.name.toLowerCase().includes('zarifa') ||
+                 c.patient_name && c.patient_name.toLowerCase().includes('zarifa')) &&
+                c.location === 'Birmingham' &&
+                (c.dateIn === today || c.date_in === today)
+            );
+            
+            if (zarifaIndex === -1) {
+                fixResultDiv.innerHTML = '<p class="error">❌ Could not find Zarifa for Birmingham today</p>';
+                return;
+            }
+            
+            // Manually check in
+            allCheckins[zarifaIndex].status = 'active';
+            allCheckins[zarifaIndex].ackTime = new Date().toLocaleTimeString('en-US', { 
+                hour: '2-digit', 
+                minute: '2-digit', 
+                hour12: true 
+            });
+            allCheckins[zarifaIndex].ackBy = 'Manual Fix';
+            
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            fixResultDiv.innerHTML = `
+                <p class="success">✅ Zarifa has been manually checked in!</p>
+                <p>Status: active</p>
+                <p>Time: ${allCheckins[zarifaIndex].ackTime}</p>
+                <p><strong>Refresh the dashboard to see the update</strong></p>
+            `;
+        }
+        
+        // Auto-run search on load
+        findZarifa();
+    </script>
+</body>
+</html>

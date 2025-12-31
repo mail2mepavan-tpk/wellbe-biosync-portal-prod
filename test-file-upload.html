@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test BioSync File Upload</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .info { color: blue; }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        input[type="file"] {
+            margin: 10px 0;
+        }
+        .log {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f9f9f9;
+            border-radius: 4px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .log-entry {
+            margin: 5px 0;
+            padding: 5px;
+            border-left: 3px solid #ddd;
+        }
+        .log-entry.success { border-color: green; }
+        .log-entry.error { border-color: red; }
+        .log-entry.info { border-color: blue; }
+    </style>
+</head>
+<body>
+    <h1>BioSync File Upload Test</h1>
+
+    <div class="test-section">
+        <h2>1. Test File Upload Flow</h2>
+        <p>Select a file to test the upload process:</p>
+        <input type="file" id="test-file" accept="image/*,.pdf">
+        <br>
+        <button onclick="testUpload()">Test Upload</button>
+        <div id="upload-log" class="log"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>2. Check Network Requests</h2>
+        <p>Open DevTools Network tab and look for:</p>
+        <ul>
+            <li>POST to <code>/.netlify/functions/biosync-upload</code> → Should return 200</li>
+            <li>PUT to signed URL → Should return 200</li>
+            <li>Final form submission with <code>"uploads": [{...}]</code> array</li>
+        </ul>
+    </div>
+
+    <div class="test-section">
+        <h2>3. SQL to Check Uploaded Files</h2>
+        <pre>
+-- Check recent uploaded files
+SELECT * FROM biosync_files 
+ORDER BY created_at DESC 
+LIMIT 10;
+
+-- Check files for a specific submission
+SELECT * FROM biosync_files 
+WHERE submission_id = 'YOUR_SUBMISSION_ID';
+        </pre>
+    </div>
+
+    <script>
+        const supabaseUrl = 'https://ujijovqzzsouyfvnszxe.supabase.co';
+        
+        function log(message, type = 'info') {
+            const logDiv = document.getElementById('upload-log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        async function uploadViaSignedUrl(file, category, submissionId) {
+            try {
+                log(`Requesting signed URL for ${file.name}...`);
+                
+                // 1) Get signed URL
+                const r = await fetch('/.netlify/functions/biosync-upload', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ 
+                        submission_id: submissionId, 
+                        category, 
+                        filename: file.name 
+                    })
+                });
+                
+                const responseData = await r.json();
+                log(`Signed URL response: ${JSON.stringify(responseData, null, 2)}`, r.ok ? 'success' : 'error');
+                
+                if (!responseData.ok) {
+                    throw new Error(responseData.error || 'Failed to get signed URL');
+                }
+                
+                const { signedUrl, path } = responseData;
+                
+                // 2) Upload file
+                log(`Uploading file to storage...`);
+                const put = await fetch(signedUrl, { 
+                    method: 'PUT', 
+                    body: file,
+                    headers: {
+                        'Content-Type': file.type || 'application/octet-stream'
+                    }
+                });
+                
+                log(`Upload response: ${put.status} ${put.statusText}`, put.ok ? 'success' : 'error');
+                
+                if (!put.ok) {
+                    throw new Error(`Upload failed: ${put.status} ${put.statusText}`);
+                }
+                
+                // 3) Return metadata
+                const publicUrl = `${supabaseUrl}/storage/v1/object/public/biosync/${path}`;
+                const metadata = {
+                    category,
+                    name: file.name,
+                    size: file.size,
+                    type: file.type,
+                    storage_path: path,
+                    public_url: publicUrl
+                };
+                
+                log(`Upload complete! Public URL: ${publicUrl}`, 'success');
+                log(`Metadata: ${JSON.stringify(metadata, null, 2)}`, 'info');
+                
+                return metadata;
+                
+            } catch (error) {
+                log(`Upload failed: ${error.message}`, 'error');
+                throw error;
+            }
+        }
+
+        async function testUpload() {
+            const fileInput = document.getElementById('test-file');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                log('Please select a file first!', 'error');
+                return;
+            }
+            
+            const submissionId = `test-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+            log(`Starting test with submission ID: ${submissionId}`, 'info');
+            
+            try {
+                const result = await uploadViaSignedUrl(file, 'test_upload', submissionId);
+                log('✅ Upload test completed successfully!', 'success');
+                
+                // Test viewing the file
+                log(`Testing file access...`, 'info');
+                const testFetch = await fetch(result.public_url, { method: 'HEAD' });
+                if (testFetch.ok) {
+                    log('✅ File is publicly accessible!', 'success');
+                } else {
+                    log(`⚠️ File may not be publicly accessible: ${testFetch.status}`, 'error');
+                }
+                
+            } catch (error) {
+                log(`❌ Test failed: ${error.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

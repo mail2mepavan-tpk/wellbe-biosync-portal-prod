@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Export Review - Working Version</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+            margin-bottom: 10px;
+        }
+        .info-bar {
+            background: #e9ecef;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .patients-list {
+            margin: 20px 0;
+        }
+        .patient-card {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+        .patient-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .patient-name {
+            font-weight: bold;
+            font-size: 18px;
+            color: #495057;
+        }
+        .new-patient {
+            background: #28a745;
+            color: white;
+            padding: 3px 10px;
+            border-radius: 3px;
+            font-size: 12px;
+        }
+        .service-info {
+            margin: 10px 0;
+            padding: 10px;
+            background: white;
+            border-radius: 3px;
+        }
+        .btn {
+            padding: 10px 20px;
+            margin: 5px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+        }
+        .btn:hover {
+            opacity: 0.9;
+        }
+        .btn-success {
+            background: #28a745;
+        }
+        .btn-warning {
+            background: #ffc107;
+            color: #212529;
+        }
+        .summary {
+            background: #e7f5ff;
+            padding: 20px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .summary h3 {
+            margin-top: 0;
+            color: #0c5460;
+        }
+        input[type="number"] {
+            width: 80px;
+            padding: 5px;
+            margin: 0 5px;
+        }
+        select {
+            padding: 5px;
+            margin: 0 5px;
+        }
+    </style>
+    <script src="/js/fix-accounting-flow.js"></script>
+    <script src="/js/accounting-normalizer.js"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>Export Review - Working Version</h1>
+        <div class="info-bar">
+            <div>
+                <strong>Date:</strong> <span id="currentDate"></span> | 
+                <strong>Location:</strong> <span id="location">Birmingham</span>
+            </div>
+            <div>
+                <button class="btn btn-warning" onclick="refreshData()">Refresh Data</button>
+                <button class="btn btn-success" onclick="exportFinal()">Export to Accounting</button>
+            </div>
+        </div>
+
+        <div id="dataStatus"></div>
+        <div id="patientsList"></div>
+        <div id="summary"></div>
+    </div>
+
+    <script>
+        let exportData = null;
+        // Use Eastern Time for consistency with Daily Entry
+        const easternNow = new Date().toLocaleString("en-US", { timeZone: "America/New_York" });
+        const easternDate = new Date(easternNow);
+        const today = easternDate.toLocaleDateString('en-CA');
+
+        function init() {
+            document.getElementById('currentDate').textContent = today;
+            loadData();
+        }
+
+        function loadData() {
+            const exportKey = `accounting_export_${today}`;
+            const dataStr = localStorage.getItem(exportKey);
+            
+            const statusDiv = document.getElementById('dataStatus');
+            
+            if (!dataStr) {
+                statusDiv.innerHTML = `
+                    <div style="background: #f8d7da; color: #721c24; padding: 15px; border-radius: 5px;">
+                        <strong>No data found!</strong> Please go to Front Desk Dashboard and click "Send to Accounting" first.
+                        <br><br>
+                        <button class="btn" onclick="createSampleData()">Create Sample Data for Testing</button>
+                    </div>
+                `;
+                return;
+            }
+            
+            try {
+                exportData = JSON.parse(dataStr);
+                statusDiv.innerHTML = `
+                    <div style="background: #d4edda; color: #155724; padding: 15px; border-radius: 5px;">
+                        <strong>✅ Data loaded successfully!</strong> 
+                        Found ${exportData.checkins ? exportData.checkins.length : 0} patients from ${exportData.location_name || 'Birmingham'}
+                    </div>
+                `;
+                displayPatients();
+                updateSummary();
+            } catch (e) {
+                statusDiv.innerHTML = `
+                    <div style="background: #f8d7da; color: #721c24; padding: 15px; border-radius: 5px;">
+                        <strong>Error loading data!</strong> ${e.message}
+                    </div>
+                `;
+            }
+        }
+
+        function displayPatients() {
+            if (!exportData || !exportData.checkins) return;
+            
+            const listDiv = document.getElementById('patientsList');
+            let html = '<h2>Patients to Review</h2>';
+            
+            exportData.checkins.forEach((patient, index) => {
+                const isNew = patient.newPatient === 'YES' || patient.newPatient === true;
+                html += `
+                    <div class="patient-card">
+                        <div class="patient-header">
+                            <div>
+                                <span class="patient-name">${patient.name || 'Unknown'}</span>
+                                ${isNew ? '<span class="new-patient">NEW</span>' : ''}
+                            </div>
+                            <div>
+                                <strong>Time In:</strong> ${patient.timeIn || 'N/A'}
+                            </div>
+                        </div>
+                        <div class="service-info">
+                `;
+                
+                if (patient.services && patient.services.length > 0) {
+                    patient.services.forEach((service, sIndex) => {
+                        html += `
+                            <div style="margin: 10px 0;">
+                                <strong>Service:</strong> ${service.name || 'Unknown Service'}
+                                <br>
+                                <strong>Practitioner:</strong> 
+                                <select onchange="updatePractitioner(${index}, ${sIndex}, this.value)">
+                                    <option value="">Select Practitioner</option>
+                                    <option value="Dr. Silvio Cozzetto" ${service.practitioner === 'Dr. Silvio Cozzetto' ? 'selected' : ''}>Dr. Silvio Cozzetto</option>
+                                    <option value="Dr. Kenneth Bahoora" ${service.practitioner === 'Dr. Kenneth Bahoora' ? 'selected' : ''}>Dr. Kenneth Bahoora</option>
+                                    <option value="Dr. Melanie" ${service.practitioner === 'Dr. Melanie' ? 'selected' : ''}>Dr. Melanie</option>
+                                    <option value="PONTIP" ${service.practitioner === 'PONTIP' ? 'selected' : ''}>PONTIP</option>
+                                    <option value="DIM" ${service.practitioner === 'DIM' ? 'selected' : ''}>DIM</option>
+                                    <option value="SUPRANEE" ${service.practitioner === 'SUPRANEE' ? 'selected' : ''}>SUPRANEE</option>
+                                    <option value="NOI" ${service.practitioner === 'NOI' ? 'selected' : ''}>NOI</option>
+                                    <option value="Marisa (Nurse)" ${service.practitioner === 'Marisa (Nurse)' ? 'selected' : ''}>Marisa (Nurse)</option>
+                                </select>
+                                <br>
+                                <strong>Price:</strong> $<input type="number" value="${service.price || 0}" onchange="updatePrice(${index}, ${sIndex}, this.value)">
+                                <strong>Tip:</strong> $<input type="number" value="${service.tip || 0}" onchange="updateTip(${index}, ${sIndex}, this.value)">
+                            </div>
+                        `;
+                    });
+                } else {
+                    html += '<em>No services recorded</em>';
+                }
+                
+                html += `
+                            <div style="margin-top: 10px;">
+                                <strong>Payment Method:</strong> ${patient.paymentMethod || 'Not specified'}
+                                <strong style="margin-left: 20px;">Total:</strong> $${calculatePatientTotal(patient)}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+            
+            listDiv.innerHTML = html;
+        }
+
+        function calculatePatientTotal(patient) {
+            let total = 0;
+            if (patient.services) {
+                patient.services.forEach(service => {
+                    total += parseFloat(service.price || 0) + parseFloat(service.tip || 0);
+                });
+            }
+            return total.toFixed(2);
+        }
+
+        function updatePractitioner(patientIndex, serviceIndex, value) {
+            if (exportData && exportData.checkins[patientIndex] && exportData.checkins[patientIndex].services[serviceIndex]) {
+                exportData.checkins[patientIndex].services[serviceIndex].practitioner = value;
+                saveData();
+                updateSummary();
+            }
+        }
+
+        function updatePrice(patientIndex, serviceIndex, value) {
+            if (exportData && exportData.checkins[patientIndex] && exportData.checkins[patientIndex].services[serviceIndex]) {
+                exportData.checkins[patientIndex].services[serviceIndex].price = parseFloat(value) || 0;
+                saveData();
+                updateSummary();
+            }
+        }
+
+        function updateTip(patientIndex, serviceIndex, value) {
+            if (exportData && exportData.checkins[patientIndex] && exportData.checkins[patientIndex].services[serviceIndex]) {
+                exportData.checkins[patientIndex].services[serviceIndex].tip = parseFloat(value) || 0;
+                saveData();
+                updateSummary();
+            }
+        }
+
+        function saveData() {
+            if (exportData) {
+                localStorage.setItem(`accounting_export_${today}`, JSON.stringify(exportData));
+            }
+        }
+
+        function updateSummary() {
+            if (!exportData || !exportData.checkins) return;
+            
+            let totalRevenue = 0;
+            let totalTips = 0;
+            let totalPatients = exportData.checkins.length;
+            let newPatients = 0;
+            
+            exportData.checkins.forEach(patient => {
+                if (patient.newPatient === 'YES' || patient.newPatient === true) {
+                    newPatients++;
+                }
+                if (patient.services) {
+                    patient.services.forEach(service => {
+                        totalRevenue += parseFloat(service.price || 0);
+                        totalTips += parseFloat(service.tip || 0);
+                    });
+                }
+            });
+            
+            const summaryDiv = document.getElementById('summary');
+            summaryDiv.innerHTML = `
+                <div class="summary">
+                    <h3>Summary</h3>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                        <div>
+                            <strong>Total Patients:</strong> ${totalPatients}<br>
+                            <strong>New Patients:</strong> ${newPatients}<br>
+                            <strong>Returning Patients:</strong> ${totalPatients - newPatients}
+                        </div>
+                        <div>
+                            <strong>Service Revenue:</strong> $${totalRevenue.toFixed(2)}<br>
+                            <strong>Total Tips:</strong> $${totalTips.toFixed(2)}<br>
+                            <strong>Grand Total:</strong> $${(totalRevenue + totalTips).toFixed(2)}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function createSampleData() {
+            const sampleData = {
+                date: today,
+                location_name: "Birmingham",
+                location_id: "1",
+                checkins: [
+                    {
+                        name: "John Smith",
+                        phone: "(248) 555-0001",
+                        timeIn: "09:00 AM",
+                        services: [{
+                            name: "Chiropractic",
+                            practitioner: "Dr. Silvio Cozzetto",
+                            price: 150,
+                            tip: 0
+                        }],
+                        paymentMethod: "Cash",
+                        newPatient: "YES"
+                    },
+                    {
+                        name: "Jane Doe",
+                        phone: "(248) 555-0002",
+                        timeIn: "10:00 AM",
+                        services: [{
+                            name: "Massage - 60 min",
+                            practitioner: "PONTIP",
+                            price: 100,
+                            tip: 20
+                        }],
+                        paymentMethod: "Card",
+                        newPatient: "NO"
+                    }
+                ]
+            };
+            
+            localStorage.setItem(`accounting_export_${today}`, JSON.stringify(sampleData));
+            alert('Sample data created!');
+            loadData();
+        }
+
+        function refreshData() {
+            loadData();
+        }
+
+        function exportFinal() {
+            if (!exportData) {
+                alert('No data to export!');
+                return;
+            }
+            
+            // Transform data to match Daily Entry's expected format
+            const transformedCheckins = [];
+            
+            exportData.checkins.forEach(patient => {
+                if (!patient.services || patient.services.length === 0) return;
+                
+                // Create a checkin record that matches Daily Entry's expected format
+                const checkinData = {
+                    patient_name: patient.name,
+                    phone: patient.phone,
+                    check_in_time: patient.timeIn,
+                    services: [],
+                    service_amounts: {},
+                    service_tips: {},
+                    practitioner_assignments: {},
+                    service_payments: {},
+                    payment_dates: {},
+                    treatment_times: {},
+                    accounting_notes: {},
+                    service_notes: {},
+                    payment_method: patient.paymentMethod || 'Not Specified',
+                    is_new_patient: patient.newPatient === 'YES' || patient.newPatient === true,
+                    new_patient: patient.newPatient === 'YES' ? 'Yes' : 'No',
+                    location: exportData.location_name || 'Birmingham',
+                    comment: patient.comment || '',
+                    cardholder_name: patient.cardholderName || '',
+                    payer_name: patient.payerName || ''
+                };
+                
+                patient.services.forEach(service => {
+                    const serviceName = service.name;
+                    checkinData.services.push(serviceName);
+                    checkinData.service_amounts[serviceName] = parseFloat(service.price || 0);
+                    checkinData.service_tips[serviceName] = parseFloat(service.tip || 0);
+                    checkinData.practitioner_assignments[serviceName] = service.practitioner || 'Unassigned';
+                    checkinData.service_payments[serviceName] = patient.paymentMethod || 'Not Specified';
+                    
+                    // Add new required fields for each service
+                    checkinData.payment_dates[serviceName] = service.paymentDate || '';
+                    checkinData.treatment_times[serviceName] = service.treatmentTime || '';
+                    checkinData.accounting_notes[serviceName] = service.accountingNote || '';
+                    checkinData.service_notes[serviceName] = service.serviceNote || '';
+                });
+                
+                transformedCheckins.push(checkinData);
+            });
+            
+            // Calculate totals
+            let totalRevenue = 0;
+            let totalTips = 0;
+            
+            transformedCheckins.forEach(checkin => {
+                checkin.services.forEach(service => {
+                    totalRevenue += checkin.service_amounts[service] || 0;
+                    totalTips += checkin.service_tips[service] || 0;
+                });
+            });
+            
+            // Save as final with transformed data
+            const finalData = {
+                date: today,
+                location_name: exportData.location_name || 'Birmingham',
+                location_id: exportData.location_id || '1',
+                checkins: transformedCheckins,
+                totalRevenue: totalRevenue,
+                totalTips: totalTips,
+                grandTotal: totalRevenue + totalTips,
+                exportedBy: 'Gabby',
+                exportTime: new Date().toISOString(),
+                // Add any additional revenue fields (can be updated manually if needed)
+                cafe_sales: exportData.cafe_sales || 0,
+                retail_sales: exportData.retail_sales || 0,
+                gross_retail_cafe_total: exportData.gross_retail_cafe_total || ((exportData.cafe_sales || 0) + (exportData.retail_sales || 0)),
+                daily_notes: exportData.daily_notes || ''
+            };
+            
+            console.log('Saving final data:', finalData);
+            localStorage.setItem(`accounting_final_${today}`, JSON.stringify(finalData));
+            
+            // Also save as archive
+            const archiveData = {
+                ...finalData,
+                archivedAt: new Date().toISOString()
+            };
+            localStorage.setItem(`accounting_archive_${today}`, JSON.stringify(archiveData));
+            
+            alert('Export completed successfully! Opening Daily Entry report...');
+            
+            // Open daily entry with correct location
+            const location = exportData.location_name || 'Birmingham';
+            window.open(`/accounting/daily-entry.html?date=${today}&location=${location}`, '_blank');
+        }
+
+        // Debug function to check data keys
+        function debugCheckData() {
+            console.log('=== Accounting Data Debug ===');
+            console.log('Today (Eastern):', today);
+            console.log('Export Key:', `accounting_export_${today}`, localStorage.getItem(`accounting_export_${today}`) ? '✅ Found' : '❌ Missing');
+            console.log('Final Key:', `accounting_final_${today}`, localStorage.getItem(`accounting_final_${today}`) ? '✅ Found' : '❌ Missing');
+            
+            // Show all accounting keys
+            console.log('\nAll accounting keys in localStorage:');
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.includes('accounting_')) {
+                    console.log('-', key);
+                }
+            }
+        }
+        
+        // Make debug function available globally
+        window.debugCheckData = debugCheckData;
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+<script>
+(function(){
+  function easternISO(d=new Date()){
+    const s = new Date(d.toLocaleString('en-US',{timeZone:'America/New_York'}));
+    const y=s.getFullYear(), m=String(s.getMonth()+1).padStart(2,'0'), day=String(s.getDate()).padStart(2,'0');
+    return `${y}-${m}-${day}`;
+  }
+  // Read the visible location from the page or from localStorage
+  function currentLocation(){
+    const el = document.querySelector('[data-current-location], #currentLocation, .current-location');
+    const txt = el?.textContent?.trim();
+    return txt || localStorage.getItem('selectedLocationName') || 'Berkley';
+  }
+
+  window.exportFinal = async function(){
+    const dateISO = easternISO();
+    const loc = currentLocation(); // ← key line
+
+    const exportKey = `accounting_export_${dateISO}`;
+    const altKey    = `accounting_final_${dateISO}`;
+    const raw = localStorage.getItem(exportKey) || localStorage.getItem(altKey);
+    if (!raw) { alert('No export data found for today.'); return; }
+
+    let src = {}; try { src = JSON.parse(raw); } catch {}
+    const rows = Array.isArray(src.checkins) ? src.checkins
+              : Array.isArray(src.patients) ? src.patients
+              : Array.isArray(src.rows)     ? src.rows : [];
+
+    const checkins = rows.map(r => ({
+      patientName   : r.patientName || r.patient_name || r.name || r.Patient || 'Unknown',
+      practitioner  : r.practitioner || r.practitioner_name || r.Practitioner || '',
+      serviceName   : r.service || r.service_name || r.Service || '',
+      category      : r.category || '',
+      duration_min  : Number(r.duration_min ?? r.duration ?? 0) || null,
+      quantity      : Number(r.quantity ?? 1),
+      price         : Number(r.price ?? r.unit_price ?? r.amount ?? 0),
+      tip           : Number(r.tip ?? r.tips ?? 0),
+      paymentMethod : r.payment_method || r.paymentMethod || '',
+      timeIn        : r.timeIn || r.checkin_time || '',
+      isNew         : Boolean(r.isNew || r.new_patient || r.NEW || false),
+      // REQUIRED fields for Daily Entry filtering
+      serviceDate   : dateISO,  // YYYY-MM-DD format for date range filters
+      location      : loc       // location for location-based filters
+    }));
+
+    const svc = checkins.reduce((s,c)=>s+(c.price||0),0);
+    const tip = checkins.reduce((s,c)=>s+(c.tip||0),0);
+
+    const finalKey = `accounting_final_${dateISO}`;
+    const payload = {
+      version:1, date:dateISO, location:loc,
+      checkins,
+      totals:{ serviceRevenue:+svc.toFixed(2), tips:+tip.toFixed(2), grandTotal:+(svc+tip).toFixed(2) }
+    };
+    localStorage.setItem(finalKey, JSON.stringify(payload));
+    localStorage.setItem(`accounting_archive_${dateISO}`, JSON.stringify(payload));
+
+    alert(`Exported ${checkins.length} check-in(s) for ${loc} → ${finalKey}`);
+    const q = new URLSearchParams({ date: dateISO, location: loc });
+    window.open(`/accounting/daily-entry.html?${q.toString()}`, '_blank');
+  };
+})();
+</script>
+</body>
+</html>

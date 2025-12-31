@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wallet Data Export - Be Well Reserve™</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: #f5f6fa;
+            line-height: 1.6;
+            color: #333;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #6B46C1 0%, #9333EA 100%);
+            color: white;
+            padding: 1.5rem 2rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        
+        .container {
+            max-width: 800px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+        }
+        
+        .export-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+            margin-bottom: 1.5rem;
+        }
+        
+        .export-title {
+            font-size: 1.25rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            color: #1f2937;
+        }
+        
+        .export-description {
+            color: #6b7280;
+            margin-bottom: 1.5rem;
+        }
+        
+        .export-options {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        
+        .option-group {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+        }
+        
+        label {
+            cursor: pointer;
+            user-select: none;
+        }
+        
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .btn-primary {
+            background: #6B46C1;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #553B9A;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(107, 70, 193, 0.3);
+        }
+        
+        .btn-secondary {
+            background: #e5e7eb;
+            color: #374151;
+        }
+        
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #e5e7eb;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 1rem 0;
+            display: none;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: #6B46C1;
+            transition: width 0.3s;
+            width: 0%;
+        }
+        
+        .status-message {
+            text-align: center;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-top: 1rem;
+            display: none;
+        }
+        
+        .success {
+            background: #dcfce7;
+            color: #166534;
+        }
+        
+        .error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        
+        .info {
+            background: #dbeafe;
+            color: #1e40af;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1><i class="fas fa-download"></i> Wallet Data Export</h1>
+        <p>Export Be Well Reserve™ data for accounting and reporting</p>
+    </div>
+    
+    <div class="container">
+        <!-- Wallet Balances Export -->
+        <div class="export-card">
+            <h2 class="export-title"><i class="fas fa-wallet"></i> Export Wallet Balances</h2>
+            <p class="export-description">Download current wallet balances for all active Reserve cards</p>
+            
+            <div class="export-options">
+                <div class="option-group">
+                    <input type="checkbox" id="includeInactive" checked>
+                    <label for="includeInactive">Include inactive wallets</label>
+                </div>
+                <div class="option-group">
+                    <input type="checkbox" id="includePatientInfo" checked>
+                    <label for="includePatientInfo">Include patient information</label>
+                </div>
+                <div class="option-group">
+                    <input type="checkbox" id="splitByBucket" checked>
+                    <label for="splitByBucket">Split by bucket type (promo, purchased, gift)</label>
+                </div>
+            </div>
+            
+            <button class="btn btn-primary" onclick="exportWalletBalances()">
+                <i class="fas fa-file-csv"></i> Export Balances to CSV
+            </button>
+        </div>
+        
+        <!-- Transaction Export -->
+        <div class="export-card">
+            <h2 class="export-title"><i class="fas fa-exchange-alt"></i> Export Transactions</h2>
+            <p class="export-description">Download transaction history for specified date range</p>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem;">
+                <div>
+                    <label style="display: block; margin-bottom: 0.5rem; font-weight: 600;">From Date</label>
+                    <input type="date" id="txDateFrom" style="width: 100%; padding: 0.5rem; border: 2px solid #e5e7eb; border-radius: 6px;">
+                </div>
+                <div>
+                    <label style="display: block; margin-bottom: 0.5rem; font-weight: 600;">To Date</label>
+                    <input type="date" id="txDateTo" style="width: 100%; padding: 0.5rem; border: 2px solid #e5e7eb; border-radius: 6px;">
+                </div>
+            </div>
+            
+            <button class="btn btn-primary" onclick="exportTransactions()">
+                <i class="fas fa-file-csv"></i> Export Transactions to CSV
+            </button>
+        </div>
+        
+        <!-- Card List Export -->
+        <div class="export-card">
+            <h2 class="export-title"><i class="fas fa-credit-card"></i> Export Card List</h2>
+            <p class="export-description">Download list of all Reserve cards with status and PIN information</p>
+            
+            <div class="export-options">
+                <div class="option-group">
+                    <input type="checkbox" id="maskCardNumbers">
+                    <label for="maskCardNumbers">Mask card numbers for security</label>
+                </div>
+            </div>
+            
+            <button class="btn btn-primary" onclick="exportCardList()">
+                <i class="fas fa-file-csv"></i> Export Card List to CSV
+            </button>
+        </div>
+        
+        <!-- Progress Bar -->
+        <div class="progress-bar" id="progressBar">
+            <div class="progress-fill" id="progressFill"></div>
+        </div>
+        
+        <!-- Status Message -->
+        <div class="status-message" id="statusMessage"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://pmmkfrohclzpwpnbtajc.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBtbWtmcm9oY2x6cHdwbmJ0YWpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDc1ODcxNjUsImV4cCI6MjAyMzE2MzE2NX0._cRF252xHV2fPMSrPbrw2u3QgKIT8Fpkr0VLJ3lCwUI';
+        const supabase = supabase.createClient(supabaseUrl, supabaseKey);
+        
+        // Set default dates on load
+        window.onload = function() {
+            const today = new Date();
+            const thirtyDaysAgo = new Date(today);
+            thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+            
+            document.getElementById('txDateFrom').value = thirtyDaysAgo.toISOString().split('T')[0];
+            document.getElementById('txDateTo').value = today.toISOString().split('T')[0];
+        };
+        
+        function showProgress() {
+            document.getElementById('progressBar').style.display = 'block';
+            document.getElementById('progressFill').style.width = '0%';
+        }
+        
+        function updateProgress(percent) {
+            document.getElementById('progressFill').style.width = percent + '%';
+        }
+        
+        function hideProgress() {
+            setTimeout(() => {
+                document.getElementById('progressBar').style.display = 'none';
+            }, 500);
+        }
+        
+        function showStatus(message, type) {
+            const statusEl = document.getElementById('statusMessage');
+            statusEl.textContent = message;
+            statusEl.className = 'status-message ' + type;
+            statusEl.style.display = 'block';
+            
+            if (type === 'success') {
+                setTimeout(() => {
+                    statusEl.style.display = 'none';
+                }, 3000);
+            }
+        }
+        
+        async function exportWalletBalances() {
+            showProgress();
+            updateProgress(20);
+            
+            try {
+                const includeInactive = document.getElementById('includeInactive').checked;
+                const includePatientInfo = document.getElementById('includePatientInfo').checked;
+                const splitByBucket = document.getElementById('splitByBucket').checked;
+                
+                // Get wallet accounts with patient info
+                let query = supabase
+                    .from('wallet_accounts')
+                    .select(`
+                        *,
+                        master_patients!inner(
+                            first_name,
+                            last_name,
+                            email,
+                            phone
+                        )
+                    `);
+                
+                if (!includeInactive) {
+                    query = query.eq('wallet_status', 'active');
+                }
+                
+                const { data: wallets, error: walletError } = await query;
+                if (walletError) throw walletError;
+                
+                updateProgress(50);
+                
+                // Get balances
+                const walletIds = wallets.map(w => w.id);
+                const { data: balances, error: balanceError } = await supabase
+                    .from('wallet_balances')
+                    .select('*')
+                    .in('wallet_id', walletIds);
+                
+                if (balanceError) throw balanceError;
+                
+                updateProgress(80);
+                
+                // Create CSV data
+                const headers = ['Card Number', 'Status', 'Has PIN'];
+                if (includePatientInfo) {
+                    headers.push('Patient Name', 'Email', 'Phone');
+                }
+                if (splitByBucket) {
+                    headers.push('Promo Balance', 'Purchased Balance', 'Gift Card Balance');
+                }
+                headers.push('Total Balance');
+                
+                const rows = wallets.map(wallet => {
+                    const balance = balances.find(b => b.wallet_id === wallet.id) || {};
+                    const promo = (balance.promo_cents || 0) / 100;
+                    const purchased = (balance.purchased_cents || 0) / 100;
+                    const gift = (balance.gift_card_shadow_cents || 0) / 100;
+                    const total = promo + purchased + gift;
+                    
+                    const row = [
+                        wallet.wallet_number || 'N/A',
+                        wallet.wallet_status || 'unknown',
+                        wallet.wallet_pin_hash ? 'Yes' : 'No'
+                    ];
+                    
+                    if (includePatientInfo) {
+                        const patient = wallet.master_patients;
+                        row.push(
+                            `${patient.first_name} ${patient.last_name}`,
+                            patient.email,
+                            patient.phone
+                        );
+                    }
+                    
+                    if (splitByBucket) {
+                        row.push(promo.toFixed(2), purchased.toFixed(2), gift.toFixed(2));
+                    }
+                    
+                    row.push(total.toFixed(2));
+                    return row;
+                });
+                
+                downloadCSV(headers, rows, 'wallet-balances');
+                updateProgress(100);
+                hideProgress();
+                showStatus('Wallet balances exported successfully!', 'success');
+                
+            } catch (error) {
+                console.error('Export error:', error);
+                hideProgress();
+                showStatus('Error exporting wallet balances: ' + error.message, 'error');
+            }
+        }
+        
+        async function exportTransactions() {
+            showProgress();
+            updateProgress(20);
+            
+            try {
+                const dateFrom = document.getElementById('txDateFrom').value;
+                const dateTo = document.getElementById('txDateTo').value;
+                
+                if (!dateFrom || !dateTo) {
+                    throw new Error('Please select both start and end dates');
+                }
+                
+                const { data: transactions, error } = await supabase
+                    .from('wallet_transactions')
+                    .select(`
+                        *,
+                        wallet_accounts!inner(
+                            wallet_number,
+                            master_patients!inner(
+                                first_name,
+                                last_name,
+                                email
+                            )
+                        )
+                    `)
+                    .gte('created_at', dateFrom + 'T00:00:00')
+                    .lte('created_at', dateTo + 'T23:59:59')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                updateProgress(80);
+                
+                const headers = [
+                    'Date', 'Time', 'Transaction ID', 'Card Number', 
+                    'Patient Name', 'Type', 'Description', 'Amount', 'Balance After'
+                ];
+                
+                const rows = transactions.map(tx => {
+                    const date = new Date(tx.created_at);
+                    const patient = tx.wallet_accounts?.master_patients;
+                    return [
+                        date.toLocaleDateString(),
+                        date.toLocaleTimeString(),
+                        tx.id,
+                        tx.wallet_accounts?.wallet_number || 'N/A',
+                        patient ? `${patient.first_name} ${patient.last_name}` : 'Unknown',
+                        tx.transaction_type,
+                        tx.description || '',
+                        (tx.amount_cents / 100).toFixed(2),
+                        ((tx.balance_after_cents || 0) / 100).toFixed(2)
+                    ];
+                });
+                
+                downloadCSV(headers, rows, `transactions-${dateFrom}-to-${dateTo}`);
+                updateProgress(100);
+                hideProgress();
+                showStatus('Transactions exported successfully!', 'success');
+                
+            } catch (error) {
+                console.error('Export error:', error);
+                hideProgress();
+                showStatus('Error exporting transactions: ' + error.message, 'error');
+            }
+        }
+        
+        async function exportCardList() {
+            showProgress();
+            updateProgress(20);
+            
+            try {
+                const maskNumbers = document.getElementById('maskCardNumbers').checked;
+                
+                const { data: cards, error } = await supabase
+                    .from('wallet_accounts')
+                    .select(`
+                        *,
+                        master_patients!inner(
+                            first_name,
+                            last_name,
+                            email,
+                            phone
+                        )
+                    `)
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                updateProgress(80);
+                
+                const headers = [
+                    'Card Number', 'Patient Name', 'Email', 'Phone',
+                    'Status', 'PIN Set', 'Issue Date'
+                ];
+                
+                const rows = cards.map(card => {
+                    const patient = card.master_patients;
+                    let cardNumber = card.wallet_number || 'N/A';
+                    
+                    if (maskNumbers && cardNumber !== 'N/A') {
+                        cardNumber = `${cardNumber.substring(0, 4)} **** **** ${cardNumber.substring(12)}`;
+                    }
+                    
+                    return [
+                        cardNumber,
+                        `${patient.first_name} ${patient.last_name}`,
+                        patient.email,
+                        patient.phone,
+                        card.wallet_status || 'unknown',
+                        card.wallet_pin_hash ? 'Yes' : 'No',
+                        new Date(card.created_at).toLocaleDateString()
+                    ];
+                });
+                
+                downloadCSV(headers, rows, 'reserve-cards');
+                updateProgress(100);
+                hideProgress();
+                showStatus('Card list exported successfully!', 'success');
+                
+            } catch (error) {
+                console.error('Export error:', error);
+                hideProgress();
+                showStatus('Error exporting card list: ' + error.message, 'error');
+            }
+        }
+        
+        function downloadCSV(headers, rows, filename) {
+            const csvContent = [
+                headers.map(h => `"${h}"`).join(','),
+                ...rows.map(row => row.map(cell => `"${cell || ''}"`).join(','))
+            ].join('\n');
+            
+            const blob = new Blob([csvContent], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${filename}-${new Date().toISOString().split('T')[0]}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>

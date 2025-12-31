@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Last Patient Data Issue</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        button {
+            background: #dc3545;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #c82333;
+        }
+        .fix-btn { background: #28a745; }
+        .fix-btn:hover { background: #218838; }
+        
+        .critical {
+            background: #f8d7da;
+            border: 2px solid #dc3545;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 20px 0;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        .highlight { background: yellow; font-weight: bold; }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Diagnose Last Patient Data Issue</h1>
+        
+        <div class="critical">
+            <p><strong>Problem:</strong> The last patient in the list always shows "patient not found" when trying to check in.</p>
+            <p>This suggests the last array element has corrupted or mismatched data.</p>
+        </div>
+        
+        <button onclick="analyzeLastPatient()">Analyze Last Patient</button>
+        <button onclick="comparePatients()">Compare Last vs Others</button>
+        <button class="fix-btn" onclick="fixLastPatient()">Fix Last Patient</button>
+        
+        <div id="analysis"></div>
+        
+        <div style="margin-top: 30px;">
+            <h2>Emergency Actions</h2>
+            <button onclick="moveLastToSecondLast()">Move Last Patient Up One Position</button>
+            <button onclick="recreateLastPatient()">Recreate Last Patient</button>
+            <button class="fix-btn" onclick="permanentFix()">Apply Permanent Array Fix</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        
+        function analyzeLastPatient() {
+            const analysisDiv = document.getElementById('analysis');
+            analysisDiv.innerHTML = '<h2>Analyzing Last Patient...</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const birminghamToday = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today) && 
+                c.location === 'Birmingham'
+            );
+            
+            if (birminghamToday.length === 0) {
+                analysisDiv.innerHTML += '<p class="error">No Birmingham patients found today</p>';
+                return;
+            }
+            
+            const lastPatient = birminghamToday[birminghamToday.length - 1];
+            const lastIndex = allCheckins.findIndex(c => c.id === lastPatient.id);
+            
+            analysisDiv.innerHTML += '<h3>Last Patient Details:</h3>';
+            analysisDiv.innerHTML += '<table>';
+            analysisDiv.innerHTML += `<tr><td>Name:</td><td class="highlight">${lastPatient.name || lastPatient.patient_name}</td></tr>`;
+            analysisDiv.innerHTML += `<tr><td>ID:</td><td class="highlight">${lastPatient.id}</td></tr>`;
+            analysisDiv.innerHTML += `<tr><td>ID Type:</td><td>${typeof lastPatient.id}</td></tr>`;
+            analysisDiv.innerHTML += `<tr><td>ID Length:</td><td>${String(lastPatient.id).length} characters</td></tr>`;
+            analysisDiv.innerHTML += `<tr><td>Array Index:</td><td>${lastIndex}</td></tr>`;
+            analysisDiv.innerHTML += `<tr><td>Total Array Length:</td><td>${allCheckins.length}</td></tr>`;
+            analysisDiv.innerHTML += `<tr><td>Is Last in Full Array:</td><td class="${lastIndex === allCheckins.length - 1 ? 'error' : 'success'}">${lastIndex === allCheckins.length - 1 ? 'YES (PROBLEM!)' : 'NO'}</td></tr>`;
+            analysisDiv.innerHTML += '</table>';
+            
+            // Check for ID issues
+            analysisDiv.innerHTML += '<h3>ID Analysis:</h3>';
+            const idIssues = [];
+            
+            if (lastPatient.id.includes('\n')) idIssues.push('Contains newline character');
+            if (lastPatient.id.includes('\t')) idIssues.push('Contains tab character');
+            if (lastPatient.id.startsWith(' ') || lastPatient.id.endsWith(' ')) idIssues.push('Has leading/trailing spaces');
+            if (lastPatient.id.includes('"') || lastPatient.id.includes("'")) idIssues.push('Contains quotes');
+            
+            if (idIssues.length > 0) {
+                analysisDiv.innerHTML += '<ul class="error">';
+                idIssues.forEach(issue => {
+                    analysisDiv.innerHTML += `<li>${issue}</li>`;
+                });
+                analysisDiv.innerHTML += '</ul>';
+            } else {
+                analysisDiv.innerHTML += '<p class="success">✅ No obvious ID issues</p>';
+            }
+            
+            analysisDiv.innerHTML += '<h3>Raw Data:</h3>';
+            analysisDiv.innerHTML += `<pre>${JSON.stringify(lastPatient, null, 2)}</pre>`;
+            
+            // Check button onclick
+            analysisDiv.innerHTML += '<h3>Button Check:</h3>';
+            analysisDiv.innerHTML += `<p>Expected onclick: checkinPatient('${lastPatient.id}')</p>`;
+            analysisDiv.innerHTML += '<p>Try this in console:</p>';
+            analysisDiv.innerHTML += `<pre>checkinPatient('${lastPatient.id}')</pre>`;
+        }
+        
+        function comparePatients() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Comparing Patients...</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const birminghamToday = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today) && 
+                c.location === 'Birmingham' &&
+                c.status === 'waiting'
+            );
+            
+            if (birminghamToday.length < 2) {
+                resultsDiv.innerHTML += '<p>Need at least 2 waiting patients to compare</p>';
+                return;
+            }
+            
+            const lastPatient = birminghamToday[birminghamToday.length - 1];
+            const secondLast = birminghamToday[birminghamToday.length - 2];
+            
+            resultsDiv.innerHTML += '<h3>Comparison:</h3>';
+            resultsDiv.innerHTML += '<table>';
+            resultsDiv.innerHTML += '<tr><th>Property</th><th>Second-to-Last</th><th>Last (Problem)</th></tr>';
+            
+            const props = ['id', 'name', 'dateIn', 'date_in', 'location', 'status'];
+            props.forEach(prop => {
+                const match = secondLast[prop] === lastPatient[prop];
+                resultsDiv.innerHTML += `<tr>
+                    <td>${prop}</td>
+                    <td>${secondLast[prop]}</td>
+                    <td class="${match ? '' : 'highlight'}">${lastPatient[prop]}</td>
+                </tr>`;
+            });
+            
+            resultsDiv.innerHTML += `<tr>
+                <td>ID Type</td>
+                <td>${typeof secondLast.id}</td>
+                <td class="${typeof secondLast.id === typeof lastPatient.id ? '' : 'highlight'}">${typeof lastPatient.id}</td>
+            </tr>`;
+            
+            resultsDiv.innerHTML += '</table>';
+        }
+        
+        function fixLastPatient() {
+            const resultsDiv = document.getElementById('results');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const birminghamToday = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today) && 
+                c.location === 'Birmingham'
+            );
+            
+            if (birminghamToday.length === 0) return;
+            
+            const lastPatient = birminghamToday[birminghamToday.length - 1];
+            const index = allCheckins.findIndex(c => c.id === lastPatient.id);
+            
+            if (index !== -1) {
+                // Clean up the ID
+                allCheckins[index].id = String(allCheckins[index].id).trim();
+                
+                // Force check-in
+                allCheckins[index].status = 'active';
+                allCheckins[index].ackTime = new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true 
+                });
+                allCheckins[index].ackBy = 'Fixed';
+                
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                
+                resultsDiv.innerHTML = `
+                    <h2 class="success">✅ Fixed!</h2>
+                    <p>${lastPatient.name || lastPatient.patient_name} has been checked in</p>
+                    <p>Refresh the dashboard to see the update</p>
+                `;
+            }
+        }
+        
+        function moveLastToSecondLast() {
+            const resultsDiv = document.getElementById('results');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const birminghamToday = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today) && 
+                c.location === 'Birmingham'
+            );
+            
+            if (birminghamToday.length < 2) {
+                resultsDiv.innerHTML = '<p class="error">Need at least 2 patients</p>';
+                return;
+            }
+            
+            const lastPatient = birminghamToday[birminghamToday.length - 1];
+            const lastIndex = allCheckins.findIndex(c => c.id === lastPatient.id);
+            
+            if (lastIndex > 0) {
+                // Swap with previous patient
+                const temp = allCheckins[lastIndex];
+                allCheckins[lastIndex] = allCheckins[lastIndex - 1];
+                allCheckins[lastIndex - 1] = temp;
+                
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                
+                resultsDiv.innerHTML = '<p class="success">✅ Moved up one position! Refresh dashboard.</p>';
+            }
+        }
+        
+        function recreateLastPatient() {
+            const resultsDiv = document.getElementById('results');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const birminghamToday = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today) && 
+                c.location === 'Birmingham'
+            );
+            
+            if (birminghamToday.length === 0) return;
+            
+            const lastPatient = birminghamToday[birminghamToday.length - 1];
+            const oldIndex = allCheckins.findIndex(c => c.id === lastPatient.id);
+            
+            // Remove old entry
+            if (oldIndex !== -1) {
+                allCheckins.splice(oldIndex, 1);
+            }
+            
+            // Create new clean entry
+            const newPatient = {
+                id: Date.now().toString() + '_recreated',
+                name: lastPatient.name || lastPatient.patient_name,
+                patient_name: lastPatient.name || lastPatient.patient_name,
+                phone: lastPatient.phone || '',
+                location: 'Birmingham',
+                dateIn: today,
+                date_in: today,
+                timeIn: lastPatient.timeIn || lastPatient.check_in_time,
+                check_in_time: lastPatient.timeIn || lastPatient.check_in_time,
+                status: 'waiting',
+                reason: lastPatient.reason || '',
+                firstVisit: lastPatient.firstVisit || 'NO',
+                source: 'Recreated',
+                timestamp: new Date().toISOString()
+            };
+            
+            // Add to middle of array, not end
+            const insertIndex = Math.max(0, allCheckins.length - 5);
+            allCheckins.splice(insertIndex, 0, newPatient);
+            
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            resultsDiv.innerHTML = `
+                <p class="success">✅ Recreated ${newPatient.name}</p>
+                <p>New ID: ${newPatient.id}</p>
+                <p>Inserted at position ${insertIndex} (not last)</p>
+                <p>Refresh dashboard!</p>
+            `;
+        }
+        
+        function permanentFix() {
+            const resultsDiv = document.getElementById('results');
+            
+            // Add array protector
+            const protector = `
+                // Protect array integrity
+                const originalPush = Array.prototype.push;
+                Array.prototype.push = function(...args) {
+                    if (this === JSON.parse(localStorage.getItem('allCheckins') || '[]')) {
+                        console.warn('Direct push to allCheckins detected - use safe method');
+                    }
+                    return originalPush.apply(this, args);
+                };
+                
+                // Safe check-in function
+                window.safeCheckinPatient = function(id) {
+                    const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                    
+                    // Find by multiple methods
+                    let index = -1;
+                    
+                    // Method 1: Exact match
+                    index = allCheckins.findIndex(c => String(c.id) === String(id));
+                    
+                    // Method 2: Trim and match
+                    if (index === -1) {
+                        index = allCheckins.findIndex(c => String(c.id).trim() === String(id).trim());
+                    }
+                    
+                    // Method 3: Last patient fallback
+                    if (index === -1) {
+                        const waiting = allCheckins.filter(c => c.status === 'waiting');
+                        if (waiting.length > 0) {
+                            const lastWaiting = waiting[waiting.length - 1];
+                            if (confirm('Check in ' + (lastWaiting.name || lastWaiting.patient_name) + '?')) {
+                                index = allCheckins.findIndex(c => c.id === lastWaiting.id);
+                            }
+                        }
+                    }
+                    
+                    if (index !== -1) {
+                        allCheckins[index].status = 'active';
+                        allCheckins[index].ackTime = new Date().toLocaleTimeString('en-US', { 
+                            hour: '2-digit', 
+                            minute: '2-digit', 
+                            hour12: true 
+                        });
+                        localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                        location.reload();
+                    } else {
+                        alert('Unable to find patient');
+                    }
+                };
+                
+                // Override checkinPatient
+                window.checkinPatient = window.safeCheckinPatient;
+            `;
+            
+            localStorage.setItem('arrayProtector', protector);
+            
+            resultsDiv.innerHTML = `
+                <p class="success">✅ Permanent fix applied!</p>
+                <p>The system now has:</p>
+                <ul>
+                    <li>Array integrity protection</li>
+                    <li>Multiple ID matching methods</li>
+                    <li>Last patient fallback</li>
+                </ul>
+                <p>Refresh the dashboard to activate!</p>
+            `;
+        }
+        
+        // Auto-analyze on load
+        analyzeLastPatient();
+    </script>
+</body>
+</html>

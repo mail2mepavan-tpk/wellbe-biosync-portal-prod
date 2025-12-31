@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Variations Flow</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .test-section { border: 1px solid #ccc; margin: 20px 0; padding: 15px; }
+        .test-section h3 { color: #333; margin-bottom: 10px; }
+        .result { background: #f9f9f9; padding: 10px; margin: 10px 0; white-space: pre-wrap; }
+        .error { background: #ffe6e6; border-left: 4px solid #ff0000; }
+        .success { background: #e6ffe6; border-left: 4px solid #00aa00; }
+        button { padding: 8px 16px; margin: 5px; cursor: pointer; }
+        .json { background: #f4f4f4; padding: 10px; border-radius: 4px; font-family: monospace; overflow: auto; max-height: 400px; }
+    </style>
+</head>
+<body>
+    <h1>Debug Variations Flow</h1>
+    <p>Testing the variations data flow from Item Manager → Database → Kiosk</p>
+
+    <div class="test-section">
+        <h3>1. Check "Hot & Cold Drinks (Test)" Item</h3>
+        <button onclick="checkTestItem()">Check Test Item Details</button>
+        <div id="testItemResult" class="result"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>2. Check item_add_ons Table for Variations</h3>
+        <button onclick="checkVariationsInDb()">Check Variations in Database</button>
+        <div id="variationsResult" class="result"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>3. Test cafe-catalog.js Function</h3>
+        <button onclick="testCafeCatalog()">Test Catalog Function for UWM</button>
+        <div id="catalogResult" class="result"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>4. Test Kiosk Data Processing</h3>
+        <button onclick="testKioskProcessing()">Test Kiosk Data Processing</button>
+        <div id="kioskResult" class="result"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>5. Create Test Item with Variations</h3>
+        <button onclick="createTestItem()">Create New Test Item with Variations</button>
+        <div id="createResult" class="result"></div>
+    </div>
+
+    <script>
+        let supabase;
+
+        // Initialize Supabase
+        function initSupabase() {
+            if (typeof window.supabaseConfig !== 'undefined') {
+                supabase = window.supabase.createClient(
+                    window.supabaseConfig.url,
+                    window.supabaseConfig.anonKey
+                );
+                console.log('Supabase initialized');
+            } else {
+                console.error('Supabase config not loaded');
+            }
+        }
+
+        // Wait for config to load
+        window.addEventListener('load', () => {
+            setTimeout(initSupabase, 100);
+        });
+
+        async function checkTestItem() {
+            const resultDiv = document.getElementById('testItemResult');
+            try {
+                resultDiv.innerHTML = 'Searching for "Hot & Cold Drinks (Test)" item...';
+                
+                const { data: items, error } = await supabase
+                    .from('cafe_items')
+                    .select('*')
+                    .ilike('name', '%Hot & Cold Drinks%');
+
+                if (error) throw error;
+
+                resultDiv.className = 'result success';
+                resultDiv.innerHTML = `Found ${items.length} item(s):
+${JSON.stringify(items, null, 2)}`;
+
+                // Store the item ID for further tests
+                if (items.length > 0) {
+                    window.testItemId = items[0].id;
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `Error: ${error.message}`;
+            }
+        }
+
+        async function checkVariationsInDb() {
+            const resultDiv = document.getElementById('variationsResult');
+            try {
+                if (!window.testItemId) {
+                    resultDiv.innerHTML = 'No test item ID found. Run "Check Test Item Details" first.';
+                    return;
+                }
+
+                resultDiv.innerHTML = 'Checking item_add_ons table for variations...';
+                
+                const { data: variations, error } = await supabase
+                    .from('item_add_ons')
+                    .select('*')
+                    .eq('item_id', window.testItemId)
+                    .eq('category', 'variation');
+
+                if (error) throw error;
+
+                resultDiv.className = 'result ' + (variations.length > 0 ? 'success' : 'error');
+                resultDiv.innerHTML = `Found ${variations.length} variation(s) for item ${window.testItemId}:
+${JSON.stringify(variations, null, 2)}`;
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `Error: ${error.message}`;
+            }
+        }
+
+        async function testCafeCatalog() {
+            const resultDiv = document.getElementById('catalogResult');
+            try {
+                resultDiv.innerHTML = 'Testing cafe-catalog.js function...';
+                
+                // Use GET request with query parameters (correct format)
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=UWM');
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                
+                resultDiv.className = 'result success';
+                resultDiv.innerHTML = `Catalog function response:
+Total items: ${data.all_items ? data.all_items.length : 0}`;
+
+                // Look for the test item in the response
+                if (data.all_items) {
+                    const testItem = data.all_items.find(item => 
+                        item.name && item.name.includes('Hot & Cold Drinks')
+                    );
+                    
+                    if (testItem) {
+                        resultDiv.innerHTML += `
+
+Found test item in catalog:
+Name: ${testItem.name}
+Add-ons: ${testItem.add_ons ? testItem.add_ons.length : 0}
+Extras: ${testItem.extras ? testItem.extras.length : 0}
+Variations: ${testItem.add_ons ? testItem.add_ons.filter(a => a.category === 'variation').length : 0}
+
+Full test item data:
+${JSON.stringify(testItem, null, 2)}`;
+                    } else {
+                        resultDiv.innerHTML += `
+
+No test item found matching "Hot & Cold Drinks"
+
+Available items:
+${data.all_items.map(item => `- ${item.name}`).join('\n')}`;
+                    }
+                }
+
+                // Store catalog data for further testing
+                window.catalogData = data;
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `Error: ${error.message}`;
+            }
+        }
+
+        async function testKioskProcessing() {
+            const resultDiv = document.getElementById('kioskResult');
+            try {
+                resultDiv.innerHTML = 'Testing kiosk data processing...';
+                
+                // Use stored catalog data or fetch if not available
+                let catalogData = window.catalogData;
+                if (!catalogData) {
+                    const response = await fetch('/.netlify/functions/cafe-catalog?location=UWM');
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+                    catalogData = await response.json();
+                }
+                
+                // Find the test item
+                const testItem = catalogData.all_items?.find(item => 
+                    item.name && item.name.includes('Hot & Cold Drinks')
+                );
+
+                if (!testItem) {
+                    resultDiv.className = 'result error';
+                    resultDiv.innerHTML = `Test item not found in catalog response.
+
+Available items:
+${catalogData.all_items ? catalogData.all_items.map(item => `- ${item.name}`).join('\n') : 'No items found'}`;
+                    return;
+                }
+
+                // Process like the FIXED kiosk would (using catalog data directly)
+                const addOns = testItem.add_ons || [];
+                const extras = testItem.extras || [];
+                const variations = addOns.filter(addon => addon.category === 'variation');
+                const otherAddOns = addOns.filter(addon => addon.category !== 'variation');
+                
+                resultDiv.className = 'result success';
+                resultDiv.innerHTML = `Kiosk processing simulation (FIXED):
+
+Test Item: ${testItem.name}
+Total add-ons: ${addOns.length}
+- Variations: ${variations.length}
+- Other add-ons: ${otherAddOns.length}
+Total extras: ${extras.length}
+
+Would show modal? ${(addOns.length > 0 || extras.length > 0) ? 'YES' : 'NO'}
+
+Variations found:
+${variations.length > 0 ? JSON.stringify(variations, null, 2) : 'None'}
+
+Other add-ons:
+${otherAddOns.length > 0 ? JSON.stringify(otherAddOns, null, 2) : 'None'}
+
+Extras:
+${extras.length > 0 ? JSON.stringify(extras, null, 2) : 'None'}`;
+
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `Error: ${error.message}`;
+            }
+        }
+
+        async function createTestItem() {
+            const resultDiv = document.getElementById('createResult');
+            try {
+                resultDiv.innerHTML = 'Creating new test item with variations...';
+                
+                // Create a new test item
+                const itemData = {
+                    name: 'Debug Test Item - ' + Date.now(),
+                    description: 'Test item to verify variations flow',
+                    sku: 'TEST-' + Date.now()
+                };
+
+                const { data: newItem, error: itemError } = await supabase
+                    .from('cafe_items')
+                    .insert(itemData)
+                    .select()
+                    .single();
+
+                if (itemError) throw itemError;
+
+                // Add variations to the item
+                const variationData = [
+                    {
+                        item_id: newItem.id,
+                        name: 'Small Size',
+                        price_cents: 0,
+                        category: 'variation',
+                        is_active: true,
+                        display_order: 0
+                    },
+                    {
+                        item_id: newItem.id,
+                        name: 'Large Size',
+                        price_cents: 150, // $1.50
+                        category: 'variation',
+                        is_active: true,
+                        display_order: 1
+                    }
+                ];
+
+                const { error: variationError } = await supabase
+                    .from('item_add_ons')
+                    .insert(variationData);
+
+                if (variationError) throw variationError;
+
+                // Add location availability
+                const { data: locations } = await supabase
+                    .from('cafe_locations')
+                    .select('*');
+
+                if (locations && locations.length > 0) {
+                    const locationData = locations.map(loc => ({
+                        item_id: newItem.id,
+                        location_id: loc.id,
+                        price_cents: 500, // $5.00
+                        is_available: true
+                    }));
+
+                    await supabase
+                        .from('cafe_item_locations')
+                        .insert(locationData);
+                }
+
+                resultDiv.className = 'result success';
+                resultDiv.innerHTML = `Successfully created test item:
+
+Item ID: ${newItem.id}
+Name: ${newItem.name}
+Variations created: 2
+
+Now test this item in the kiosk to see if variations appear!`;
+
+                // Store the new item ID
+                window.newTestItemId = newItem.id;
+
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>

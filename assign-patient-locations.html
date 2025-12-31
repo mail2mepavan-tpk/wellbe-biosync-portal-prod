@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Assign Patient Locations</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/checkin-cloud-sync.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        .status { 
+            padding: 15px; 
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        .warning { background: #fff3cd; color: #856404; }
+        button { 
+            padding: 10px 20px; 
+            font-size: 16px; 
+            margin: 5px;
+            cursor: pointer;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        .location-btn { 
+            padding: 8px 16px; 
+            margin: 5px;
+            cursor: pointer;
+        }
+        .birmingham { background: #A47C5B; color: white; }
+        .berkley { background: #2196F3; color: white; }
+        .uwm { background: #4CAF50; color: white; }
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #f8f9fa; font-weight: bold; }
+        select { padding: 5px; }
+    </style>
+</head>
+<body>
+    <h1>Assign Locations to Existing Patients</h1>
+    
+    <div class="status warning">
+        <strong>Why do this?</strong> Your existing patients don't have locations assigned, so they all default to "Birmingham". 
+        This tool lets you assign the correct location to each patient.
+    </div>
+    
+    <div style="margin: 20px 0;">
+        <button onclick="loadAllPatients()">Load Today's Patients</button>
+        <button onclick="bulkAssignLocation('Birmingham')" class="location-btn birmingham">Assign All to Birmingham</button>
+        <button onclick="bulkAssignLocation('Berkley')" class="location-btn berkley">Assign All to Berkley</button>
+        <button onclick="bulkAssignLocation('UWM')" class="location-btn uwm">Assign All to UWM</button>
+    </div>
+    
+    <div id="results"></div>
+    
+    <div id="patientList"></div>
+    
+    <script>
+        let currentPatients = [];
+        
+        async function loadAllPatients() {
+            const results = document.getElementById('results');
+            const patientList = document.getElementById('patientList');
+            
+            results.innerHTML = '<div class="status info">Loading patients...</div>';
+            
+            try {
+                // Initialize cloud sync if needed
+                if (!window.checkinCloudSync.supabase) {
+                    await window.checkinCloudSync.initialize();
+                }
+                
+                // Get today's patients
+                const today = new Date().toISOString().split('T')[0];
+                const { data, error } = await window.checkinCloudSync.supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .order('time_in', { ascending: true });
+                
+                if (error) throw error;
+                
+                currentPatients = data || [];
+                
+                results.innerHTML = `<div class="status success">Found ${currentPatients.length} patients for today</div>`;
+                
+                // Display patients in a table
+                let html = '<table>';
+                html += '<tr><th>Name</th><th>Time</th><th>Current Location</th><th>New Location</th><th>Action</th></tr>';
+                
+                currentPatients.forEach(patient => {
+                    html += `
+                        <tr>
+                            <td>${patient.name}</td>
+                            <td>${patient.time_in}</td>
+                            <td>${patient.location || 'Not Set (Birmingham)'}</td>
+                            <td>
+                                <select id="location_${patient.id}">
+                                    <option value="Birmingham" ${(patient.location || 'Birmingham') === 'Birmingham' ? 'selected' : ''}>Birmingham</option>
+                                    <option value="Berkley" ${patient.location === 'Berkley' ? 'selected' : ''}>Berkley</option>
+                                    <option value="UWM" ${patient.location === 'UWM' ? 'selected' : ''}>UWM</option>
+                                </select>
+                            </td>
+                            <td>
+                                <button onclick="updatePatientLocation('${patient.id}')">Update</button>
+                            </td>
+                        </tr>
+                    `;
+                });
+                
+                html += '</table>';
+                html += '<br><button onclick="saveAllChanges()" style="background: #28a745; font-size: 18px; padding: 12px 24px;">Save All Changes</button>';
+                
+                patientList.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function updatePatientLocation(patientId) {
+            const newLocation = document.getElementById('location_' + patientId).value;
+            
+            try {
+                const { error } = await window.checkinCloudSync.supabase
+                    .from('patient_checkins')
+                    .update({ location: newLocation })
+                    .eq('id', patientId);
+                
+                if (error) throw error;
+                
+                // Update local display
+                const patient = currentPatients.find(p => p.id === patientId);
+                if (patient) patient.location = newLocation;
+                
+                alert('Updated location for this patient!');
+                
+            } catch (error) {
+                alert('Error updating location: ' + error.message);
+            }
+        }
+        
+        async function bulkAssignLocation(location) {
+            if (!currentPatients.length) {
+                alert('Please load patients first!');
+                return;
+            }
+            
+            if (!confirm(`Assign ALL ${currentPatients.length} patients to ${location}?`)) {
+                return;
+            }
+            
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status info">Updating all patients...</div>';
+            
+            try {
+                // Update all dropdowns
+                currentPatients.forEach(patient => {
+                    const select = document.getElementById('location_' + patient.id);
+                    if (select) select.value = location;
+                });
+                
+                // Update in database
+                const patientIds = currentPatients.map(p => p.id);
+                const { error } = await window.checkinCloudSync.supabase
+                    .from('patient_checkins')
+                    .update({ location: location })
+                    .in('id', patientIds);
+                
+                if (error) throw error;
+                
+                results.innerHTML = `<div class="status success">✅ All patients assigned to ${location}!</div>`;
+                
+                // Update local data
+                currentPatients.forEach(p => p.location = location);
+                
+            } catch (error) {
+                results.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function saveAllChanges() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status info">Saving all changes...</div>';
+            
+            try {
+                let updateCount = 0;
+                
+                for (const patient of currentPatients) {
+                    const newLocation = document.getElementById('location_' + patient.id).value;
+                    if (newLocation !== (patient.location || 'Birmingham')) {
+                        const { error } = await window.checkinCloudSync.supabase
+                            .from('patient_checkins')
+                            .update({ location: newLocation })
+                            .eq('id', patient.id);
+                        
+                        if (!error) updateCount++;
+                    }
+                }
+                
+                results.innerHTML = `<div class="status success">✅ Updated ${updateCount} patients!</div>`;
+                
+                setTimeout(() => {
+                    alert('All changes saved! The location filter will now work correctly.');
+                }, 500);
+                
+            } catch (error) {
+                results.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        // Auto-load on page open
+        window.onload = () => {
+            loadAllPatients();
+        };
+    </script>
+</body>
+</html>

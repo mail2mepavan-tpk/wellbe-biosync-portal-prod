@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Archive Diagnostic Tool - BeWell</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        .archive-item {
+            background: #e9ecef;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+            font-family: monospace;
+        }
+        .success { color: #28a745; }
+        .warning { color: #ffc107; }
+        .error { color: #dc3545; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #0056b3; }
+        .create-btn { background: #28a745; }
+        .create-btn:hover { background: #218838; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Front Desk Archive Diagnostic Tool</h1>
+        
+        <div class="section">
+            <h2>1. Check What Archives Exist</h2>
+            <button onclick="checkArchives()">Scan for Archives</button>
+            <button onclick="checkToday()">Check Today's Archive</button>
+            <div id="archiveList"></div>
+        </div>
+        
+        <div class="section">
+            <h2>2. Create Test Archive</h2>
+            <button class="create-btn" onclick="createTestArchive()">Create Archive for Today</button>
+            <button class="create-btn" onclick="createAccountingArchive()">Create Accounting Archive</button>
+            <div id="createResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>3. Storage Info</h2>
+            <button onclick="checkStorage()">Check Storage Status</button>
+            <div id="storageInfo"></div>
+        </div>
+        
+        <div class="section">
+            <h2>4. Archive Viewer Test</h2>
+            <button onclick="testArchiveViewer()">Test Archive Loading</button>
+            <div id="viewerTest"></div>
+        </div>
+    </div>
+
+    <script>
+        function checkArchives() {
+            const result = document.getElementById('archiveList');
+            result.innerHTML = '<h3>Scanning localStorage for archives...</h3>';
+            
+            const archiveKeys = [];
+            const archiveTypes = {
+                'accounting_archive_': 'Accounting Archive (Primary)',
+                'archive_': 'General Archive',
+                'daily_report_': 'Daily Report',
+                'accounting_export_': 'Accounting Export',
+                'accounting_final_': 'Final Accounting'
+            };
+            
+            // Scan all localStorage keys
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                for (let prefix in archiveTypes) {
+                    if (key && key.startsWith(prefix)) {
+                        archiveKeys.push({
+                            key: key,
+                            type: archiveTypes[prefix],
+                            date: key.replace(prefix, '')
+                        });
+                    }
+                }
+            }
+            
+            if (archiveKeys.length === 0) {
+                result.innerHTML += '<p class="error">❌ No archives found in localStorage!</p>';
+                result.innerHTML += '<p>This means either:</p>';
+                result.innerHTML += '<ul><li>No archives have been created on this device/browser</li>';
+                result.innerHTML += '<li>Archives were created on a different computer</li>';
+                result.innerHTML += '<li>Browser storage was cleared</li></ul>';
+            } else {
+                result.innerHTML += `<p class="success">✅ Found ${archiveKeys.length} archives:</p>`;
+                
+                // Group by date
+                const byDate = {};
+                archiveKeys.forEach(archive => {
+                    if (!byDate[archive.date]) {
+                        byDate[archive.date] = [];
+                    }
+                    byDate[archive.date].push(archive);
+                });
+                
+                // Display grouped
+                Object.keys(byDate).sort().reverse().forEach(date => {
+                    result.innerHTML += `<div class="archive-item">`;
+                    result.innerHTML += `<strong>Date: ${date}</strong><br>`;
+                    byDate[date].forEach(archive => {
+                        const data = localStorage.getItem(archive.key);
+                        const size = data ? (data.length / 1024).toFixed(1) : 0;
+                        result.innerHTML += `- ${archive.type}: ${archive.key} (${size} KB)<br>`;
+                    });
+                    result.innerHTML += `</div>`;
+                });
+            }
+        }
+        
+        function checkToday() {
+            const today = new Date().toISOString().split('T')[0];
+            const result = document.getElementById('archiveList');
+            result.innerHTML = `<h3>Checking archives for today (${today})...</h3>`;
+            
+            const keysToCheck = [
+                `accounting_archive_${today}`,
+                `archive_${today}`,
+                `daily_report_${today}`,
+                `accounting_export_${today}`,
+                `accounting_final_${today}`
+            ];
+            
+            let found = false;
+            keysToCheck.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    found = true;
+                    try {
+                        const parsed = JSON.parse(data);
+                        const recordCount = parsed.checkins ? parsed.checkins.length : 
+                                          parsed.length || 0;
+                        result.innerHTML += `<p class="success">✅ Found: ${key} with ${recordCount} records</p>`;
+                    } catch (e) {
+                        result.innerHTML += `<p class="warning">⚠️ Found: ${key} but couldn't parse</p>`;
+                    }
+                } else {
+                    result.innerHTML += `<p class="error">❌ Not found: ${key}</p>`;
+                }
+            });
+            
+            if (!found) {
+                result.innerHTML += '<p class="error"><strong>No archives found for today!</strong></p>';
+            }
+        }
+        
+        function createTestArchive() {
+            const today = new Date().toISOString().split('T')[0];
+            const testData = {
+                date: today,
+                location: 'Birmingham',
+                checkins: [
+                    {
+                        id: '123_test',
+                        name: 'Test Patient 1',
+                        reason: 'Chiropractic',
+                        dateIn: today,
+                        timeIn: '10:00 AM',
+                        location: 'Birmingham',
+                        status: 'completed'
+                    },
+                    {
+                        id: '124_test',
+                        name: 'Test Patient 2',
+                        reason: 'Massage',
+                        dateIn: today,
+                        timeIn: '11:00 AM',
+                        location: 'Birmingham',
+                        status: 'completed'
+                    }
+                ],
+                created: new Date().toISOString()
+            };
+            
+            const key = `archive_${today}`;
+            localStorage.setItem(key, JSON.stringify(testData));
+            
+            document.getElementById('createResult').innerHTML = 
+                `<p class="success">✅ Created test archive: ${key}</p>` +
+                `<pre>${JSON.stringify(testData, null, 2)}</pre>`;
+        }
+        
+        function createAccountingArchive() {
+            const today = new Date().toISOString().split('T')[0];
+            const testData = {
+                date: today,
+                location: 'Birmingham',
+                checkins: [
+                    {
+                        id: '125_test',
+                        name: 'Accounting Test Patient',
+                        phone: '555-0001',
+                        dateIn: today,
+                        timeIn: '09:00 AM',
+                        services: [
+                            {
+                                name: 'Chiropractic',
+                                practitioner: 'Dr. Cozzetto',
+                                amount: 65.00,
+                                paymentMethod: 'Card',
+                                tip: 0
+                            }
+                        ],
+                        totalAmount: 65.00,
+                        status: 'completed'
+                    }
+                ],
+                summary: {
+                    totalRevenue: 65.00,
+                    paymentBreakdown: {
+                        card: 65.00,
+                        cash: 0,
+                        check: 0
+                    }
+                },
+                created: new Date().toISOString()
+            };
+            
+            const key = `accounting_archive_${today}`;
+            localStorage.setItem(key, JSON.stringify(testData));
+            
+            document.getElementById('createResult').innerHTML = 
+                `<p class="success">✅ Created accounting archive: ${key}</p>` +
+                `<pre>${JSON.stringify(testData, null, 2)}</pre>`;
+        }
+        
+        function checkStorage() {
+            const result = document.getElementById('storageInfo');
+            let totalSize = 0;
+            let archiveSize = 0;
+            let archiveCount = 0;
+            
+            for (let key in localStorage) {
+                const value = localStorage[key];
+                const size = key.length + value.length;
+                totalSize += size;
+                
+                if (key.includes('archive') || key.includes('report')) {
+                    archiveSize += size;
+                    archiveCount++;
+                }
+            }
+            
+            result.innerHTML = `
+                <h3>Storage Status:</h3>
+                <p>Total localStorage used: ${(totalSize / 1024 / 1024).toFixed(2)} MB</p>
+                <p>Archive data: ${(archiveSize / 1024).toFixed(1)} KB (${archiveCount} items)</p>
+                <p>Available: ~${(5 - totalSize / 1024 / 1024).toFixed(2)} MB (typical 5MB limit)</p>
+            `;
+        }
+        
+        function testArchiveViewer() {
+            const result = document.getElementById('viewerTest');
+            const today = new Date().toISOString().split('T')[0];
+            
+            result.innerHTML = '<h3>Testing Archive Loading Logic...</h3>';
+            
+            // Simulate the archive viewer's loading logic
+            const dateKey = today;
+            const keysToTry = [
+                `accounting_archive_${dateKey}`,
+                `archive_${dateKey}`,
+                `daily_report_${dateKey}`,
+                `accounting_export_${dateKey}`,
+                `accounting_final_${dateKey}`
+            ];
+            
+            result.innerHTML += '<p>Archive viewer will check these keys in order:</p>';
+            
+            for (let key of keysToTry) {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    result.innerHTML += `<p class="success">✅ ${key} - FOUND (viewer will use this)</p>`;
+                    try {
+                        const parsed = JSON.parse(data);
+                        result.innerHTML += `<p>Contains: ${JSON.stringify(Object.keys(parsed))}</p>`;
+                        break; // Archive viewer stops at first match
+                    } catch (e) {
+                        result.innerHTML += `<p class="error">Parse error: ${e.message}</p>`;
+                    }
+                } else {
+                    result.innerHTML += `<p class="warning">❌ ${key} - not found</p>`;
+                }
+            }
+            
+            result.innerHTML += '<br><button onclick="window.open(\'archive-viewer.html\', \'_blank\')">Open Archive Viewer</button>';
+        }
+        
+        // Run initial check
+        checkArchives();
+    </script>
+</body>
+</html>

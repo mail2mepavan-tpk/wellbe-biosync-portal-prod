@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Production Integration Fix - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #A47C5B;
+        }
+        .info-box {
+            background: #f9f9f9;
+            padding: 20px;
+            border-radius: 4px;
+            border-left: 4px solid #A47C5B;
+            margin: 20px 0;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #8B6545;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .warning { color: orange; }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Production Integration Fix</h1>
+        
+        <div class="info-box">
+            <h2>⚠️ Important: Production vs Test Environment</h2>
+            <p><strong>Production Database:</strong> Your live patient data - DO NOT modify schema</p>
+            <p><strong>Test Database:</strong> Missing many columns - needs schema updates</p>
+            <p>This page helps identify what needs to be synced between environments.</p>
+        </div>
+
+        <button onclick="checkProduction()">Check Production Schema</button>
+        <button onclick="checkTest()">Check Test Schema</button>
+        <button onclick="compareSchemas()">Compare Schemas</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <script>
+        // Production config
+        const PROD_URL = 'https://nwiluirhbchjfmutvqov.supabase.co';
+        const PROD_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im53aWx1aXJoYmNoamZtdXR2cW92Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDU4NTQ4ODEsImV4cCI6MjAyMTQzMDg4MX0.-pKQE9EZ2sFqio3TJJCGqKa3n8JAB9YZvTHKxelr4LI';
+        
+        // Test config  
+        const TEST_URL = 'https://wxetegbitybszkdscdmi.supabase.co';
+        const TEST_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind4ZXRlZ2JpdHlic3prZHNjZG1pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Mjc0NDUxODUsImV4cCI6MjA0MzAyMTE4NX0.mJgmWMQDmU8x3OdFkIz6UqCV4h-GKJqICYA4vLBqhVU';
+
+        const resultsDiv = document.getElementById('results');
+        
+        async function getTableColumns(client, tableName) {
+            try {
+                const { data, error } = await client
+                    .from(tableName)
+                    .select('*')
+                    .limit(1);
+                
+                if (error) {
+                    return { error: error.message };
+                }
+                
+                if (data && data.length > 0) {
+                    return { columns: Object.keys(data[0]) };
+                } else {
+                    // Try insert empty object to get schema from error
+                    const { error: insertError } = await client
+                        .from(tableName)
+                        .insert({});
+                    
+                    if (insertError && insertError.message) {
+                        // Parse required fields from error message
+                        const match = insertError.message.match(/null value in column "(\w+)"/);
+                        if (match) {
+                            return { hint: `Table exists but empty. Required field: ${match[1]}` };
+                        }
+                    }
+                    return { columns: [], empty: true };
+                }
+            } catch (e) {
+                return { error: e.message };
+            }
+        }
+
+        async function checkProduction() {
+            resultsDiv.innerHTML = '<p>Checking production schema...</p>';
+            const prodClient = supabase.createClient(PROD_URL, PROD_KEY);
+            
+            let html = '<h2>Production Database Schema</h2>';
+            
+            // Check patient_check_ins
+            const checkins = await getTableColumns(prodClient, 'patient_check_ins');
+            html += '<h3>patient_check_ins table:</h3>';
+            if (checkins.error) {
+                html += `<p class="error">Error: ${checkins.error}</p>`;
+            } else if (checkins.columns) {
+                html += '<p class="success">Columns found: ' + checkins.columns.length + '</p>';
+                html += '<pre>' + JSON.stringify(checkins.columns, null, 2) + '</pre>';
+            }
+            
+            resultsDiv.innerHTML = html;
+        }
+
+        async function checkTest() {
+            resultsDiv.innerHTML = '<p>Checking test schema...</p>';
+            const testClient = supabase.createClient(TEST_URL, TEST_KEY);
+            
+            let html = '<h2>Test Database Schema</h2>';
+            
+            // Check patient_check_ins
+            const checkins = await getTableColumns(testClient, 'patient_check_ins');
+            html += '<h3>patient_check_ins table:</h3>';
+            if (checkins.error) {
+                html += `<p class="error">Error: ${checkins.error}</p>`;
+            } else if (checkins.columns) {
+                html += '<p class="success">Columns found: ' + checkins.columns.length + '</p>';
+                html += '<pre>' + JSON.stringify(checkins.columns, null, 2) + '</pre>';
+            }
+            
+            resultsDiv.innerHTML = html;
+        }
+
+        async function compareSchemas() {
+            resultsDiv.innerHTML = '<p>Comparing schemas...</p>';
+            
+            const prodClient = supabase.createClient(PROD_URL, PROD_KEY);
+            const testClient = supabase.createClient(TEST_URL, TEST_KEY);
+            
+            // Get columns for both
+            const prodCheckins = await getTableColumns(prodClient, 'patient_check_ins');
+            const testCheckins = await getTableColumns(testClient, 'patient_check_ins');
+            
+            let html = '<h2>Schema Comparison</h2>';
+            
+            if (prodCheckins.columns && testCheckins.columns) {
+                const prodCols = new Set(prodCheckins.columns);
+                const testCols = new Set(testCheckins.columns);
+                
+                // Find missing in test
+                const missingInTest = [...prodCols].filter(col => !testCols.has(col));
+                const missingInProd = [...testCols].filter(col => !prodCols.has(col));
+                
+                html += '<h3>patient_check_ins comparison:</h3>';
+                html += '<div class="info-box">';
+                html += '<p><strong>Production columns:</strong> ' + prodCheckins.columns.length + '</p>';
+                html += '<p><strong>Test columns:</strong> ' + testCheckins.columns.length + '</p>';
+                
+                if (missingInTest.length > 0) {
+                    html += '<p class="error"><strong>Missing in TEST:</strong></p>';
+                    html += '<pre>' + JSON.stringify(missingInTest, null, 2) + '</pre>';
+                    html += '<p>These columns need to be added to the test database!</p>';
+                }
+                
+                if (missingInProd.length > 0) {
+                    html += '<p class="warning"><strong>Extra in TEST:</strong></p>';
+                    html += '<pre>' + JSON.stringify(missingInProd, null, 2) + '</pre>';
+                }
+                html += '</div>';
+                
+                // Generate SQL to fix test
+                if (missingInTest.length > 0) {
+                    html += '<h3>SQL to fix test database:</h3>';
+                    html += '<pre>';
+                    html += '-- Add missing columns to test database\n';
+                    html += 'ALTER TABLE public.patient_check_ins\n';
+                    missingInTest.forEach((col, idx) => {
+                        html += `ADD COLUMN IF NOT EXISTS ${col} TEXT`;
+                        if (idx < missingInTest.length - 1) html += ',\n';
+                        else html += ';\n';
+                    });
+                    html += '</pre>';
+                }
+            }
+            
+            resultsDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

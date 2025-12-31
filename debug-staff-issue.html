@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Staff Database Diagnostic</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            margin: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            border: 1px solid #ddd;
+        }
+        .error { color: red; }
+        .success { color: green; }
+        .warning { color: orange; }
+        .info { color: blue; }
+        pre {
+            background: #f9f9f9;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <h1>Staff Database Diagnostic Tool</h1>
+    
+    <div class="section">
+        <h2>Database Connection Test</h2>
+        <div id="connection-status">Testing connection...</div>
+    </div>
+    
+    <div class="section">
+        <h2>Staff Table Schema</h2>
+        <button onclick="checkStaffSchema()">Check Staff Table Schema</button>
+        <div id="staff-schema"></div>
+    </div>
+    
+    <div class="section">
+        <h2>Staff Data</h2>
+        <button onclick="loadStaffData()">Load Staff Records</button>
+        <div id="staff-data"></div>
+    </div>
+    
+    <div class="section">
+        <h2>Console Logs</h2>
+        <div id="console-logs"></div>
+    </div>
+
+    <script src="/config.js"></script>
+    <script>
+        let supabaseClient;
+        let logs = [];
+        
+        // Override console.log to capture logs
+        const originalLog = console.log;
+        const originalError = console.error;
+        const originalWarn = console.warn;
+        
+        console.log = function(...args) {
+            logs.push({ type: 'log', time: new Date().toISOString(), args });
+            originalLog.apply(console, args);
+            updateConsoleLogs();
+        };
+        
+        console.error = function(...args) {
+            logs.push({ type: 'error', time: new Date().toISOString(), args });
+            originalError.apply(console, args);
+            updateConsoleLogs();
+        };
+        
+        console.warn = function(...args) {
+            logs.push({ type: 'warn', time: new Date().toISOString(), args });
+            originalWarn.apply(console, args);
+            updateConsoleLogs();
+        };
+        
+        function updateConsoleLogs() {
+            const container = document.getElementById('console-logs');
+            container.innerHTML = logs.slice(-20).map(log => {
+                const className = log.type === 'error' ? 'error' : log.type === 'warn' ? 'warning' : 'info';
+                return `<div class="${className}">[${log.time}] ${log.type.toUpperCase()}: ${log.args.join(' ')}</div>`;
+            }).join('');
+        }
+        
+        // Initialize Supabase
+        function initializeSupabase() {
+            try {
+                if (typeof SUPABASE_URL !== 'undefined' && typeof SUPABASE_ANON_KEY !== 'undefined') {
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                    document.getElementById('connection-status').innerHTML = '<span class="success">✅ Supabase initialized successfully (global constants)</span>';
+                    return true;
+                }
+                
+                if (typeof config !== 'undefined' && config.api && config.api.supabase) {
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(config.api.supabase.url, config.api.supabase.anonKey);
+                    document.getElementById('connection-status').innerHTML = '<span class="success">✅ Supabase initialized successfully (config object)</span>';
+                    return true;
+                }
+                
+                document.getElementById('connection-status').innerHTML = '<span class="error">❌ Failed to initialize Supabase - config not found</span>';
+                return false;
+            } catch (error) {
+                document.getElementById('connection-status').innerHTML = `<span class="error">❌ Error initializing Supabase: ${error.message}</span>`;
+                return false;
+            }
+        }
+        
+        // Wait for config to load
+        document.addEventListener('DOMContentLoaded', function() {
+            setTimeout(() => {
+                if (!initializeSupabase()) {
+                    // Try again after a delay
+                    setTimeout(() => {
+                        if (!initializeSupabase()) {
+                            document.getElementById('connection-status').innerHTML = '<span class="error">❌ Could not connect to database after multiple attempts</span>';
+                        }
+                    }, 2000);
+                }
+            }, 500);
+        });
+        
+        async function checkStaffSchema() {
+            if (!supabaseClient) {
+                document.getElementById('staff-schema').innerHTML = '<span class="error">Database not connected</span>';
+                return;
+            }
+            
+            try {
+                console.log('Checking staff table schema...');
+                
+                // Try to get the table structure by running a query with limit 0
+                const { data, error, count } = await supabaseClient
+                    .from('staff')
+                    .select('*', { count: 'exact' })
+                    .limit(0);
+                
+                if (error) {
+                    console.error('Staff schema check error:', error);
+                    document.getElementById('staff-schema').innerHTML = `
+                        <div class="error">❌ Error accessing staff table: ${error.message}</div>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    `;
+                    return;
+                }
+                
+                console.log('Staff table exists, total count:', count);
+                
+                // Try to get one record to see the actual columns
+                const { data: sampleData, error: sampleError } = await supabaseClient
+                    .from('staff')
+                    .select('*')
+                    .limit(1);
+                
+                if (sampleError) {
+                    console.error('Sample data error:', sampleError);
+                    document.getElementById('staff-schema').innerHTML = `
+                        <div class="warning">⚠️ Table exists but error getting sample: ${sampleError.message}</div>
+                        <div>Total records: ${count}</div>
+                    `;
+                    return;
+                }
+                
+                const columns = sampleData && sampleData.length > 0 ? Object.keys(sampleData[0]) : ['No data to show columns'];
+                
+                document.getElementById('staff-schema').innerHTML = `
+                    <div class="success">✅ Staff table accessible</div>
+                    <div><strong>Total records:</strong> ${count}</div>
+                    <div><strong>Columns detected:</strong></div>
+                    <pre>${columns.join('\n')}</pre>
+                    <div><strong>Sample record:</strong></div>
+                    <pre>${JSON.stringify(sampleData, null, 2)}</pre>
+                `;
+                
+            } catch (error) {
+                console.error('Schema check failed:', error);
+                document.getElementById('staff-schema').innerHTML = `
+                    <div class="error">❌ Schema check failed: ${error.message}</div>
+                    <pre>${JSON.stringify(error, null, 2)}</pre>
+                `;
+            }
+        }
+        
+        async function loadStaffData() {
+            if (!supabaseClient) {
+                document.getElementById('staff-data').innerHTML = '<span class="error">Database not connected</span>';
+                return;
+            }
+            
+            try {
+                console.log('Loading staff data...');
+                
+                const { data, error } = await supabaseClient
+                    .from('staff')
+                    .select('*')
+                    .order('name');
+                
+                if (error) {
+                    console.error('Staff data error:', error);
+                    document.getElementById('staff-data').innerHTML = `
+                        <div class="error">❌ Error loading staff: ${error.message}</div>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    `;
+                    return;
+                }
+                
+                console.log('Staff data loaded:', data);
+                
+                if (!data || data.length === 0) {
+                    document.getElementById('staff-data').innerHTML = `
+                        <div class="warning">⚠️ No staff records found in database</div>
+                        <div>The query succeeded but returned 0 results</div>
+                    `;
+                    return;
+                }
+                
+                document.getElementById('staff-data').innerHTML = `
+                    <div class="success">✅ Found ${data.length} staff members</div>
+                    <pre>${JSON.stringify(data, null, 2)}</pre>
+                `;
+                
+            } catch (error) {
+                console.error('Load staff failed:', error);
+                document.getElementById('staff-data').innerHTML = `
+                    <div class="error">❌ Load staff failed: ${error.message}</div>
+                    <pre>${JSON.stringify(error, null, 2)}</pre>
+                `;
+            }
+        }
+        
+        // Automatically run some checks
+        setTimeout(() => {
+            if (supabaseClient) {
+                checkStaffSchema();
+                loadStaffData();
+            }
+        }, 2000);
+    </script>
+</body>
+</html>

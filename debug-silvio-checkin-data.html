@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Silvio's Check-in Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 2rem; }
+        button { padding: 10px 20px; margin: 10px 5px; cursor: pointer; background: #3E5B3D; color: white; border: none; border-radius: 5px; }
+        .result { margin: 1rem 0; padding: 1rem; border: 1px solid #ddd; border-radius: 5px; }
+        .success { border-color: green; color: green; }
+        .error { border-color: red; color: red; }
+        .warning { border-color: orange; color: orange; }
+        .info { border-color: blue; color: blue; }
+        .checkin { background: #f9f9f9; padding: 10px; margin: 10px 0; border: 1px solid #ddd; border-radius: 5px; }
+        .recent { background: #e8f5e8; border-color: #4CAF50; }
+        .missing-data { background: #fff3cd; border-color: #ffecb5; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; font-size: 12px; }
+        .highlight { background: #ffeb3b; font-weight: bold; }
+        .test-record { background: #e3f2fd; border-color: #2196f3; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Debug Silvio's Check-in Data - Systematic Analysis</h1>
+    <p>Investigating why Silvio Cozzetto's check-in is missing phone number and Service 2 data</p>
+    
+    <button onclick="querySilvioToday()">1. Query Silvio's Records Today</button>
+    <button onclick="queryTestRecord()">2. Query ZZZ Test Record</button>
+    <button onclick="compareRecords()">3. Compare Silvio vs Test</button>
+    <button onclick="queryAllTodayCheckins()">4. All Today's Check-ins</button>
+    <button onclick="queryByExactName()">5. Query by Exact Name</button>
+    
+    <div id="results"></div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        let silvioRecords = [];
+        let testRecord = null;
+
+        async function querySilvioToday() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>🔍 Searching for Silvio\'s check-in records today...</p>';
+            
+            try {
+                const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
+                
+                // Query by multiple criteria to catch all possible records
+                const queries = [
+                    // Query 1: By name containing "Silvio"
+                    supabase
+                        .from('patient_check_ins')
+                        .select('*')
+                        .ilike('patient_name', '%silvio%')
+                        .gte('created_at', today)
+                        .order('created_at', { ascending: false }),
+                    
+                    // Query 2: By name containing "Cozzetto"  
+                    supabase
+                        .from('patient_check_ins')
+                        .select('*')
+                        .ilike('patient_name', '%cozzetto%')
+                        .gte('created_at', today)
+                        .order('created_at', { ascending: false }),
+                        
+                    // Query 3: By exact formatted name from dashboard
+                    supabase
+                        .from('patient_check_ins')
+                        .select('*')
+                        .eq('patient_name', 'Silvio Cozzetto')
+                        .gte('created_at', today)
+                        .order('created_at', { ascending: false }),
+                        
+                    // Query 4: By uppercase name (common in check-ins)
+                    supabase
+                        .from('patient_check_ins')
+                        .select('*')
+                        .eq('patient_name', 'SILVIO COZZETTO')
+                        .gte('created_at', today)
+                        .order('created_at', { ascending: false })
+                ];
+                
+                let allResults = [];
+                let html = `<div class="result info"><h3>📊 Silvio's Check-in Records for ${today}</h3></div>`;
+                
+                for (let i = 0; i < queries.length; i++) {
+                    const { data, error } = await queries[i];
+                    if (error) throw error;
+                    
+                    html += `<div class="result info"><h4>Query ${i + 1} Results (${['name LIKE silvio', 'name LIKE cozzetto', 'exact "Silvio Cozzetto"', 'exact "SILVIO COZZETTO"'][i]}):</h4>`;
+                    html += `<p>Found ${data.length} records</p></div>`;
+                    
+                    allResults = allResults.concat(data);
+                }
+                
+                // Remove duplicates by ID
+                const uniqueResults = allResults.filter((record, index, self) => 
+                    index === self.findIndex(r => r.id === record.id)
+                );
+                
+                silvioRecords = uniqueResults;
+                
+                html += `<div class="result ${uniqueResults.length > 0 ? 'success' : 'error'}">
+                    <h3>${uniqueResults.length > 0 ? '✅' : '❌'} Total Unique Records Found: ${uniqueResults.length}</h3>
+                </div>`;
+                
+                if (uniqueResults.length === 0) {
+                    html += `
+                        <div class="result error">
+                            <h3>❌ No Records Found</h3>
+                            <p>No check-in records found for Silvio today. This could mean:</p>
+                            <ul>
+                                <li>The check-in wasn't saved to database</li>
+                                <li>Different name format was used</li>
+                                <li>Data was saved to a different table</li>
+                                <li>Record was created yesterday but shows today in dashboard</li>
+                            </ul>
+                        </div>
+                    `;
+                } else {
+                    uniqueResults.forEach((record, index) => {
+                        const hasPhone = record.phone && record.phone.trim() !== '';
+                        const hasService2 = record.sub_service && record.sub_service.trim() !== '';
+                        const missingData = !hasPhone || !hasService2;
+                        
+                        html += `
+                            <div class="checkin ${missingData ? 'missing-data' : 'recent'}">
+                                <h4>🔍 Check-in Record #${index + 1} ${missingData ? '⚠️ MISSING DATA' : '✅ Complete'}</h4>
+                                <strong>ID:</strong> ${record.id}<br>
+                                <strong>Created:</strong> ${record.created_at}<br>
+                                <strong>Patient Name:</strong> <span class="highlight">${record.patient_name}</span><br>
+                                <strong>Phone:</strong> <span class="highlight ${hasPhone ? '' : 'error'}">${record.phone || 'MISSING ❌'}</span><br>
+                                <strong>Email:</strong> ${record.email || 'Not provided'}<br>
+                                <strong>Service Type:</strong> ${record.service_type || 'Not provided'}<br>
+                                <strong>Sub Service (Service 2):</strong> <span class="highlight ${hasService2 ? '' : 'error'}">${record.sub_service || 'MISSING ❌'}</span><br>
+                                <strong>Location:</strong> ${record.location || 'Not provided'}<br>
+                                <strong>Status:</strong> ${record.status || 'Not provided'}<br>
+                                <strong>First Visit:</strong> ${record.first_visit || 'Not provided'}<br>
+                                <strong>Source:</strong> ${record.source || 'Not provided'}<br>
+                                <strong>Master Patient ID:</strong> ${record.master_patient_id || 'Not linked'}<br>
+                                <details>
+                                    <summary>Full Record JSON</summary>
+                                    <pre>${JSON.stringify(record, null, 2)}</pre>
+                                </details>
+                            </div>
+                        `;
+                    });
+                }
+                
+                results.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Error</h3>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+
+        async function queryTestRecord() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>🔍 Searching for ZZZ TEST USER record...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .ilike('patient_name', '%ZZZ TEST%')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                testRecord = data.length > 0 ? data[0] : null;
+                
+                let html = `<div class="result info"><h3>🧪 ZZZ TEST USER Records</h3></div>`;
+                
+                if (data.length === 0) {
+                    html += `
+                        <div class="result error">
+                            <h3>❌ No Test Records Found</h3>
+                            <p>No ZZZ TEST USER records found in database.</p>
+                        </div>
+                    `;
+                } else {
+                    html += `<div class="result success"><h3>✅ Found ${data.length} Test Record(s)</h3></div>`;
+                    
+                    data.forEach((record, index) => {
+                        const hasPhone = record.phone && record.phone.trim() !== '';
+                        const hasService2 = record.sub_service && record.sub_service.trim() !== '';
+                        
+                        html += `
+                            <div class="checkin test-record">
+                                <h4>🧪 Test Record #${index + 1}</h4>
+                                <strong>ID:</strong> ${record.id}<br>
+                                <strong>Created:</strong> ${record.created_at}<br>
+                                <strong>Patient Name:</strong> <span class="highlight">${record.patient_name}</span><br>
+                                <strong>Phone:</strong> <span class="highlight ${hasPhone ? 'success' : 'error'}">${record.phone || 'MISSING'}</span><br>
+                                <strong>Email:</strong> ${record.email || 'Not provided'}<br>
+                                <strong>Service Type:</strong> ${record.service_type || 'Not provided'}<br>
+                                <strong>Sub Service (Service 2):</strong> <span class="highlight ${hasService2 ? 'success' : 'error'}">${record.sub_service || 'MISSING'}</span><br>
+                                <strong>Location:</strong> ${record.location || 'Not provided'}<br>
+                                <strong>Status:</strong> ${record.status || 'Not provided'}<br>
+                                <strong>Source:</strong> ${record.source || 'Not provided'}<br>
+                                <details>
+                                    <summary>Full Test Record JSON</summary>
+                                    <pre>${JSON.stringify(record, null, 2)}</pre>
+                                </details>
+                            </div>
+                        `;
+                    });
+                }
+                
+                results.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Error</h3>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+
+        async function compareRecords() {
+            if (silvioRecords.length === 0) {
+                alert('Please run "Query Silvio\'s Records Today" first');
+                return;
+            }
+            if (!testRecord) {
+                alert('Please run "Query ZZZ Test Record" first');
+                return;
+            }
+            
+            const results = document.getElementById('results');
+            const silvio = silvioRecords[0]; // Use most recent Silvio record
+            
+            let html = `<div class="result info"><h3>🔍 Comparison: Silvio vs ZZZ TEST USER</h3></div>`;
+            
+            const fields = ['patient_name', 'phone', 'email', 'service_type', 'sub_service', 'location', 'status', 'source', 'first_visit'];
+            
+            html += `
+                <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
+                    <tr style="background: #f0f0f0;">
+                        <th style="border: 1px solid #ddd; padding: 8px;">Field</th>
+                        <th style="border: 1px solid #ddd; padding: 8px;">Silvio's Record</th>
+                        <th style="border: 1px solid #ddd; padding: 8px;">Test Record</th>
+                        <th style="border: 1px solid #ddd; padding: 8px;">Status</th>
+                    </tr>
+            `;
+            
+            fields.forEach(field => {
+                const silvioValue = silvio[field] || '';
+                const testValue = testRecord[field] || '';
+                const isMissing = (field === 'phone' || field === 'sub_service') && !silvioValue;
+                const isWorking = (field === 'phone' || field === 'sub_service') && testValue;
+                
+                html += `
+                    <tr style="background: ${isMissing ? '#ffebee' : isWorking ? '#e8f5e8' : 'white'};">
+                        <td style="border: 1px solid #ddd; padding: 8px; font-weight: bold;">${field}</td>
+                        <td style="border: 1px solid #ddd; padding: 8px;">${silvioValue || '<span style="color: red;">MISSING</span>'}</td>
+                        <td style="border: 1px solid #ddd; padding: 8px;">${testValue || '<span style="color: red;">MISSING</span>'}</td>
+                        <td style="border: 1px solid #ddd; padding: 8px;">
+                            ${isMissing ? '❌ PROBLEM' : isWorking && silvioValue ? '✅ WORKING' : isWorking ? '⚠️ TEST OK' : '➖ N/A'}
+                        </td>
+                    </tr>
+                `;
+            });
+            
+            html += `</table>`;
+            
+            // Analysis
+            const silvioPhone = silvio.phone && silvio.phone.trim() !== '';
+            const silvioService2 = silvio.sub_service && silvio.sub_service.trim() !== '';
+            const testPhone = testRecord.phone && testRecord.phone.trim() !== '';
+            const testService2 = testRecord.sub_service && testRecord.sub_service.trim() !== '';
+            
+            html += `
+                <div class="result ${(!silvioPhone || !silvioService2) ? 'error' : 'success'}">
+                    <h3>🔬 Analysis Results</h3>
+                    <h4>Silvio's Record Issues:</h4>
+                    <ul>
+                        <li>Phone Number: ${silvioPhone ? '✅ Present' : '❌ MISSING'}</li>
+                        <li>Service 2 (sub_service): ${silvioService2 ? '✅ Present' : '❌ MISSING'}</li>
+                    </ul>
+                    <h4>Test Record Status:</h4>
+                    <ul>
+                        <li>Phone Number: ${testPhone ? '✅ Working' : '❌ Also missing'}</li>
+                        <li>Service 2 (sub_service): ${testService2 ? '✅ Working' : '❌ Also missing'}</li>
+                    </ul>
+                    <h4>Root Cause Analysis:</h4>
+                    ${!silvioPhone && testPhone ? '<p style="color: red;">📞 Phone capture is broken specifically for Silvio</p>' : ''}
+                    ${!silvioService2 && testService2 ? '<p style="color: red;">🔧 Service 2 capture is broken specifically for Silvio</p>' : ''}
+                    ${!silvioPhone && !testPhone ? '<p style="color: red;">📞 Phone capture is broken system-wide</p>' : ''}
+                    ${!silvioService2 && !testService2 ? '<p style="color: red;">🔧 Service 2 capture is broken system-wide</p>' : ''}
+                </div>
+            `;
+            
+            results.innerHTML = html;
+        }
+
+        async function queryAllTodayCheckins() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>🔍 Loading all check-ins from today...</p>';
+            
+            try {
+                const today = new Date().toISOString().split('T')[0];
+                
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .gte('created_at', today)
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                let html = `<div class="result info"><h3>📅 All Check-ins Today (${today})</h3><p>Total: ${data.length} records</p></div>`;
+                
+                if (data.length === 0) {
+                    html += `
+                        <div class="result warning">
+                            <h3>⚠️ No Check-ins Today</h3>
+                            <p>No check-in records found for today. This suggests:</p>
+                            <ul>
+                                <li>No one has checked in today</li>
+                                <li>Check-ins are being saved to a different table</li>
+                                <li>There's a timezone issue with date filtering</li>
+                            </ul>
+                        </div>
+                    `;
+                } else {
+                    data.forEach((record, index) => {
+                        const hasPhone = record.phone && record.phone.trim() !== '';
+                        const hasService2 = record.sub_service && record.sub_service.trim() !== '';
+                        const missingData = !hasPhone || !hasService2;
+                        const isSilvio = record.patient_name && record.patient_name.toLowerCase().includes('silvio');
+                        const isTest = record.patient_name && record.patient_name.toLowerCase().includes('zzz');
+                        
+                        html += `
+                            <div class="checkin ${missingData ? 'missing-data' : 'recent'} ${isSilvio ? 'highlight' : ''} ${isTest ? 'test-record' : ''}">
+                                <h4>${isSilvio ? '👤 SILVIO: ' : isTest ? '🧪 TEST: ' : ''}Record #${index + 1}</h4>
+                                <strong>Name:</strong> ${record.patient_name}<br>
+                                <strong>Phone:</strong> <span class="${hasPhone ? 'success' : 'error'}">${record.phone || 'MISSING ❌'}</span><br>
+                                <strong>Service 1:</strong> ${record.service_type || 'N/A'}<br>
+                                <strong>Service 2:</strong> <span class="${hasService2 ? 'success' : 'error'}">${record.sub_service || 'MISSING ❌'}</span><br>
+                                <strong>Location:</strong> ${record.location}<br>
+                                <strong>Created:</strong> ${record.created_at}<br>
+                                <strong>Source:</strong> ${record.source || 'N/A'}<br>
+                            </div>
+                        `;
+                    });
+                }
+                
+                results.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Error</h3>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+
+        async function queryByExactName() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>🔍 Searching by exact dashboard name format...</p>';
+            
+            try {
+                // Try multiple exact name formats that might appear in dashboard
+                const nameVariants = [
+                    'Silvio Cozzetto',
+                    'SILVIO COZZETTO', 
+                    'SILVIO cozzetto',
+                    'silvio cozzetto',
+                    'Silvio cozzetto',
+                    'COZZETTO, SILVIO',
+                    'Cozzetto, Silvio'
+                ];
+                
+                let allResults = [];
+                let html = `<div class="result info"><h3>🎯 Exact Name Matching Results</h3></div>`;
+                
+                for (const name of nameVariants) {
+                    const { data, error } = await supabase
+                        .from('patient_check_ins')
+                        .select('*')
+                        .eq('patient_name', name)
+                        .order('created_at', { ascending: false })
+                        .limit(5);
+                    
+                    if (error) throw error;
+                    
+                    if (data.length > 0) {
+                        html += `<div class="result success"><h4>✅ Found ${data.length} record(s) for "${name}"</h4></div>`;
+                        allResults = allResults.concat(data);
+                    } else {
+                        html += `<div class="result info"><h4>❌ No records for "${name}"</h4></div>`;
+                    }
+                }
+                
+                // Remove duplicates
+                const uniqueResults = allResults.filter((record, index, self) => 
+                    index === self.findIndex(r => r.id === record.id)
+                );
+                
+                if (uniqueResults.length > 0) {
+                    html += `<div class="result success"><h3>📊 Total Unique Records: ${uniqueResults.length}</h3></div>`;
+                    
+                    uniqueResults.forEach((record, index) => {
+                        const hasPhone = record.phone && record.phone.trim() !== '';
+                        const hasService2 = record.sub_service && record.sub_service.trim() !== '';
+                        
+                        html += `
+                            <div class="checkin recent">
+                                <h4>🔍 Record #${index + 1}</h4>
+                                <strong>Exact Name:</strong> "${record.patient_name}"<br>
+                                <strong>Phone:</strong> <span class="${hasPhone ? 'success' : 'error'}">${record.phone || 'MISSING ❌'}</span><br>
+                                <strong>Service 2:</strong> <span class="${hasService2 ? 'success' : 'error'}">${record.sub_service || 'MISSING ❌'}</span><br>
+                                <strong>Created:</strong> ${record.created_at}<br>
+                                <strong>Location:</strong> ${record.location}<br>
+                                <details>
+                                    <summary>Full Record</summary>
+                                    <pre>${JSON.stringify(record, null, 2)}</pre>
+                                </details>
+                            </div>
+                        `;
+                    });
+                } else {
+                    html += `
+                        <div class="result error">
+                            <h3>❌ No Exact Matches Found</h3>
+                            <p>None of the exact name variants matched any records.</p>
+                        </div>
+                    `;
+                }
+                
+                results.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Error</h3>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+    </script>
+</body>
+</html>

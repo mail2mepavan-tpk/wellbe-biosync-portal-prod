@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Fix Modifier Assignments</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        .warning { background: #fff3cd; color: #856404; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .button-group {
+            margin: 20px 0;
+        }
+        h1 {
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Fix Café Modifier Assignments</h1>
+        
+        <div class="status warning">
+            <strong>Problem:</strong> Modifier groups are not filtering correctly - all 21 groups show instead of just the 3 assigned ones.
+        </div>
+        
+        <div class="button-group">
+            <button onclick="checkAssignments()">1. Check Current Status</button>
+            <button onclick="fixAssignments()" id="fixBtn" disabled>2. Activate Assignments</button>
+            <button onclick="verifyFix()" id="verifyBtn" disabled>3. Test the Fix</button>
+        </div>
+        
+        <div id="output"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://rkoqgdveaztoozpuchep.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJrb3FnZHZlYXp0b296cHVjaGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzE4OTcxODMsImV4cCI6MjA0NzQ3MzE4M30.0TW-mj5t-dMLinFxx5mjL6O9_d5BU3lNVJyOHhtv52o5Q';
+        const { createClient } = window.supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseKey);
+        
+        let needsFix = false;
+        
+        function addStatus(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `status ${type}`;
+            div.innerHTML = message;
+            document.getElementById('output').appendChild(div);
+        }
+
+        function clearOutput() {
+            document.getElementById('output').innerHTML = '';
+        }
+
+        async function checkAssignments() {
+            clearOutput();
+            addStatus('🔍 Checking current modifier assignments...');
+
+            try {
+                // Get Acai Bowl
+                const { data: acaiItem } = await supabaseClient
+                    .from('cafe_items')
+                    .select('id, name')
+                    .like('name', '%Acai%')
+                    .single();
+
+                if (!acaiItem) {
+                    addStatus('❌ Acai Bowl not found!', 'error');
+                    return;
+                }
+
+                addStatus(`✅ Found: ${acaiItem.name} (ID: ${acaiItem.id})`, 'success');
+
+                // Get ALL assignments
+                const { data: assignments, error } = await supabaseClient
+                    .from('cafe_item_modifier_groups')
+                    .select(`
+                        *,
+                        cafe_modifier_groups(name)
+                    `)
+                    .eq('item_id', acaiItem.id);
+
+                if (error) {
+                    addStatus(`❌ Error: ${error.message}`, 'error');
+                    return;
+                }
+
+                if (!assignments || assignments.length === 0) {
+                    addStatus('❌ No modifier groups assigned to Acai Bowl!', 'error');
+                    addStatus('This item needs to have modifier groups assigned in the Item Manager.', 'warning');
+                    return;
+                }
+
+                addStatus(`Found ${assignments.length} modifier group assignments:`, 'info');
+                
+                let inactiveCount = 0;
+                assignments.forEach(a => {
+                    const groupName = a.cafe_modifier_groups?.name || 'Unknown';
+                    const status = a.is_active ? '✅ ACTIVE' : '❌ INACTIVE';
+                    if (!a.is_active) inactiveCount++;
+                    addStatus(`• ${groupName}: ${status} (sort: ${a.sort_order || 0})`);
+                });
+
+                // Check active assignments
+                const { data: activeOnly } = await supabaseClient
+                    .from('cafe_item_modifier_groups')
+                    .select('*')
+                    .eq('item_id', acaiItem.id)
+                    .eq('is_active', true);
+
+                addStatus(`<br><strong>Summary:</strong>`, 'info');
+                addStatus(`• Total assignments: ${assignments.length}`, 'info');
+                addStatus(`• Active assignments: ${activeOnly?.length || 0}`, activeOnly?.length > 0 ? 'success' : 'error');
+                addStatus(`• Inactive assignments: ${inactiveCount}`, inactiveCount > 0 ? 'error' : 'success');
+
+                if (inactiveCount > 0) {
+                    needsFix = true;
+                    document.getElementById('fixBtn').disabled = false;
+                    addStatus('<br><strong>⚠️ Found inactive assignments! Click "Activate Assignments" to fix.</strong>', 'warning');
+                } else if (activeOnly?.length === 3) {
+                    needsFix = false;
+                    document.getElementById('verifyBtn').disabled = false;
+                    addStatus('<br><strong>✅ All assignments are active! Click "Test the Fix" to verify.</strong>', 'success');
+                } else {
+                    addStatus('<br><strong>🤔 Assignments are active but count is wrong. Expected 3, found ' + activeOnly?.length + '</strong>', 'warning');
+                    document.getElementById('verifyBtn').disabled = false;
+                }
+
+            } catch (error) {
+                addStatus(`❌ Unexpected error: ${error.message}`, 'error');
+                console.error(error);
+            }
+        }
+
+        async function fixAssignments() {
+            clearOutput();
+            addStatus('🔧 Activating modifier assignments...');
+
+            try {
+                // Update ALL cafe_item_modifier_groups to be active
+                const { data: updated, error } = await supabaseClient
+                    .from('cafe_item_modifier_groups')
+                    .update({ is_active: true })
+                    .is('is_active', false)
+                    .select();
+
+                if (error) {
+                    addStatus(`❌ Error updating: ${error.message}`, 'error');
+                    return;
+                }
+
+                if (updated && updated.length > 0) {
+                    addStatus(`✅ Successfully activated ${updated.length} assignments!`, 'success');
+                } else {
+                    addStatus('ℹ️ No inactive assignments found to update.', 'info');
+                }
+
+                // Enable verify button
+                document.getElementById('verifyBtn').disabled = false;
+                addStatus('<br><strong>✅ Done! Click "Test the Fix" to verify the API response.</strong>', 'success');
+
+            } catch (error) {
+                addStatus(`❌ Unexpected error: ${error.message}`, 'error');
+                console.error(error);
+            }
+        }
+
+        async function verifyFix() {
+            clearOutput();
+            addStatus('🧪 Testing the API response...');
+
+            try {
+                // Test the API
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=Birmingham');
+                if (!response.ok) {
+                    throw new Error(`API returned ${response.status}`);
+                }
+                
+                const catalogData = await response.json();
+                
+                const acaiItem = catalogData.all_items?.find(item => 
+                    item.name.toLowerCase().includes('acai')
+                );
+
+                if (!acaiItem) {
+                    addStatus('❌ Acai Bowl not found in API response!', 'error');
+                    return;
+                }
+
+                const groupCount = Object.keys(acaiItem.modifier_groups || {}).length;
+                const groupNames = Object.keys(acaiItem.modifier_groups || {});
+
+                addStatus(`📋 API Response for "${acaiItem.name}":`, 'info');
+                addStatus(`• Modifier Groups Count: ${groupCount}`, groupCount === 3 ? 'success' : 'error');
+                addStatus(`• Groups Found: ${groupNames.join(', ')}`, 'info');
+
+                const expectedGroups = ['Add-On Bowl Topper', 'Bowl Base Add-Ins', 'Superfood Add-In'];
+                const hasAllExpected = expectedGroups.every(g => groupNames.includes(g));
+
+                if (groupCount === 3 && hasAllExpected) {
+                    addStatus('<br><strong>🎉 SUCCESS! Modifiers are now properly filtered!</strong>', 'success');
+                    addStatus('✅ Only showing the 3 assigned modifier groups', 'success');
+                    addStatus('✅ No longer showing all 21 groups', 'success');
+                } else if (groupCount === 21) {
+                    addStatus('<br><strong>❌ Still showing all 21 groups!</strong>', 'error');
+                    addStatus('The filtering is not working. This might be a code issue.', 'warning');
+                    
+                    // Show debug info
+                    addStatus('<br><details><summary>Click to see debug info</summary><pre>' + 
+                              JSON.stringify({
+                                  modifier_groups_count: groupCount,
+                                  groups_found: groupNames,
+                                  expected_groups: expectedGroups,
+                                  has_all_expected: hasAllExpected
+                              }, null, 2) + 
+                              '</pre></details>', 'info');
+                } else {
+                    addStatus(`<br><strong>⚠️ Unexpected result: Found ${groupCount} groups instead of 3</strong>`, 'warning');
+                }
+
+            } catch (error) {
+                addStatus(`❌ Error testing API: ${error.message}`, 'error');
+                console.error(error);
+            }
+        }
+
+        // Remove auth check - not needed
+    </script>
+</body>
+</html>

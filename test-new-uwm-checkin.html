@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test New UWM Check-in</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #218838;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧪 Test New UWM Check-in</h1>
+        
+        <div class="info">
+            <strong>Current Date & Time:</strong> <span id="currentDateTime"></span><br>
+            <strong>Total Check-ins in Storage:</strong> <span id="totalCount">0</span><br>
+            <strong>UWM Check-ins Today:</strong> <span id="uwmTodayCount">0</span>
+        </div>
+        
+        <button onclick="createTestCheckin()">Create Test UWM Check-in</button>
+        <button onclick="checkStorage()">Check Storage</button>
+        <button onclick="clearAll()">Clear All Data</button>
+        
+        <div id="results"></div>
+        
+        <h3>Current UWM Check-ins:</h3>
+        <div id="checkinsList"></div>
+    </div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        
+        function updateDateTime() {
+            const now = new Date();
+            document.getElementById('currentDateTime').textContent = 
+                `${now.toLocaleDateString('en-CA')} ${now.toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    second: '2-digit',
+                    hour12: true 
+                })}`;
+        }
+        
+        function updateCounts() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const uwmToday = allCheckins.filter(c => 
+                c.location === 'UWM' && (c.dateIn === today || c.date_in === today)
+            );
+            
+            document.getElementById('totalCount').textContent = allCheckins.length;
+            document.getElementById('uwmTodayCount').textContent = uwmToday.length;
+            
+            // Display UWM check-ins
+            displayCheckins(uwmToday);
+        }
+        
+        function displayCheckins(checkins) {
+            const listDiv = document.getElementById('checkinsList');
+            if (checkins.length === 0) {
+                listDiv.innerHTML = '<p>No UWM check-ins found for today.</p>';
+                return;
+            }
+            
+            let html = '<table><tr><th>Time</th><th>Name</th><th>ID</th><th>Date Fields</th></tr>';
+            checkins.forEach(c => {
+                html += `<tr>
+                    <td>${c.timeIn || c.check_in_time || 'N/A'}</td>
+                    <td>${c.name || c.patient_name || 'N/A'}</td>
+                    <td>${c.id}</td>
+                    <td>dateIn: ${c.dateIn}<br>date_in: ${c.date_in}</td>
+                </tr>`;
+            });
+            html += '</table>';
+            listDiv.innerHTML = html;
+        }
+        
+        function createTestCheckin() {
+            const now = new Date();
+            const testCheckin = {
+                id: 'UWM-TEST-' + Date.now(),
+                name: 'Test Patient ' + now.toLocaleTimeString(),
+                patient_name: 'Test Patient ' + now.toLocaleTimeString(),
+                phone: '248-555-' + Math.floor(Math.random() * 9000 + 1000),
+                location: 'UWM',
+                dateIn: today,
+                date_in: today,
+                timeIn: now.toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                check_in_time: now.toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                status: 'waiting',
+                reason: 'Chiropractic',
+                services: ['Chiropractic'],
+                source: 'Test',
+                timestamp: now.toISOString()
+            };
+            
+            // Get existing check-ins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            // Add new check-in
+            allCheckins.push(testCheckin);
+            
+            // Save to localStorage
+            try {
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                
+                // Also broadcast it
+                const broadcastKey = `broadcast_${Date.now()}_test`;
+                localStorage.setItem(broadcastKey, JSON.stringify({
+                    type: 'checkin_add',
+                    data: testCheckin,
+                    timestamp: now.toISOString(),
+                    location: 'UWM'
+                }));
+                
+                // Clean up broadcast after 5 seconds
+                setTimeout(() => localStorage.removeItem(broadcastKey), 5000);
+                
+                document.getElementById('results').innerHTML = 
+                    '<div class="success">✅ Test check-in created successfully!</div>' +
+                    '<pre>' + JSON.stringify(testCheckin, null, 2) + '</pre>';
+                
+                // Update counts
+                updateCounts();
+                
+            } catch (error) {
+                document.getElementById('results').innerHTML = 
+                    '<div class="error">❌ Error: ' + error.message + '</div>';
+            }
+        }
+        
+        function checkStorage() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const results = document.getElementById('results');
+            
+            results.innerHTML = '<h3>Storage Analysis:</h3>';
+            results.innerHTML += '<pre>Total entries: ' + allCheckins.length + '</pre>';
+            
+            // Group by location and date
+            const analysis = {};
+            allCheckins.forEach(c => {
+                const key = `${c.location || 'NO_LOC'} - ${c.dateIn || c.date_in || 'NO_DATE'}`;
+                analysis[key] = (analysis[key] || 0) + 1;
+            });
+            
+            results.innerHTML += '<h4>Breakdown:</h4>';
+            results.innerHTML += '<pre>' + JSON.stringify(analysis, null, 2) + '</pre>';
+            
+            // Show last 3 entries
+            if (allCheckins.length > 0) {
+                results.innerHTML += '<h4>Last 3 entries:</h4>';
+                results.innerHTML += '<pre>' + JSON.stringify(allCheckins.slice(-3), null, 2) + '</pre>';
+            }
+        }
+        
+        function clearAll() {
+            if (confirm('Clear all check-in data?')) {
+                localStorage.setItem('allCheckins', '[]');
+                updateCounts();
+                document.getElementById('results').innerHTML = 
+                    '<div class="info">All data cleared.</div>';
+            }
+        }
+        
+        // Initial setup
+        setInterval(updateDateTime, 1000);
+        updateDateTime();
+        updateCounts();
+    </script>
+</body>
+</html>

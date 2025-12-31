@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Check Variation Status</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #1e1e1e;
+            color: #fff;
+        }
+        .item {
+            background: #2d2d2d;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { color: #58ff58; }
+        .error { color: #ff5858; }
+        .warning { color: #ffd700; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #555;
+            padding: 8px;
+            text-align: left;
+        }
+        th { background: #3d3d3d; }
+    </style>
+</head>
+<body>
+    <h1>Checking Variation Status for Coffee Items</h1>
+    <div id="output"></div>
+
+    <script>
+        const supabaseUrl = 'https://rkoqgdveaztoozpuchep.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJrb3FnZHZlYXp0b296cHVjaGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzE4OTcxODMsImV4cCI6MjA0NzQ3MzE4M30.0TW-mj5t-dMLinFxx5mjL6O9_d5BU3lNVJyOHhtv52o5Q';
+        const { createClient } = window.supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseKey);
+
+        const output = document.getElementById('output');
+
+        async function check() {
+            output.innerHTML = '<h2>Checking all add-ons for coffee items...</h2>';
+
+            // Find all coffee items
+            const { data: coffeeItems, error: e1 } = await supabaseClient
+                .from('cafe_items')
+                .select('*')
+                .or('name.ilike.%coffee%,name.ilike.%drip%');
+
+            if (e1) {
+                output.innerHTML += `<div class="error">Error: ${e1.message}</div>`;
+                return;
+            }
+
+            for (const item of coffeeItems) {
+                output.innerHTML += `
+                    <div class="item">
+                        <h3>${item.name} (ID: ${item.id})</h3>
+                `;
+
+                // Get ALL add-ons, not filtered by is_active
+                const { data: allAddOns, error: e2 } = await supabaseClient
+                    .from('item_add_ons')
+                    .select('*')
+                    .eq('item_id', item.id)
+                    .order('category', { ascending: false });
+
+                if (allAddOns && allAddOns.length > 0) {
+                    output.innerHTML += '<table>';
+                    output.innerHTML += '<tr><th>Name</th><th>Category</th><th>Price</th><th>is_active</th><th>Status</th></tr>';
+                    
+                    for (const addon of allAddOns) {
+                        const statusClass = addon.is_active ? 'success' : 'error';
+                        const statusText = addon.is_active ? '✓ ACTIVE' : '✗ INACTIVE';
+                        
+                        output.innerHTML += `
+                            <tr>
+                                <td>${addon.name}</td>
+                                <td>${addon.category || 'null'}</td>
+                                <td>$${(addon.price_cents / 100).toFixed(2)}</td>
+                                <td class="${statusClass}">${addon.is_active}</td>
+                                <td class="${statusClass}">${statusText}</td>
+                            </tr>
+                        `;
+                    }
+                    
+                    output.innerHTML += '</table>';
+                    
+                    // Count variations
+                    const variations = allAddOns.filter(a => a.category === 'variation');
+                    const activeVariations = variations.filter(a => a.is_active);
+                    
+                    output.innerHTML += `<div class="warning">Variations: ${activeVariations.length} active / ${variations.length} total</div>`;
+                    
+                    if (variations.length > 0 && activeVariations.length === 0) {
+                        output.innerHTML += '<div class="error">⚠️ PROBLEM: Variations exist but are NOT ACTIVE!</div>';
+                    }
+                } else {
+                    output.innerHTML += '<div class="warning">No add-ons found</div>';
+                }
+
+                output.innerHTML += '</div>';
+            }
+
+            // Show the SQL to fix inactive variations
+            output.innerHTML += `
+                <div class="item">
+                    <h2>Fix SQL (if needed):</h2>
+                    <pre style="background:#000; padding:10px; overflow-x:auto">
+-- Activate all variations
+UPDATE item_add_ons 
+SET is_active = true 
+WHERE category = 'variation';
+
+-- Check the update
+SELECT name, category, is_active 
+FROM item_add_ons 
+WHERE category = 'variation';
+                    </pre>
+                </div>
+            `;
+        }
+
+        check();
+    </script>
+</body>
+</html>

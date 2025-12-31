@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Debug Accounting Analytics Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .section {
+            background: #f5f5f5;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+        }
+        .data-box {
+            background: white;
+            padding: 10px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .highlight {
+            background: yellow;
+            padding: 2px 4px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Debug Accounting Analytics Data</h1>
+    
+    <div class="section">
+        <h2>1. Check localStorage Data</h2>
+        <button onclick="checkLocalStorage()">Check localStorage</button>
+        <div id="localStorageResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. Check Supabase Data</h2>
+        <button onclick="checkSupabase()">Check Supabase Tables</button>
+        <div id="supabaseResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Compare Data</h2>
+        <button onclick="compareData()">Compare localStorage vs Supabase</button>
+        <div id="compareResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>4. Test Save Function</h2>
+        <button onclick="testSaveToDatabase()">Test Save Most Recent Data</button>
+        <div id="testResults"></div>
+    </div>
+
+    <script>
+        // Supabase client
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        function checkLocalStorage() {
+            const results = document.getElementById('localStorageResults');
+            results.innerHTML = '<h3>LocalStorage Accounting Data:</h3>';
+            
+            const accountingKeys = Object.keys(localStorage).filter(key => 
+                key.includes('accounting_final_') || 
+                key.includes('accounting_export_') || 
+                key.includes('accounting_review_')
+            ).sort();
+            
+            if (accountingKeys.length === 0) {
+                results.innerHTML += '<p class="error">No accounting data found in localStorage!</p>';
+                return;
+            }
+            
+            accountingKeys.forEach(key => {
+                const data = localStorage.getItem(key);
+                try {
+                    const parsed = JSON.parse(data);
+                    const summary = {
+                        key: key,
+                        date: parsed.date,
+                        location: parsed.location_name,
+                        patients: parsed.checkins?.length || 0,
+                        totalRevenue: 0,
+                        totalTips: 0,
+                        cafe_sales: parsed.cafe_sales || 0,
+                        retail_sales: parsed.retail_sales || 0
+                    };
+                    
+                    // Calculate totals
+                    if (parsed.checkins) {
+                        parsed.checkins.forEach(checkin => {
+                            Object.values(checkin.service_amounts || {}).forEach(amt => {
+                                summary.totalRevenue += parseFloat(amt) || 0;
+                            });
+                            Object.values(checkin.service_tips || {}).forEach(tip => {
+                                summary.totalTips += parseFloat(tip) || 0;
+                            });
+                        });
+                    }
+                    
+                    results.innerHTML += `
+                        <div class="data-box">
+                            <strong>${key}</strong><br>
+                            Date: <span class="highlight">${summary.date}</span> | 
+                            Location: ${summary.location || 'Not set'} | 
+                            Patients: ${summary.patients} | 
+                            Revenue: $${summary.totalRevenue.toFixed(2)} | 
+                            Tips: $${summary.totalTips.toFixed(2)} |
+                            Café: $${summary.cafe_sales.toFixed(2)} |
+                            Retail: $${summary.retail_sales.toFixed(2)}
+                            <br>
+                            <button onclick="viewFullData('${key}')">View Full Data</button>
+                            <button onclick="saveThisData('${key}')">Save This to Supabase</button>
+                        </div>
+                    `;
+                } catch (e) {
+                    results.innerHTML += `<div class="data-box error">Error parsing ${key}: ${e.message}</div>`;
+                }
+            });
+        }
+
+        async function checkSupabase() {
+            const results = document.getElementById('supabaseResults');
+            results.innerHTML = '<h3>Supabase Accounting Data:</h3>';
+            
+            try {
+                // Check daily entries
+                const { data: dailyEntries, error: dailyError } = await supabase
+                    .from('accounting_daily_entries')
+                    .select('*')
+                    .order('entry_date', { ascending: false })
+                    .limit(10);
+                
+                if (dailyError) {
+                    results.innerHTML += `<p class="error">Error fetching daily entries: ${dailyError.message}</p>`;
+                } else {
+                    results.innerHTML += `<h4>Daily Entries (${dailyEntries.length} found):</h4>`;
+                    if (dailyEntries.length === 0) {
+                        results.innerHTML += '<p class="error">No daily entries in database!</p>';
+                    } else {
+                        dailyEntries.forEach(entry => {
+                            results.innerHTML += `
+                                <div class="data-box">
+                                    Date: <span class="highlight">${entry.entry_date}</span> | 
+                                    Location: ${entry.location_name} | 
+                                    Patients: ${entry.total_patients} | 
+                                    Revenue: $${parseFloat(entry.total_service_revenue).toFixed(2)} | 
+                                    Tips: $${parseFloat(entry.total_tips).toFixed(2)} |
+                                    Grand Total: $${parseFloat(entry.grand_total).toFixed(2)}
+                                </div>
+                            `;
+                        });
+                    }
+                }
+                
+                // Check patient entries count
+                const { count: patientCount } = await supabase
+                    .from('accounting_patient_entries')
+                    .select('*', { count: 'exact', head: true });
+                
+                results.innerHTML += `<p>Total Patient Entries: ${patientCount || 0}</p>`;
+                
+                // Check service entries count
+                const { count: serviceCount } = await supabase
+                    .from('accounting_service_entries')
+                    .select('*', { count: 'exact', head: true });
+                
+                results.innerHTML += `<p>Total Service Entries: ${serviceCount || 0}</p>`;
+                
+            } catch (error) {
+                results.innerHTML += `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+
+        async function compareData() {
+            const results = document.getElementById('compareResults');
+            results.innerHTML = '<h3>Comparing Data:</h3>';
+            
+            // Get localStorage dates
+            const localDates = new Set();
+            Object.keys(localStorage)
+                .filter(key => key.startsWith('accounting_final_'))
+                .forEach(key => {
+                    const date = key.replace('accounting_final_', '');
+                    localDates.add(date);
+                });
+            
+            // Get Supabase dates
+            const { data: supabaseDates, error } = await supabase
+                .from('accounting_daily_entries')
+                .select('entry_date');
+            
+            const dbDates = new Set((supabaseDates || []).map(d => d.entry_date));
+            
+            results.innerHTML += '<h4>Dates in localStorage but NOT in Supabase:</h4>';
+            let missingCount = 0;
+            localDates.forEach(date => {
+                if (!dbDates.has(date)) {
+                    results.innerHTML += `<div class="data-box error">${date} - Missing from database!</div>`;
+                    missingCount++;
+                }
+            });
+            
+            if (missingCount === 0) {
+                results.innerHTML += '<p class="success">All localStorage dates exist in Supabase!</p>';
+            } else {
+                results.innerHTML += `<p class="error">${missingCount} dates missing from database!</p>`;
+            }
+            
+            results.innerHTML += '<h4>Dates in Supabase:</h4>';
+            Array.from(dbDates).sort().reverse().forEach(date => {
+                const inLocal = localDates.has(date);
+                results.innerHTML += `<div class="data-box ${inLocal ? 'success' : ''}">${date} ${inLocal ? '✓' : '(not in localStorage)'}</div>`;
+            });
+        }
+
+        function viewFullData(key) {
+            const data = localStorage.getItem(key);
+            const parsed = JSON.parse(data);
+            const modal = window.open('', 'data', 'width=800,height=600');
+            modal.document.write(`<pre>${JSON.stringify(parsed, null, 2)}</pre>`);
+        }
+
+        async function saveThisData(key) {
+            const data = localStorage.getItem(key);
+            if (!data) {
+                alert('No data found for ' + key);
+                return;
+            }
+            
+            try {
+                const parsed = JSON.parse(data);
+                
+                // Load accounting database integration if not loaded
+                if (!window.accountingDatabase) {
+                    const script = document.createElement('script');
+                    script.src = '/js/accounting-database-integration.js';
+                    document.head.appendChild(script);
+                    await new Promise(resolve => {
+                        script.onload = resolve;
+                    });
+                }
+                
+                // Save using the existing integration
+                const result = await window.accountingDatabase.saveToDatabase(parsed);
+                
+                if (result.success) {
+                    alert(`✅ Successfully saved ${key} to database!\nDaily Entry ID: ${result.dailyEntryId}`);
+                    // Refresh the Supabase results
+                    checkSupabase();
+                } else {
+                    alert(`❌ Failed to save: ${result.error}`);
+                }
+                
+            } catch (error) {
+                alert(`Error: ${error.message}`);
+                console.error('Save error:', error);
+            }
+        }
+
+        async function testSaveToDatabase() {
+            const results = document.getElementById('testResults');
+            results.innerHTML = '<h3>Testing Save Function:</h3>';
+            
+            // Find most recent accounting_final
+            const finalKeys = Object.keys(localStorage)
+                .filter(key => key.startsWith('accounting_final_'))
+                .sort()
+                .reverse();
+            
+            if (finalKeys.length === 0) {
+                results.innerHTML += '<p class="error">No accounting_final data found!</p>';
+                return;
+            }
+            
+            const mostRecent = finalKeys[0];
+            const data = JSON.parse(localStorage.getItem(mostRecent));
+            
+            results.innerHTML += `<p>Testing with: ${mostRecent}</p>`;
+            results.innerHTML += `<p>Date: ${data.date}, Location: ${data.location_name}, Patients: ${data.checkins?.length || 0}</p>`;
+            
+            try {
+                // Load accounting database integration if not loaded
+                if (!window.accountingDatabase) {
+                    const script = document.createElement('script');
+                    script.src = '/js/accounting-database-integration.js';
+                    document.head.appendChild(script);
+                    await new Promise(resolve => {
+                        script.onload = () => {
+                            results.innerHTML += '<p class="success">✓ Loaded accounting database integration</p>';
+                            resolve();
+                        };
+                    });
+                }
+                
+                results.innerHTML += '<p>Calling saveToDatabase()...</p>';
+                
+                // Add console logging
+                console.log('Data being saved:', data);
+                
+                const result = await window.accountingDatabase.saveToDatabase(data);
+                
+                if (result.success) {
+                    results.innerHTML += `<p class="success">✅ Success! Daily Entry ID: ${result.dailyEntryId}</p>`;
+                    if (result.skipped) {
+                        results.innerHTML += '<p>Note: Database save was skipped (tables may not exist)</p>';
+                    }
+                } else {
+                    results.innerHTML += `<p class="error">❌ Failed: ${result.error}</p>`;
+                    console.error('Full error:', result);
+                }
+                
+            } catch (error) {
+                results.innerHTML += `<p class="error">❌ Exception: ${error.message}</p>`;
+                console.error('Full exception:', error);
+            }
+        }
+
+        // Auto-run checks on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkLocalStorage();
+            checkSupabase();
+        });
+    </script>
+</body>
+</html>

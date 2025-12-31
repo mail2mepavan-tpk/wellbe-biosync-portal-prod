@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trace Export Data Bug</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .trace-section { background: #f8f9fa; padding: 15px; margin: 15px 0; border-radius: 5px; }
+        .error { border-left: 4px solid #dc3545; background: #f8d7da; }
+        .warning { border-left: 4px solid #ffc107; background: #fff3cd; }
+        .success { border-left: 4px solid #28a745; background: #d4edda; }
+        .info { border-left: 4px solid #17a2b8; background: #d1ecf1; }
+        pre { background: #f1f1f1; padding: 10px; border-radius: 3px; overflow-x: auto; font-size: 12px; }
+        button { background: #007bff; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin: 5px; }
+        button:hover { background: #0056b3; }
+        .data-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .data-box { background: white; border: 1px solid #ddd; padding: 15px; border-radius: 5px; }
+        h4 { margin: 0 0 10px 0; color: #333; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Trace Export Data Bug - Why Berkley Keeps Coming Back</h1>
+    
+    <div class="trace-section warning">
+        <h3>⚠️ The Mystery</h3>
+        <p>You used the fix tool → it worked → but then going back shows Berkley again. This means:</p>
+        <ul>
+            <li>There's persistent Berkley data somewhere that keeps overwriting</li>
+            <li>The export process is pulling from the wrong source</li>
+            <li>Multiple localStorage keys are conflicting</li>
+        </ul>
+    </div>
+    
+    <button onclick="traceAllDataSources()">🔍 Trace All Data Sources</button>
+    <button onclick="findBerkleyContamination()">🦠 Find Berkley Contamination</button>
+    <button onclick="showExportFlow()">📊 Show Export Data Flow</button>
+    <button onclick="cleanAndVerify()">🧹 Clean & Verify</button>
+    
+    <div id="results"></div>
+    
+    <script>
+        function log(title, content, type = 'info') {
+            const results = document.getElementById('results');
+            const section = document.createElement('div');
+            section.className = `trace-section ${type}`;
+            section.innerHTML = `<h4>${title}</h4>${content}`;
+            results.appendChild(section);
+        }
+        
+        function traceAllDataSources() {
+            document.getElementById('results').innerHTML = '';
+            const date = '2025-09-05';
+            
+            log('📅 Checking All Data Sources for ' + date, '');
+            
+            // Check all possible localStorage keys
+            const patterns = [
+                'accounting_export_',
+                'accounting_final_',
+                'accounting_review_',
+                'accounting_archive_',
+                'allCheckins',
+                'savedFrontDeskData_'
+            ];
+            
+            const foundKeys = {};
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.includes(date)) {
+                    try {
+                        const data = JSON.parse(localStorage.getItem(key));
+                        foundKeys[key] = {
+                            hasData: !!data,
+                            checkinCount: data.checkins ? data.checkins.length : 0,
+                            location: data.location || 'Not specified',
+                            locationName: data.location_name || 'Not specified',
+                            firstPatient: data.checkins && data.checkins[0] ? data.checkins[0].patient_name : 'None',
+                            patientLocations: data.checkins ? [...new Set(data.checkins.map(c => c.location))].join(', ') : 'None'
+                        };
+                    } catch (e) {
+                        foundKeys[key] = { error: e.message };
+                    }
+                }
+            }
+            
+            // Also check allCheckins
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const todayCheckins = allCheckins.filter(c => c.dateIn === date);
+                foundKeys['allCheckins'] = {
+                    totalCount: allCheckins.length,
+                    todayCount: todayCheckins.length,
+                    locations: [...new Set(todayCheckins.map(c => c.location))].join(', ')
+                };
+            } catch (e) {
+                foundKeys['allCheckins'] = { error: e.message };
+            }
+            
+            // Display findings
+            let html = '<div class="data-grid">';
+            Object.entries(foundKeys).forEach(([key, info]) => {
+                const isContaminated = JSON.stringify(info).includes('Berkley');
+                html += `<div class="data-box ${isContaminated ? 'style="border-color: #dc3545;"' : ''}">
+                    <h4>${key}</h4>
+                    <pre>${JSON.stringify(info, null, 2)}</pre>
+                </div>`;
+            });
+            html += '</div>';
+            
+            log('📊 Found Data Sources', html);
+        }
+        
+        function findBerkleyContamination() {
+            document.getElementById('results').innerHTML = '';
+            
+            log('🦠 Searching for Berkley Contamination...', '');
+            
+            const contaminated = [];
+            
+            // Search all localStorage
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                const value = localStorage.getItem(key);
+                
+                if (value && value.includes('Berkley')) {
+                    // Try to parse and get more details
+                    let details = 'Raw string contains Berkley';
+                    try {
+                        const parsed = JSON.parse(value);
+                        if (parsed.location === 'Berkley' || parsed.location_name === 'Berkley') {
+                            details = `Location field = '${parsed.location || parsed.location_name}'`;
+                        }
+                        if (parsed.checkins) {
+                            const berkleyCount = parsed.checkins.filter(c => c.location === 'Berkley').length;
+                            if (berkleyCount > 0) {
+                                details += `, ${berkleyCount} Berkley patients`;
+                            }
+                        }
+                    } catch (e) {
+                        // Not JSON, just contains string
+                    }
+                    
+                    contaminated.push({ key, details });
+                }
+            }
+            
+            if (contaminated.length === 0) {
+                log('✅ No Berkley Contamination Found', 'All localStorage is clean!', 'success');
+            } else {
+                let html = '<ul>';
+                contaminated.forEach(item => {
+                    html += `<li><strong>${item.key}</strong>: ${item.details}</li>`;
+                });
+                html += '</ul>';
+                html += `<button onclick="removeContamination()">🗑️ Remove All Berkley Data</button>`;
+                
+                log(`⚠️ Found ${contaminated.length} Contaminated Keys`, html, 'warning');
+            }
+        }
+        
+        function showExportFlow() {
+            document.getElementById('results').innerHTML = '';
+            
+            log('📊 Export Data Flow Analysis', `
+                <h4>The Export Flow:</h4>
+                <ol>
+                    <li><strong>Front Desk</strong> → Saves to <code>accounting_export_YYYY-MM-DD</code></li>
+                    <li><strong>Export Review</strong> → Reads from <code>accounting_export_YYYY-MM-DD</code></li>
+                    <li><strong>Export Review</strong> → Saves to <code>accounting_final_YYYY-MM-DD</code></li>
+                    <li><strong>Daily Entry</strong> → Reads from <code>accounting_final_YYYY-MM-DD</code></li>
+                </ol>
+                
+                <h4>Possible Contamination Points:</h4>
+                <ul>
+                    <li>🔴 <strong>Old export data persisting</strong> - Previous Berkley export not cleared</li>
+                    <li>🔴 <strong>Location mismatch</strong> - Front Desk saving with wrong location</li>
+                    <li>🔴 <strong>Export Review caching</strong> - Loading old data on page refresh</li>
+                    <li>🔴 <strong>Hardcoded values</strong> - Some part of code has Berkley hardcoded</li>
+                </ul>
+                
+                <h4>The "24 check-ins for Berkley" Message:</h4>
+                <p>This specific message suggests there's OLD Berkley data with 24 patients that keeps getting loaded instead of your new UWM data.</p>
+            `);
+        }
+        
+        function removeContamination() {
+            const removed = [];
+            
+            // Remove all keys containing Berkley data
+            const keysToCheck = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                keysToCheck.push(localStorage.key(i));
+            }
+            
+            keysToCheck.forEach(key => {
+                const value = localStorage.getItem(key);
+                if (value && value.includes('Berkley')) {
+                    localStorage.removeItem(key);
+                    removed.push(key);
+                }
+            });
+            
+            log(`🗑️ Removed ${removed.length} Contaminated Keys`, removed.join('<br>'), 'success');
+            
+            setTimeout(() => findBerkleyContamination(), 1000);
+        }
+        
+        function cleanAndVerify() {
+            document.getElementById('results').innerHTML = '';
+            
+            log('🧹 Deep Clean & Verification', '');
+            
+            // Step 1: Remove all accounting data for 2025-09-05
+            const date = '2025-09-05';
+            const removed = [];
+            
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.includes(date) && key.includes('accounting')) {
+                    keysToRemove.push(key);
+                }
+            }
+            
+            keysToRemove.forEach(key => {
+                localStorage.removeItem(key);
+                removed.push(key);
+            });
+            
+            log(`✅ Cleaned ${removed.length} Keys`, removed.join('<br>'), 'success');
+            
+            // Step 2: Verify clean state
+            setTimeout(() => {
+                let html = `
+                    <p>✅ All accounting data for ${date} has been removed.</p>
+                    <p>Now you can:</p>
+                    <ol>
+                        <li>Go to Front Desk Dashboard (UWM)</li>
+                        <li>Click "Send to Accounting Analytics"</li>
+                        <li>It should create fresh UWM data without Berkley contamination</li>
+                    </ol>
+                `;
+                log('🎯 Next Steps', html, 'info');
+            }, 500);
+        }
+        
+        // Auto-run trace on load
+        window.addEventListener('load', traceAllDataSources);
+    </script>
+</body>
+</html>

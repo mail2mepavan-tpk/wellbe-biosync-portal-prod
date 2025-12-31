@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Modifier Structure</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <style>
+        body { 
+            font-family: monospace; 
+            padding: 20px; 
+            background: #f5f5f5; 
+        }
+        .section { 
+            background: white; 
+            margin: 20px 0; 
+            padding: 20px; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .error { 
+            color: red; 
+            background: #fee; 
+            padding: 10px; 
+            border-radius: 4px; 
+        }
+        .success { 
+            color: green; 
+            background: #efe; 
+            padding: 10px; 
+            border-radius: 4px; 
+        }
+        pre { 
+            background: #f8f8f8; 
+            padding: 15px; 
+            border-radius: 4px; 
+            overflow-x: auto; 
+            white-space: pre-wrap; 
+        }
+        .stats { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
+            gap: 15px; 
+            margin: 20px 0; 
+        }
+        .stat { 
+            background: #e3f2fd; 
+            padding: 15px; 
+            border-radius: 6px; 
+            text-align: center; 
+        }
+        .stat-number { 
+            font-size: 2rem; 
+            font-weight: bold; 
+            color: #1976d2; 
+        }
+        .stat-label { 
+            color: #666; 
+            margin-top: 5px; 
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Debug Modifier Structure</h1>
+    <p>Checking why your Square imported modifiers aren't showing up...</p>
+
+    <div class="section">
+        <h2>Database Tables Check</h2>
+        <div id="tablesCheck">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Statistics</h2>
+        <div class="stats" id="stats">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Sample Items with Modifiers</h2>
+        <div id="sampleItems">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Sample Modifiers</h2>
+        <div id="sampleModifiers">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Item-Modifier Linkage</h2>
+        <div id="itemModifiers">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Catalog API Test</h2>
+        <div id="catalogTest">Loading...</div>
+    </div>
+
+    <script>
+        let supabase;
+
+        async function initialize() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                await runDiagnostics();
+            } else {
+                document.getElementById('tablesCheck').innerHTML = '<div class="error">Supabase configuration not found</div>';
+            }
+        }
+
+        async function runDiagnostics() {
+            await checkTables();
+            await getStats();
+            await getSampleItems();
+            await getSampleModifiers();
+            await getItemModifiers();
+            await testCatalogAPI();
+        }
+
+        async function checkTables() {
+            const div = document.getElementById('tablesCheck');
+            try {
+                const tables = [
+                    'cafe_items',
+                    'cafe_modifiers', 
+                    'cafe_item_modifiers',
+                    'cafe_categories',
+                    'cafe_locations',
+                    'cafe_item_locations'
+                ];
+
+                let html = '<h3>Table Structure Check:</h3>';
+                
+                for (const table of tables) {
+                    try {
+                        const { data, error } = await supabase.from(table).select('*').limit(1);
+                        if (error) {
+                            html += `<div class="error">❌ ${table}: ${error.message}</div>`;
+                        } else {
+                            html += `<div class="success">✅ ${table}: Exists</div>`;
+                        }
+                    } catch (err) {
+                        html += `<div class="error">❌ ${table}: ${err.message}</div>`;
+                    }
+                }
+
+                div.innerHTML = html;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error checking tables: ${err.message}</div>`;
+            }
+        }
+
+        async function getStats() {
+            const div = document.getElementById('stats');
+            try {
+                const stats = {};
+                
+                const { data: items } = await supabase.from('cafe_items').select('id').eq('is_active', true);
+                stats.items = items?.length || 0;
+
+                const { data: modifiers } = await supabase.from('cafe_modifiers').select('id').eq('is_active', true);
+                stats.modifiers = modifiers?.length || 0;
+
+                const { data: itemMods } = await supabase.from('cafe_item_modifiers').select('id');
+                stats.itemModifiers = itemMods?.length || 0;
+
+                const { data: categories } = await supabase.from('cafe_categories').select('id');
+                stats.categories = categories?.length || 0;
+
+                const { data: locations } = await supabase.from('cafe_locations').select('id');
+                stats.locations = locations?.length || 0;
+
+                div.innerHTML = `
+                    <div class="stat">
+                        <div class="stat-number">${stats.items}</div>
+                        <div class="stat-label">Active Items</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-number">${stats.modifiers}</div>
+                        <div class="stat-label">Active Modifiers</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-number">${stats.itemModifiers}</div>
+                        <div class="stat-label">Item-Modifier Links</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-number">${stats.categories}</div>
+                        <div class="stat-label">Categories</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-number">${stats.locations}</div>
+                        <div class="stat-label">Locations</div>
+                    </div>
+                `;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error getting stats: ${err.message}</div>`;
+            }
+        }
+
+        async function getSampleItems() {
+            const div = document.getElementById('sampleItems');
+            try {
+                const { data, error } = await supabase
+                    .from('cafe_items')
+                    .select('id, name, sku, description')
+                    .eq('is_active', true)
+                    .limit(5);
+
+                if (error) throw error;
+
+                div.innerHTML = `<h3>Sample Items:</h3><pre>${JSON.stringify(data, null, 2)}</pre>`;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error getting sample items: ${err.message}</div>`;
+            }
+        }
+
+        async function getSampleModifiers() {
+            const div = document.getElementById('sampleModifiers');
+            try {
+                const { data, error } = await supabase
+                    .from('cafe_modifiers')
+                    .select('id, name, group_name, price_delta_cents, is_active')
+                    .eq('is_active', true)
+                    .limit(10);
+
+                if (error) throw error;
+
+                div.innerHTML = `<h3>Sample Modifiers:</h3><pre>${JSON.stringify(data, null, 2)}</pre>`;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error getting sample modifiers: ${err.message}</div>`;
+            }
+        }
+
+        async function getItemModifiers() {
+            const div = document.getElementById('itemModifiers');
+            try {
+                const { data, error } = await supabase
+                    .from('cafe_item_modifiers')
+                    .select(`
+                        id,
+                        item_id,
+                        modifier_id,
+                        required,
+                        min_select,
+                        max_select,
+                        cafe_items(name),
+                        cafe_modifiers(name, group_name)
+                    `)
+                    .limit(10);
+
+                if (error) throw error;
+
+                div.innerHTML = `<h3>Item-Modifier Links:</h3><pre>${JSON.stringify(data, null, 2)}</pre>`;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error getting item-modifier links: ${err.message}</div>`;
+            }
+        }
+
+        async function testCatalogAPI() {
+            const div = document.getElementById('catalogTest');
+            try {
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=Birmingham');
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${data.error || 'Unknown error'}`);
+                }
+
+                // Check if any items have modifier groups
+                const itemsWithModifiers = data.all_items?.filter(item => 
+                    item.modifier_groups && Object.keys(item.modifier_groups).length > 0
+                ) || [];
+
+                div.innerHTML = `
+                    <h3>Catalog API Response:</h3>
+                    <p><strong>Total Items:</strong> ${data.all_items?.length || 0}</p>
+                    <p><strong>Items with Modifiers:</strong> ${itemsWithModifiers.length}</p>
+                    <p><strong>Categories:</strong> ${data.categories?.length || 0}</p>
+                    
+                    <h4>Sample Item with Modifiers:</h4>
+                    <pre>${JSON.stringify(itemsWithModifiers[0] || 'None found', null, 2)}</pre>
+                `;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error testing catalog API: ${err.message}</div>`;
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', initialize);
+    </script>
+</body>
+</html>

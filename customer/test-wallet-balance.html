@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Wallet Balance</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        
+        .test-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        input {
+            width: 100%;
+            padding: 0.75rem;
+            margin-bottom: 1rem;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+        
+        button {
+            width: 100%;
+            padding: 0.75rem;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 1rem;
+            margin-bottom: 0.5rem;
+        }
+        
+        button:hover {
+            background: #5a5cb8;
+        }
+        
+        .result {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .result.success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #10b981;
+        }
+        
+        .result.error {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #ef4444;
+        }
+        
+        .result.info {
+            background: #e0e7ff;
+            color: #3730a3;
+            border: 1px solid #6366f1;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Wallet Balance Lookup</h1>
+    
+    <div class="test-card">
+        <h2>Test Wallet Balance via Quote API</h2>
+        <input type="text" id="cardNumber" placeholder="Card Number" value="6034 7100 0000 8918">
+        <input type="password" id="pin" placeholder="PIN" value="1234">
+        <button onclick="testQuoteBalance()">
+            <i class="fas fa-search"></i> Check Balance via Quote
+        </button>
+        <div id="quoteResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Test Direct Database Balance</h2>
+        <input type="text" id="patientId" placeholder="Patient ID" value="e0e4b5f3-8a83-4c86-8c74-c08b82c079f0">
+        <button onclick="testDirectBalance()">
+            <i class="fas fa-database"></i> Check Balance Direct
+        </button>
+        <div id="directResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Test Wallet Summary RPC</h2>
+        <button onclick="testWalletSummaryRPC()">
+            <i class="fas fa-cog"></i> Test get_wallet_summary RPC
+        </button>
+        <div id="rpcResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Check All Wallet Tables</h2>
+        <button onclick="checkAllTables()">
+            <i class="fas fa-list"></i> Check All Tables
+        </button>
+        <div id="tablesResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <script>
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function testQuoteBalance() {
+            const cardNumber = document.getElementById('cardNumber').value.replace(/\s/g, '');
+            const pin = document.getElementById('pin').value;
+            const resultDiv = document.getElementById('quoteResult');
+            
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Testing quote API...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/pos-wallet-quote-v2', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        wallet_number: cardNumber,
+                        pin: pin,
+                        order_total_cents: 100,
+                        context: 'test'
+                    })
+                });
+                
+                const text = await response.text();
+                resultDiv.textContent = 'Response Status: ' + response.status + '\n\n';
+                
+                try {
+                    const json = JSON.parse(text);
+                    resultDiv.textContent += JSON.stringify(json, null, 2);
+                    resultDiv.className = response.ok && json.success ? 'result success' : 'result error';
+                } catch (e) {
+                    resultDiv.textContent += 'Response Text:\n' + text;
+                    resultDiv.className = 'result error';
+                }
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+        
+        async function testDirectBalance() {
+            const patientId = document.getElementById('patientId').value;
+            const resultDiv = document.getElementById('directResult');
+            
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Checking direct database...';
+            
+            try {
+                // Get wallet account
+                const { data: wallet, error: walletError } = await supabase
+                    .from('wallet_accounts')
+                    .select('*')
+                    .eq('patient_id', patientId)
+                    .single();
+                
+                if (walletError) {
+                    throw new Error('Wallet error: ' + walletError.message);
+                }
+                
+                if (!wallet) {
+                    throw new Error('No wallet found for patient');
+                }
+                
+                // Get wallet balances
+                const { data: balance, error: balanceError } = await supabase
+                    .from('wallet_balances')
+                    .select('*')
+                    .eq('wallet_id', wallet.id)
+                    .single();
+                
+                if (balanceError) {
+                    throw new Error('Balance error: ' + balanceError.message);
+                }
+                
+                // Get wallet transactions
+                const { data: transactions, error: txError } = await supabase
+                    .from('wallet_transactions')
+                    .select('*')
+                    .eq('wallet_id', wallet.id)
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                resultDiv.className = 'result success';
+                resultDiv.textContent = 'Wallet Account:\n' + JSON.stringify(wallet, null, 2) + '\n\n';
+                resultDiv.textContent += 'Wallet Balance:\n' + JSON.stringify(balance, null, 2) + '\n\n';
+                resultDiv.textContent += 'Recent Transactions:\n' + JSON.stringify(transactions, null, 2);
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+        
+        async function testWalletSummaryRPC() {
+            const patientId = document.getElementById('patientId').value;
+            const resultDiv = document.getElementById('rpcResult');
+            
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Testing get_wallet_summary RPC...';
+            
+            try {
+                const { data, error } = await supabase
+                    .rpc('get_wallet_summary', { 
+                        p_patient_id: patientId 
+                    });
+                
+                if (error) {
+                    throw new Error('RPC error: ' + error.message);
+                }
+                
+                resultDiv.className = 'result success';
+                resultDiv.textContent = 'get_wallet_summary Result:\n' + JSON.stringify(data, null, 2);
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+        
+        async function checkAllTables() {
+            const resultDiv = document.getElementById('tablesResult');
+            
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Checking all wallet-related tables...';
+            
+            try {
+                let results = '';
+                
+                // Check wallet_accounts
+                const { count: accountCount } = await supabase
+                    .from('wallet_accounts')
+                    .select('*', { count: 'exact', head: true });
+                results += 'wallet_accounts: ' + accountCount + ' records\n';
+                
+                // Check wallet_balances
+                const { count: balanceCount } = await supabase
+                    .from('wallet_balances')
+                    .select('*', { count: 'exact', head: true });
+                results += 'wallet_balances: ' + balanceCount + ' records\n';
+                
+                // Check wallet_transactions
+                const { count: txCount } = await supabase
+                    .from('wallet_transactions')
+                    .select('*', { count: 'exact', head: true });
+                results += 'wallet_transactions: ' + txCount + ' records\n';
+                
+                // Check wallet_buckets
+                const { count: bucketCount } = await supabase
+                    .from('wallet_buckets')
+                    .select('*', { count: 'exact', head: true });
+                results += 'wallet_buckets: ' + bucketCount + ' records\n\n';
+                
+                // Get a sample wallet with balance
+                const { data: sampleWallet } = await supabase
+                    .from('wallet_accounts')
+                    .select(`
+                        *,
+                        wallet_balances (*)
+                    `)
+                    .eq('patient_id', 'e0e4b5f3-8a83-4c86-8c74-c08b82c079f0')
+                    .single();
+                
+                results += 'Sample wallet (Silvio):\n' + JSON.stringify(sampleWallet, null, 2);
+                
+                resultDiv.className = 'result success';
+                resultDiv.textContent = results;
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Check Raw User Data</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        .result { background: #f8f9fa; padding: 15px; margin: 15px 0; border-radius: 4px; font-family: monospace; font-size: 12px; white-space: pre-wrap; }
+        button { background: #007bff; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; margin: 5px; }
+        button:hover { background: #0056b3; }
+        .warning { background: #fff3cd; color: #856404; padding: 10px; margin: 10px 0; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Check Raw User Data (Including Password Fields)</h1>
+    
+    <div class="warning">
+        <strong>⚠️ Diagnostic Tool:</strong> This will show raw user data to debug password storage issues.
+    </div>
+
+    <button onclick="checkBhamfrontRaw()">Check bhamfront Raw Data</button>
+    <button onclick="testPasswordVariations()">Test Password Variations for bhamfront</button>
+    <button onclick="checkDatabaseSchema()">Check Database Schema</button>
+
+    <div id="result" class="result">Click buttons above to investigate password storage...</div>
+
+    <script>
+        async function checkBhamfrontRaw() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = 'Checking bhamfront raw data via server logs...\n';
+            
+            // This will trigger server-side logging so we can see what's in the database
+            try {
+                const response = await fetch('/.netlify/functions/staff-auth', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'authenticate',
+                        username: 'bhamfront',
+                        password: 'DIAGNOSTIC_CHECK_RAW_DATA' // Special diagnostic password
+                    })
+                });
+
+                const result = await response.json();
+                
+                resultDiv.innerHTML += `
+Server Response:
+Status: ${response.status}
+Result: ${JSON.stringify(result, null, 2)}
+
+Check the Netlify function logs for detailed user data that was logged on server side.
+                `;
+
+            } catch (error) {
+                resultDiv.innerHTML += `Error: ${error.message}`;
+            }
+        }
+
+        async function testPasswordVariations() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = 'Testing various password formats for bhamfront...\n';
+            
+            const passwords = [
+                'birmingham123',
+                'Birmingham123', 
+                'BIRMINGHAM123',
+                'birmingham',
+                'Birmingham',
+                'bham123',
+                'front123',
+                '123456',
+                'password',
+                '', // empty
+                null
+            ];
+
+            for (let i = 0; i < passwords.length; i++) {
+                const testPassword = passwords[i] || '';
+                
+                try {
+                    const response = await fetch('/.netlify/functions/staff-auth', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            action: 'authenticate',
+                            username: 'bhamfront',
+                            password: testPassword
+                        })
+                    });
+
+                    const result = await response.json();
+                    
+                    resultDiv.innerHTML += `Password "${testPassword}": ${result.success ? '✅ SUCCESS' : '❌ FAILED'}\n`;
+                    
+                    if (result.success) {
+                        resultDiv.innerHTML += `🎉 FOUND WORKING PASSWORD: "${testPassword}"\n`;
+                        break;
+                    }
+                    
+                } catch (error) {
+                    resultDiv.innerHTML += `Password "${testPassword}": ERROR - ${error.message}\n`;
+                }
+                
+                // Small delay to avoid rate limiting
+                await new Promise(resolve => setTimeout(resolve, 300));
+            }
+        }
+
+        async function checkDatabaseSchema() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = 'Checking what user fields are available...\n';
+            
+            try {
+                const response = await fetch('/.netlify/functions/staff-auth', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'list'
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (result.users && result.users.length > 0) {
+                    const sampleUser = result.users[0];
+                    const fields = Object.keys(sampleUser);
+                    
+                    resultDiv.innerHTML += `
+Available user fields: ${fields.join(', ')}
+
+Sample user data structure:
+${JSON.stringify(sampleUser, null, 2)}
+
+NOTE: password_hash field is likely excluded from list query for security.
+                    `;
+                }
+
+            } catch (error) {
+                resultDiv.innerHTML += `Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>

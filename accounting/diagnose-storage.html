@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Storage - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        .key-list {
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .key-item {
+            padding: 5px;
+            margin: 2px 0;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 3px;
+            word-break: break-all;
+        }
+        .key-item.accounting {
+            background: #e8f5e9;
+            border-color: #28a745;
+        }
+        .key-item.archive {
+            background: #e3f2fd;
+            border-color: #2196f3;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-card {
+            padding: 15px;
+            background: #e9ecef;
+            border-radius: 5px;
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #28a745;
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            background: #007bff;
+            color: white;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn:hover {
+            opacity: 0.9;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Storage Diagnostics</h1>
+        
+        <div class="section">
+            <h2>Current Context</h2>
+            <p><strong>Domain:</strong> <span id="domain"></span></p>
+            <p><strong>Protocol:</strong> <span id="protocol"></span></p>
+            <p><strong>Path:</strong> <span id="path"></span></p>
+            <p><strong>localStorage Size:</strong> <span id="storageSize"></span> items</p>
+        </div>
+
+        <div class="section">
+            <h2>Storage Statistics</h2>
+            <div class="stats" id="stats"></div>
+        </div>
+
+        <div class="section">
+            <h2>Accounting Keys Found</h2>
+            <div id="accountingKeys" class="key-list"></div>
+        </div>
+
+        <div class="section">
+            <h2>All localStorage Keys</h2>
+            <button class="btn" onclick="toggleAllKeys()">Show/Hide All Keys</button>
+            <div id="allKeys" class="key-list" style="display: none;"></div>
+        </div>
+
+        <div class="section">
+            <button class="btn" onclick="findPatientData()">Find Patient Data</button>
+            <button class="btn" onclick="exportData()">Export All Data</button>
+            <div id="patientData" style="margin-top: 20px;"></div>
+        </div>
+    </div>
+
+    <script>
+        function analyzeStorage() {
+            // Show context
+            document.getElementById('domain').textContent = window.location.hostname;
+            document.getElementById('protocol').textContent = window.location.protocol;
+            document.getElementById('path').textContent = window.location.pathname;
+            document.getElementById('storageSize').textContent = localStorage.length;
+
+            // Analyze keys
+            const keys = [];
+            const accountingKeys = [];
+            const stats = {
+                accounting_export: 0,
+                accounting_final: 0,
+                accounting_archive: 0,
+                accounting_review: 0,
+                archive_: 0,
+                daily_report: 0,
+                allCheckins: 0,
+                other: 0
+            };
+
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                keys.push(key);
+
+                if (key.includes('accounting')) {
+                    accountingKeys.push(key);
+                    
+                    if (key.startsWith('accounting_export_')) stats.accounting_export++;
+                    else if (key.startsWith('accounting_final_')) stats.accounting_final++;
+                    else if (key.startsWith('accounting_archive_')) stats.accounting_archive++;
+                    else if (key.startsWith('accounting_review_')) stats.accounting_review++;
+                } else if (key.startsWith('archive_')) {
+                    stats.archive_++;
+                    accountingKeys.push(key);
+                } else if (key.startsWith('daily_report_')) {
+                    stats.daily_report++;
+                    accountingKeys.push(key);
+                } else if (key === 'allCheckins') {
+                    stats.allCheckins = 1;
+                } else {
+                    stats.other++;
+                }
+            }
+
+            // Display stats
+            const statsHtml = Object.entries(stats).map(([key, value]) => `
+                <div class="stat-card">
+                    <div class="stat-value">${value}</div>
+                    <div>${key.replace(/_/g, ' ')}</div>
+                </div>
+            `).join('');
+            document.getElementById('stats').innerHTML = statsHtml;
+
+            // Display accounting keys
+            const accountingHtml = accountingKeys.sort().map(key => {
+                let className = 'key-item accounting';
+                if (key.includes('archive')) className += ' archive';
+                
+                try {
+                    const data = localStorage.getItem(key);
+                    const parsed = JSON.parse(data);
+                    const info = parsed.checkins ? ` (${parsed.checkins.length} patients)` : '';
+                    return `<div class="${className}">${key}${info}</div>`;
+                } catch (e) {
+                    return `<div class="${className}">${key}</div>`;
+                }
+            }).join('');
+            document.getElementById('accountingKeys').innerHTML = accountingHtml || '<p>No accounting keys found</p>';
+
+            // Display all keys
+            const allHtml = keys.sort().map(key => {
+                const size = localStorage.getItem(key).length;
+                return `<div class="key-item">${key} (${size} bytes)</div>`;
+            }).join('');
+            document.getElementById('allKeys').innerHTML = allHtml || '<p>No keys found</p>';
+        }
+
+        function toggleAllKeys() {
+            const allKeys = document.getElementById('allKeys');
+            allKeys.style.display = allKeys.style.display === 'none' ? 'block' : 'none';
+        }
+
+        function findPatientData() {
+            const patientKeys = [];
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                const value = localStorage.getItem(key);
+                
+                if (value.includes('patient') || value.includes('checkin') || value.includes('Birmingham') || value.includes('Berkley') || value.includes('UWM')) {
+                    patientKeys.push(key);
+                }
+            }
+
+            const html = `
+                <h3>Keys containing patient data (${patientKeys.length} found):</h3>
+                <div class="key-list">
+                    ${patientKeys.map(key => `<div class="key-item">${key}</div>`).join('')}
+                </div>
+            `;
+            document.getElementById('patientData').innerHTML = html;
+        }
+
+        function exportData() {
+            const data = {};
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                data[key] = localStorage.getItem(key);
+            }
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `localStorage-export-${new Date().toISOString()}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            alert('Data exported to downloads folder');
+        }
+
+        // Run analysis on load
+        window.onload = analyzeStorage;
+    </script>
+</body>
+</html>

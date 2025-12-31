@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Direct TT Upload Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #553C9A;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 5px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+    </style>
+</head>
+<body>
+    <h1>Direct TT Document Upload Test</h1>
+    
+    <div class="section">
+        <h2>Test Upload for "test tester" Patient (BW-2025-00008)</h2>
+        <p id="patientInfo">Looking up patient ID...</p>
+        <input type="file" id="testFile" accept=".pdf,.jpg,.jpeg,.png">
+        <button onclick="testFullUpload()" id="uploadBtn" disabled>Test Complete Upload Process</button>
+        <div id="result" class="result"></div>
+    </div>
+
+    <script>
+        let PATIENT_ID = null;
+        let INTAKE_ID = null;
+        
+        // Auto-lookup patient on load
+        async function lookupPatient() {
+            const infoDiv = document.getElementById('patientInfo');
+            try {
+                // Look up patient by client ID
+                const response = await fetch('/.netlify/functions/patient-lookup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ identifier: 'BW-2025-00008' })
+                });
+                
+                if (!response.ok) throw new Error('Patient lookup failed');
+                
+                const data = await response.json();
+                if (data.patient) {
+                    PATIENT_ID = data.patient.id;
+                    infoDiv.textContent = `Patient ID: ${PATIENT_ID}`;
+                    document.getElementById('uploadBtn').disabled = false;
+                    
+                    // Also get the intake ID
+                    const intakeResponse = await fetch('/.netlify/functions/tt-reports-handler/intakes', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ patient_ids: [PATIENT_ID] })
+                    });
+                    
+                    if (intakeResponse.ok) {
+                        const intakeData = await intakeResponse.json();
+                        if (intakeData.intakes && intakeData.intakes.length > 0) {
+                            INTAKE_ID = intakeData.intakes[0].id;
+                            infoDiv.textContent += ` | Intake ID: ${INTAKE_ID}`;
+                        }
+                    }
+                } else {
+                    throw new Error('Patient not found');
+                }
+            } catch (error) {
+                infoDiv.textContent = 'Error: ' + error.message;
+                infoDiv.style.color = 'red';
+            }
+        }
+        
+        // Run lookup on page load
+        lookupPatient();
+        
+        async function testFullUpload() {
+            const resultDiv = document.getElementById('result');
+            const fileInput = document.getElementById('testFile');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Please select a file first';
+                return;
+            }
+            
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Starting upload test...\n';
+            
+            try {
+                // Step 1: Get presigned URL
+                resultDiv.textContent += '\n=== STEP 1: Getting presigned URL ===\n';
+                resultDiv.textContent += `Calling: /.netlify/functions/tt-document-handler/presigned-url\n`;
+                resultDiv.textContent += `Payload: patient_id=${PATIENT_ID}, file_name=${file.name}\n`;
+                
+                const presignedResponse = await fetch('/.netlify/functions/tt-document-handler/presigned-url', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        patient_id: PATIENT_ID,
+                        file_name: file.name,
+                        file_type: file.type
+                    })
+                });
+                
+                resultDiv.textContent += `Response status: ${presignedResponse.status}\n`;
+                
+                if (!presignedResponse.ok) {
+                    const errorText = await presignedResponse.text();
+                    throw new Error(`Presigned URL failed: ${errorText}`);
+                }
+                
+                const presignedData = await presignedResponse.json();
+                resultDiv.textContent += `Response: ${JSON.stringify(presignedData, null, 2)}\n`;
+                
+                const { upload_url, file_path } = presignedData;
+                resultDiv.textContent += '\n✅ Step 1 SUCCESS - Got presigned URL\n';
+                
+                // Step 2: Upload to storage
+                resultDiv.textContent += '\n=== STEP 2: Uploading to storage ===\n';
+                resultDiv.textContent += `Uploading to: ${upload_url.substring(0, 80)}...\n`;
+                
+                const uploadResponse = await fetch(upload_url, {
+                    method: 'PUT',
+                    body: file,
+                    headers: { 'Content-Type': file.type }
+                });
+                
+                resultDiv.textContent += `Upload response status: ${uploadResponse.status}\n`;
+                
+                if (!uploadResponse.ok) {
+                    const uploadError = await uploadResponse.text();
+                    throw new Error(`Storage upload failed: ${uploadError}`);
+                }
+                
+                resultDiv.textContent += '\n✅ Step 2 SUCCESS - File uploaded to storage\n';
+                
+                // Step 3: Save metadata
+                resultDiv.textContent += '\n=== STEP 3: Saving metadata ===\n';
+                const fileUrl = `https://atkfcwdmmwayzyixlpum.supabase.co/storage/v1/object/public/public/${file_path}`;
+                resultDiv.textContent += `File URL: ${fileUrl}\n`;
+                resultDiv.textContent += `Calling: /.netlify/functions/tt-document-handler/upload\n`;
+                
+                const metadataResponse = await fetch('/.netlify/functions/tt-document-handler/upload', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        patient_id: PATIENT_ID,
+                        intake_id: INTAKE_ID || null,
+                        file_name: file.name,
+                        file_type: file.type,
+                        file_size: file.size,
+                        file_url: fileUrl,
+                        upload_type: 'blood_work',
+                        description: 'Blood work uploaded during intake',
+                        uploaded_by: 'patient'
+                    })
+                });
+                
+                resultDiv.textContent += `Metadata response status: ${metadataResponse.status}\n`;
+                
+                if (!metadataResponse.ok) {
+                    const metadataError = await metadataResponse.text();
+                    throw new Error(`Metadata save failed: ${metadataError}`);
+                }
+                
+                const metadataResult = await metadataResponse.json();
+                resultDiv.textContent += `Response: ${JSON.stringify(metadataResult, null, 2)}\n`;
+                
+                resultDiv.textContent += '\n✅ Step 3 SUCCESS - Metadata saved\n';
+                resultDiv.textContent += '\n🎉 UPLOAD COMPLETE! Document should now appear in the database.\n';
+                
+                resultDiv.className = 'result success';
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent += `\n\n❌ ERROR: ${error.message}\n`;
+                resultDiv.textContent += '\nFull error details:\n' + error.stack;
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Silvio Deletion</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #007bff;
+            padding-bottom: 10px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .data-display {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            margin: 10px 0;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Verify Silvio Deletion</h1>
+        
+        <div class="section">
+            <h2>Local Storage Check:</h2>
+            <button onclick="checkLocalStorage()">Check Local Storage</button>
+            <div id="localResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>Cloud Database Check:</h2>
+            <button onclick="checkCloud()">Check Cloud Database</button>
+            <div id="cloudResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>Permanently Deleted List:</h2>
+            <button onclick="checkDeletedList()">Check Deleted List</button>
+            <div id="deletedListResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>Force Complete Removal:</h2>
+            <button onclick="forceRemoveSilvio()" style="background: #dc3545;">Force Remove All Silvios</button>
+            <div id="forceResults"></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        let supabase;
+        
+        window.addEventListener('DOMContentLoaded', () => {
+            if (window.supabase && window.supabase.createClient) {
+                supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                console.log('✅ Supabase initialized');
+            }
+        });
+
+        function checkLocalStorage() {
+            const div = document.getElementById('localResults');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            const silvioCheckins = allCheckins.filter(c => 
+                (c.name || c.patient_name || '').toUpperCase().includes('SILVIO')
+            );
+
+            if (silvioCheckins.length === 0) {
+                div.innerHTML = '<div class="success">✅ No Silvio found in localStorage</div>';
+            } else {
+                div.innerHTML = `<div class="error">❌ Found ${silvioCheckins.length} Silvio entries in localStorage!</div>
+                    <div class="data-display">${JSON.stringify(silvioCheckins, null, 2)}</div>`;
+            }
+        }
+
+        async function checkCloud() {
+            const div = document.getElementById('cloudResults');
+            div.innerHTML = '<div>Checking cloud...</div>';
+
+            if (!supabase) {
+                div.innerHTML = '<div class="error">Supabase not initialized</div>';
+                return;
+            }
+
+            try {
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .ilike('patient_name', '%silvio%');
+
+                if (error) {
+                    div.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                } else if (data && data.length > 0) {
+                    div.innerHTML = `<div class="error">❌ Found ${data.length} Silvio entries in cloud!</div>
+                        <div class="data-display">${JSON.stringify(data, null, 2)}</div>`;
+                } else {
+                    div.innerHTML = '<div class="success">✅ No Silvio found in cloud database</div>';
+                }
+            } catch (e) {
+                div.innerHTML = `<div class="error">Exception: ${e.message}</div>`;
+            }
+        }
+
+        function checkDeletedList() {
+            const div = document.getElementById('deletedListResults');
+            const deletedIds = JSON.parse(localStorage.getItem('permanentlyDeletedIds') || '[]');
+            
+            if (deletedIds.length === 0) {
+                div.innerHTML = '<div>No permanently deleted IDs tracked</div>';
+            } else {
+                div.innerHTML = `<div class="success">Permanently deleted IDs (${deletedIds.length}):</div>
+                    <div class="data-display">${deletedIds.join('\n')}</div>`;
+            }
+        }
+
+        async function forceRemoveSilvio() {
+            const div = document.getElementById('forceResults');
+            div.innerHTML = '<div>Force removing all Silvios...</div>';
+
+            let removedLocal = 0;
+            let removedCloud = 0;
+
+            // Remove from localStorage
+            let allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const beforeCount = allCheckins.length;
+            allCheckins = allCheckins.filter(c => 
+                !(c.name || c.patient_name || '').toUpperCase().includes('SILVIO')
+            );
+            const afterCount = allCheckins.length;
+            removedLocal = beforeCount - afterCount;
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+
+            // Add all Silvio IDs to permanently deleted
+            const silvioIds = ['1760636034505', '1760601915383', '2630a723-2fdc-47ba-ab02-f2bcd6f22901'];
+            let deletedIds = JSON.parse(localStorage.getItem('permanentlyDeletedIds') || '[]');
+            silvioIds.forEach(id => {
+                if (!deletedIds.includes(id)) {
+                    deletedIds.push(id);
+                }
+            });
+            localStorage.setItem('permanentlyDeletedIds', JSON.stringify(deletedIds));
+
+            // Remove from cloud
+            if (supabase) {
+                try {
+                    // Delete by name pattern
+                    const { error } = await supabase
+                        .from('patient_check_ins')
+                        .delete()
+                        .ilike('patient_name', '%silvio%');
+
+                    if (!error) {
+                        removedCloud = true;
+                    }
+
+                    // Also try to delete by specific IDs
+                    for (const id of silvioIds) {
+                        await supabase
+                            .from('patient_check_ins')
+                            .delete()
+                            .eq('id', id);
+                    }
+                } catch (e) {
+                    console.error('Cloud deletion error:', e);
+                }
+            }
+
+            div.innerHTML = `<div class="success">
+                <h3>✅ Force Removal Complete!</h3>
+                <ul>
+                    <li>Removed ${removedLocal} from localStorage</li>
+                    <li>Cloud deletion: ${removedCloud ? '✅ Success' : '❌ Failed'}</li>
+                    <li>Added all Silvio IDs to permanent deletion list</li>
+                </ul>
+                <p><strong>Silvio should now be completely gone!</strong></p>
+            </div>`;
+
+            // Auto-check all locations
+            setTimeout(() => {
+                checkLocalStorage();
+                checkCloud();
+                checkDeletedList();
+            }, 1000);
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test POS Reserve Integration</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        
+        .test-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 2rem;
+        }
+        
+        .test-link {
+            display: inline-block;
+            background: #3E5B3D;
+            color: white;
+            padding: 1rem 2rem;
+            border-radius: 8px;
+            text-decoration: none;
+            margin: 0.5rem;
+            transition: all 0.3s;
+        }
+        
+        .test-link:hover {
+            background: #2c4a2c;
+            transform: translateY(-2px);
+        }
+        
+        .status {
+            margin-top: 2rem;
+            padding: 1rem;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+        
+        .status.loading {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+        
+        .status.success {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+        
+        .status.error {
+            background: #ffebee;
+            color: #c62828;
+        }
+        
+        .test-info {
+            background: #f5f5f5;
+            padding: 1rem;
+            border-radius: 6px;
+            margin: 1rem 0;
+        }
+        
+        .test-info h3 {
+            margin-top: 0;
+            color: #555;
+        }
+        
+        .test-info ul {
+            margin: 0.5rem 0;
+            padding-left: 1.5rem;
+        }
+    </style>
+</head>
+<body>
+    <h1>POS Reserve Payment Integration Test</h1>
+    
+    <div class="test-card">
+        <h2>Quick Links</h2>
+        <a href="cafe-pos.html" class="test-link">
+            <i class="fas fa-cash-register"></i> Open POS System
+        </a>
+        <a href="reserve-balance-lookup.html" class="test-link">
+            <i class="fas fa-search"></i> Reserve Balance Lookup
+        </a>
+    </div>
+    
+    <div class="test-card">
+        <h2>Integration Status</h2>
+        <div id="status" class="status loading">
+            <i class="fas fa-spinner fa-spin"></i> Checking integration...
+        </div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Test Instructions</h2>
+        <div class="test-info">
+            <h3>1. Testing Reserve Card Payment in POS:</h3>
+            <ol>
+                <li>Open the POS system using the link above</li>
+                <li>Select a location (Birmingham, Berkley, or UWM)</li>
+                <li>Add items to the cart</li>
+                <li>Click "Checkout"</li>
+                <li>In the payment modal, select "Reserve Card"</li>
+                <li>Enter a valid Reserve card number (16 digits starting with 6034)</li>
+                <li>Click "Check Balance"</li>
+                <li>If sufficient funds, click "Complete Payment"</li>
+            </ol>
+        </div>
+        
+        <div class="test-info">
+            <h3>2. Test Reserve Cards:</h3>
+            <p>Use the Reserve Balance Lookup tool to find patients with Reserve cards and their balances.</p>
+            <ul>
+                <li>Card numbers start with: 6034</li>
+                <li>Format: 6034 XXXX XXXX XXXX</li>
+                <li>Search by patient name in the lookup tool</li>
+            </ul>
+        </div>
+        
+        <div class="test-info">
+            <h3>3. What's New:</h3>
+            <ul>
+                <li>✅ New "Reserve Card" payment option in POS</li>
+                <li>✅ Modal popup for card entry</li>
+                <li>✅ Real-time balance checking</li>
+                <li>✅ Multi-bucket deduction (promo → gift_card → purchased)</li>
+                <li>✅ Transaction recording in database</li>
+                <li>✅ Automatic order completion on successful payment</li>
+            </ul>
+        </div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Files Updated</h2>
+        <ul>
+            <li><code>/staff/cafe-pos.html</code> - Added Reserve Card payment method</li>
+            <li><code>/js/reserve-payment-integration.js</code> - Core payment logic</li>
+            <li><code>/js/reserve-payment-modal.js</code> - Payment modal UI</li>
+            <li><code>/staff/reserve-balance-lookup.html</code> - Patient balance search</li>
+        </ul>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        async function checkIntegration() {
+            const statusEl = document.getElementById('status');
+            
+            try {
+                // Check if Reserve payment scripts exist
+                const scriptsExist = await checkScriptsExist();
+                
+                // Check if payment method exists in POS
+                const posIntegrated = await checkPOSIntegration();
+                
+                // Check database connectivity
+                const dbConnected = await checkDatabase();
+                
+                if (scriptsExist && posIntegrated && dbConnected) {
+                    statusEl.className = 'status success';
+                    statusEl.innerHTML = `
+                        <i class="fas fa-check-circle"></i> Integration successful!<br>
+                        ✅ Reserve payment scripts loaded<br>
+                        ✅ Payment method added to POS<br>
+                        ✅ Database connection active
+                    `;
+                } else {
+                    throw new Error('Some checks failed');
+                }
+                
+            } catch (error) {
+                statusEl.className = 'status error';
+                statusEl.innerHTML = `
+                    <i class="fas fa-exclamation-triangle"></i> Integration check failed<br>
+                    ${error.message}
+                `;
+            }
+        }
+        
+        async function checkScriptsExist() {
+            try {
+                const response1 = await fetch('../js/reserve-payment-integration.js', { method: 'HEAD' });
+                const response2 = await fetch('../js/reserve-payment-modal.js', { method: 'HEAD' });
+                return response1.ok && response2.ok;
+            } catch {
+                return false;
+            }
+        }
+        
+        async function checkPOSIntegration() {
+            try {
+                const response = await fetch('cafe-pos.html');
+                const html = await response.text();
+                return html.includes('Reserve Card') && html.includes('setupReserveCardPayment');
+            } catch {
+                return false;
+            }
+        }
+        
+        async function checkDatabase() {
+            try {
+                const { data, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('count')
+                    .limit(1);
+                return !error;
+            } catch {
+                return false;
+            }
+        }
+        
+        // Run check on load
+        checkIntegration();
+    </script>
+</body>
+</html>

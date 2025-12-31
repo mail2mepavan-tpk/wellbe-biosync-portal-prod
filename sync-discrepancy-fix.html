@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Sync Discrepancy - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .critical {
+            background: #f8d7da;
+            border: 3px solid #dc3545;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            color: #721c24;
+        }
+        .success {
+            background: #d4edda;
+            border: 2px solid #28a745;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            color: #155724;
+        }
+        .info {
+            background: #d1ecf1;
+            border: 2px solid #17a2b8;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            color: #0c5460;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 18px;
+            margin: 10px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .danger-btn {
+            background: #dc3545;
+        }
+        .danger-btn:hover {
+            background: #c82333;
+        }
+        .success-btn {
+            background: #28a745;
+        }
+        .success-btn:hover {
+            background: #218838;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        .duplicate {
+            background: #fff3cd;
+        }
+        .old-data {
+            background: #f8d7da;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔄 Fix Sync Discrepancy</h1>
+        
+        <div class="critical">
+            <h2>⚠️ Data Mismatch Detected!</h2>
+            <p><strong>Your Computer:</strong> Showing 24 patients (likely includes old/duplicate data)</p>
+            <p><strong>Gabby's Computer:</strong> Showing 6 patients (correct data)</p>
+            <p><strong>Issue:</strong> Your localStorage has accumulated old data and isn't syncing properly with cloud</p>
+        </div>
+        
+        <button onclick="analyzeLocalData()">🔍 Analyze Local Data</button>
+        <button class="success-btn" onclick="pullFreshFromCloud()">☁️ Pull Fresh Data from Cloud</button>
+        <button class="danger-btn" onclick="clearAndResync()">🔄 Clear & Resync (Nuclear Option)</button>
+        
+        <div id="analysis"></div>
+        
+        <div style="margin-top: 30px;">
+            <h3>Quick Actions:</h3>
+            <button onclick="removeDuplicates()">🧹 Remove Duplicates</button>
+            <button onclick="removeOldPatients()">📅 Remove Old Patients</button>
+            <button onclick="compareWithCloud()">☁️ Compare with Cloud</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        const location = localStorage.getItem('dashboardLocation') || 'Birmingham';
+        
+        function analyzeLocalData() {
+            const analysisDiv = document.getElementById('analysis');
+            analysisDiv.innerHTML = '<h2>Analyzing Local Data...</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            // Group by date
+            const byDate = {};
+            const duplicates = {};
+            const patientNames = {};
+            
+            allCheckins.forEach(checkin => {
+                const date = checkin.dateIn || checkin.date_in;
+                if (!byDate[date]) byDate[date] = [];
+                byDate[date].push(checkin);
+                
+                // Check for duplicates
+                const key = `${checkin.name || checkin.patient_name}_${date}_${checkin.location}`;
+                if (!patientNames[key]) {
+                    patientNames[key] = [];
+                }
+                patientNames[key].push(checkin);
+            });
+            
+            // Find duplicates
+            Object.keys(patientNames).forEach(key => {
+                if (patientNames[key].length > 1) {
+                    duplicates[key] = patientNames[key];
+                }
+            });
+            
+            let html = '<h3>Data Analysis:</h3>';
+            html += `<p><strong>Total Check-ins in localStorage:</strong> ${allCheckins.length}</p>`;
+            html += `<p><strong>Location Filter:</strong> ${location}</p>`;
+            
+            // Show by date
+            html += '<h4>Check-ins by Date:</h4>';
+            html += '<table><tr><th>Date</th><th>Count</th><th>Location Breakdown</th></tr>';
+            
+            Object.keys(byDate).sort().reverse().slice(0, 7).forEach(date => {
+                const dateCheckins = byDate[date];
+                const locationCounts = {};
+                dateCheckins.forEach(c => {
+                    const loc = c.location || 'Unknown';
+                    locationCounts[loc] = (locationCounts[loc] || 0) + 1;
+                });
+                
+                const isToday = date === today;
+                const isOld = new Date(date) < new Date(today) - (3 * 24 * 60 * 60 * 1000);
+                
+                html += `<tr class="${isOld ? 'old-data' : ''}">
+                    <td>${date} ${isToday ? '(TODAY)' : ''}</td>
+                    <td>${dateCheckins.length}</td>
+                    <td>${Object.entries(locationCounts).map(([loc, count]) => `${loc}: ${count}`).join(', ')}</td>
+                </tr>`;
+            });
+            html += '</table>';
+            
+            // Show today's patients for current location
+            const todayLocationCheckins = allCheckins.filter(c => {
+                const date = c.dateIn || c.date_in;
+                return date === today && c.location === location;
+            });
+            
+            html += `<h4>Today's ${location} Patients (${todayLocationCheckins.length}):</h4>`;
+            if (todayLocationCheckins.length > 0) {
+                html += '<table><tr><th>Name</th><th>Time</th><th>Status</th><th>ID</th></tr>';
+                todayLocationCheckins.forEach(c => {
+                    html += `<tr>
+                        <td>${c.name || c.patient_name}</td>
+                        <td>${c.timeIn || c.check_in_time}</td>
+                        <td>${c.status}</td>
+                        <td style="font-size: 10px;">${c.id}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+            }
+            
+            // Show duplicates
+            if (Object.keys(duplicates).length > 0) {
+                html += `<div class="critical">
+                    <h4>⚠️ Duplicates Found:</h4>
+                    <p>${Object.keys(duplicates).length} patients have multiple entries</p>
+                </div>`;
+            }
+            
+            analysisDiv.innerHTML = html;
+        }
+        
+        async function pullFreshFromCloud() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Pulling Fresh Data from Cloud...</h2>';
+            
+            try {
+                // First, backup current data
+                const currentData = localStorage.getItem('allCheckins');
+                sessionStorage.setItem('backup_before_cloud_pull', currentData);
+                
+                // Pull from cloud
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=${location}`);
+                const data = await response.json();
+                
+                if (data.success && data.checkins) {
+                    // Clear current data
+                    localStorage.setItem('allCheckins', '[]');
+                    
+                    // Add cloud data
+                    localStorage.setItem('allCheckins', JSON.stringify(data.checkins));
+                    
+                    resultsDiv.innerHTML = `<div class="success">
+                        <h2>✅ Fresh Data Pulled from Cloud!</h2>
+                        <p><strong>Received:</strong> ${data.checkins.length} check-ins from cloud</p>
+                        <p><strong>Location:</strong> ${location}</p>
+                        <p><strong>Date:</strong> ${today}</p>
+                        <p>Now refresh the Front Desk Dashboard to see the correct data!</p>
+                        <button class="success-btn" onclick="window.location.href='front-desk-dashboard.html'">Go to Dashboard</button>
+                    </div>`;
+                } else {
+                    throw new Error(data.error || 'Failed to fetch from cloud');
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="critical">
+                    <p>Error: ${error.message}</p>
+                    <p>Trying alternative sync method...</p>
+                </div>`;
+                
+                // Try direct Supabase connection
+                tryDirectSupabase();
+            }
+        }
+        
+        async function tryDirectSupabase() {
+            const resultsDiv = document.getElementById('results');
+            
+            try {
+                // Initialize Supabase client
+                const supabaseUrl = 'https://nfhzycgfbdlgqvfkbquz.supabase.co';
+                const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5maHp5Y2dmYmRsZ3F2ZmticXV6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjE0MTMzNTAsImV4cCI6MjAzNjk4OTM1MH0.J-w1YPX6vCkpNQ1UKVVaVkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+                
+                const supabase = supabase.createClient(supabaseUrl, supabaseKey);
+                
+                // Fetch today's check-ins
+                const { data: checkins, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .eq('location', location)
+                    .order('check_in_time', { ascending: true });
+                
+                if (error) throw error;
+                
+                // Clear and replace local data
+                localStorage.setItem('allCheckins', JSON.stringify(checkins || []));
+                
+                resultsDiv.innerHTML += `<div class="success">
+                    <h2>✅ Direct Supabase Pull Successful!</h2>
+                    <p><strong>Received:</strong> ${checkins ? checkins.length : 0} check-ins</p>
+                    <p>Refresh the dashboard now!</p>
+                </div>`;
+            } catch (error) {
+                resultsDiv.innerHTML += `<div class="critical">
+                    <p>Direct Supabase also failed: ${error.message}</p>
+                    <p>Please use "Clear & Resync" option.</p>
+                </div>`;
+            }
+        }
+        
+        function removeDuplicates() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Removing Duplicates...</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const unique = [];
+            const seen = new Set();
+            
+            allCheckins.forEach(checkin => {
+                // Create unique key
+                const key = `${checkin.id}_${checkin.dateIn || checkin.date_in}_${checkin.location}`;
+                
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    unique.push(checkin);
+                }
+            });
+            
+            const removed = allCheckins.length - unique.length;
+            localStorage.setItem('allCheckins', JSON.stringify(unique));
+            
+            resultsDiv.innerHTML = `<div class="success">
+                <h2>✅ Duplicates Removed!</h2>
+                <p><strong>Removed:</strong> ${removed} duplicate entries</p>
+                <p><strong>Remaining:</strong> ${unique.length} unique check-ins</p>
+                <p>Refresh the dashboard to see the changes.</p>
+            </div>`;
+            
+            // Re-analyze
+            setTimeout(analyzeLocalData, 1000);
+        }
+        
+        function removeOldPatients() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Removing Old Patients...</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const threeDaysAgo = new Date();
+            threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
+            const cutoffDate = threeDaysAgo.toISOString().split('T')[0];
+            
+            const recent = allCheckins.filter(checkin => {
+                const date = checkin.dateIn || checkin.date_in;
+                return date >= cutoffDate;
+            });
+            
+            const removed = allCheckins.length - recent.length;
+            localStorage.setItem('allCheckins', JSON.stringify(recent));
+            
+            resultsDiv.innerHTML = `<div class="success">
+                <h2>✅ Old Patients Removed!</h2>
+                <p><strong>Removed:</strong> ${removed} patients older than 3 days</p>
+                <p><strong>Remaining:</strong> ${recent.length} recent check-ins</p>
+                <p>Refresh the dashboard to see the changes.</p>
+            </div>`;
+            
+            // Re-analyze
+            setTimeout(analyzeLocalData, 1000);
+        }
+        
+        function clearAndResync() {
+            if (!confirm('This will completely clear your local data and pull fresh from cloud. Continue?')) {
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Clearing and Resyncing...</h2>';
+            
+            // Backup first
+            const backup = {
+                allCheckins: localStorage.getItem('allCheckins'),
+                timestamp: new Date().toISOString()
+            };
+            sessionStorage.setItem('emergency_backup', JSON.stringify(backup));
+            
+            // Clear check-ins
+            localStorage.setItem('allCheckins', '[]');
+            
+            // Clear related data
+            localStorage.removeItem('deletedToday');
+            localStorage.removeItem('lastCloudPull');
+            
+            // Clear old archives
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && (key.startsWith('archive_') || key.startsWith('broadcast_'))) {
+                    keysToRemove.push(key);
+                }
+            }
+            keysToRemove.forEach(key => localStorage.removeItem(key));
+            
+            resultsDiv.innerHTML = `<div class="success">
+                <h2>✅ Local Data Cleared!</h2>
+                <p>Now pulling fresh data from cloud...</p>
+            </div>`;
+            
+            // Pull fresh data
+            setTimeout(pullFreshFromCloud, 1000);
+        }
+        
+        async function compareWithCloud() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Comparing with Cloud...</h2>';
+            
+            try {
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=${location}`);
+                const data = await response.json();
+                
+                if (data.success && data.checkins) {
+                    const cloudCheckins = data.checkins;
+                    const localCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                    const todayLocal = localCheckins.filter(c => {
+                        const date = c.dateIn || c.date_in;
+                        return date === today && c.location === location;
+                    });
+                    
+                    resultsDiv.innerHTML = `<div class="info">
+                        <h3>Comparison Results:</h3>
+                        <p><strong>Cloud has:</strong> ${cloudCheckins.length} patients for ${location} today</p>
+                        <p><strong>You have:</strong> ${todayLocal.length} patients for ${location} today</p>
+                        <p><strong>Difference:</strong> ${Math.abs(cloudCheckins.length - todayLocal.length)} patients</p>
+                        ${cloudCheckins.length < todayLocal.length ? 
+                            '<p class="critical">⚠️ You have MORE patients than cloud - likely duplicates or old data</p>' :
+                            cloudCheckins.length > todayLocal.length ?
+                            '<p class="critical">⚠️ You have FEWER patients than cloud - missing recent check-ins</p>' :
+                            '<p class="success">✅ Your data matches the cloud!</p>'
+                        }
+                    </div>`;
+                    
+                    if (cloudCheckins.length !== todayLocal.length) {
+                        resultsDiv.innerHTML += `
+                            <button class="success-btn" onclick="pullFreshFromCloud()">Pull Fresh Data from Cloud</button>
+                        `;
+                    }
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="critical">
+                    <p>Error comparing with cloud: ${error.message}</p>
+                </div>`;
+            }
+        }
+        
+        // Auto-analyze on load
+        analyzeLocalData();
+    </script>
+</body>
+</html>

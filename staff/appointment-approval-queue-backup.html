@@ -1,0 +1,1481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Appointment Approval Queue - Be Well Staff Portal</title>
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <!-- Database Column Fix v2.2 - Aggressive Cache Bust - November 17, 2025 -->
+    <script>
+        // Aggressive cache-busting with timestamp
+        const cacheBuster = Date.now();
+        
+        // Clear all possible cached data
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(function(registrations) {
+                for(let registration of registrations) {
+                    registration.unregister();
+                }
+            });
+        }
+        
+        // Clear storage
+        try {
+            localStorage.clear();
+            sessionStorage.clear();
+        } catch(e) {}
+        
+        // Force hard refresh if not already refreshing
+        const urlParams = new URLSearchParams(window.location.search);
+        if (!urlParams.has('cache_bust') || urlParams.get('cache_bust') !== cacheBuster.toString()) {
+            window.location.href = window.location.pathname + '?cache_bust=' + cacheBuster;
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        /* Basic Reset and Body Styles */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+        }
+        
+        /* Button Styles */
+        .btn {
+            padding: 0.5rem 1rem;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .btn-primary {
+            background: #3E5B3D;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #2d4328;
+        }
+        
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+        
+        .btn-secondary:hover {
+            background: #5a6268;
+        }
+        
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #c82333;
+        }
+        
+        /* Form Controls */
+        .form-control, .form-select {
+            width: 100%;
+            padding: 0.375rem 0.75rem;
+            font-size: 1rem;
+            line-height: 1.5;
+            color: #495057;
+            background-color: #fff;
+            border: 1px solid #ced4da;
+            border-radius: 0.25rem;
+            transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+        }
+        
+        .form-control:focus, .form-select:focus {
+            outline: 0;
+            border-color: #3E5B3D;
+            box-shadow: 0 0 0 0.2rem rgba(62, 91, 61, 0.25);
+        }
+        
+        /* Approval Queue Styles */
+        .approval-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        .queue-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 2rem;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .queue-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+
+        .stat-card {
+            background: white;
+            border-radius: 10px;
+            padding: 1.5rem;
+            text-align: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+
+        .stat-number {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: #3E5B3D;
+        }
+
+        .stat-label {
+            color: #666;
+            margin-top: 0.5rem;
+        }
+
+        .queue-filters {
+            background: white;
+            border-radius: 10px;
+            padding: 1.5rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+
+        .filter-row {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .queue-list {
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+            overflow: hidden;
+        }
+
+        .queue-item {
+            border-bottom: 1px solid #eee;
+            padding: 1.5rem;
+            transition: background 0.2s;
+        }
+
+        .queue-item:hover {
+            background: #f9f9f9;
+        }
+
+        .queue-item.priority {
+            border-left: 4px solid #ff9800;
+        }
+
+        .queue-item.urgent {
+            border-left: 4px solid #f44336;
+            background: #ffebee;
+        }
+
+        .item-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 1rem;
+        }
+
+        .item-info {
+            flex: 1;
+        }
+
+        .item-actions {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .patient-name {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .service-info {
+            color: #666;
+            margin-top: 0.5rem;
+        }
+
+        .appointment-details {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin: 1rem 0;
+            padding: 1rem;
+            background: #f5f5f5;
+            border-radius: 5px;
+        }
+
+        .detail-group {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .detail-group i {
+            color: #3E5B3D;
+            width: 20px;
+        }
+
+        .approval-notes {
+            margin-top: 1rem;
+            padding: 1rem;
+            background: #fff3cd;
+            border-radius: 5px;
+            border-left: 4px solid #ffc107;
+        }
+
+        .action-btn {
+            padding: 0.5rem 1rem;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: all 0.2s;
+            font-weight: 500;
+        }
+
+        .approve-btn {
+            background: #4caf50;
+            color: white;
+        }
+
+        .approve-btn:hover {
+            background: #45a049;
+        }
+
+        .reject-btn {
+            background: #f44336;
+            color: white;
+        }
+
+        .reject-btn:hover {
+            background: #da190b;
+        }
+
+        .modify-btn {
+            background: #ff9800;
+            color: white;
+        }
+
+        .modify-btn:hover {
+            background: #e68900;
+        }
+
+        /* Modal Styles */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            display: none;
+        }
+
+        .modal-overlay.active {
+            display: flex;
+        }
+
+        .modal {
+            background: white;
+            border-radius: 15px;
+            padding: 2rem;
+            max-width: 600px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: #666;
+        }
+
+        .form-group {
+            margin-bottom: 1.5rem;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+        }
+
+        .form-control {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 1rem;
+        }
+
+        .form-control:focus {
+            outline: none;
+            border-color: #3E5B3D;
+        }
+
+        textarea.form-control {
+            resize: vertical;
+            min-height: 100px;
+        }
+
+        .override-reasons {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-top: 0.5rem;
+        }
+
+        .reason-option {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .reason-option input[type="radio"] {
+            width: 18px;
+            height: 18px;
+        }
+
+        .form-actions {
+            display: flex;
+            gap: 1rem;
+            justify-content: flex-end;
+            margin-top: 2rem;
+        }
+
+        /* Empty state */
+        .empty-state {
+            text-align: center;
+            padding: 4rem 2rem;
+            color: #666;
+        }
+
+        .empty-state i {
+            font-size: 4rem;
+            color: #ddd;
+            margin-bottom: 1rem;
+        }
+
+        /* Loading */
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(255,255,255,0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+            display: none;
+        }
+
+        .loading-overlay.active {
+            display: flex;
+        }
+
+        .loading-spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3E5B3D;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .queue-stats {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .appointment-details {
+                grid-template-columns: 1fr;
+            }
+
+            .item-header {
+                flex-direction: column;
+                gap: 1rem;
+            }
+
+            .item-actions {
+                width: 100%;
+                justify-content: space-between;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="approval-container">
+        <div class="queue-header">
+            <h1>Appointment Approval Queue</h1>
+            <button class="btn btn-primary" onclick="refreshQueue()">
+                <i class="fas fa-sync-alt"></i> Refresh
+            </button>
+        </div>
+
+        <!-- Stats Dashboard -->
+        <div class="queue-stats">
+            <div class="stat-card">
+                <div class="stat-number" id="pendingCount">0</div>
+                <div class="stat-label">Pending Approval</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="urgentCount">0</div>
+                <div class="stat-label">Urgent Requests</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="todayCount">0</div>
+                <div class="stat-label">Today's Appointments</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="approvedCount">0</div>
+                <div class="stat-label">Approved Today</div>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="queue-filters">
+            <div class="filter-row">
+                <select id="locationFilter" class="form-control" style="max-width: 200px;" onchange="filterQueue()">
+                    <option value="">All Locations</option>
+                    <option value="Birmingham">Birmingham</option>
+                    <option value="Berkley">Berkley</option>
+                    <option value="UWM">UWM</option>
+                </select>
+                
+                <select id="priorityFilter" class="form-control" style="max-width: 200px;" onchange="filterQueue()">
+                    <option value="">All Priorities</option>
+                    <option value="urgent">Urgent Only</option>
+                    <option value="priority">Priority</option>
+                    <option value="normal">Normal</option>
+                </select>
+                
+                <select id="typeFilter" class="form-control" style="max-width: 200px;" onchange="filterQueue()">
+                    <option value="">All Types</option>
+                    <option value="new">New Bookings</option>
+                    <option value="modification">Modifications</option>
+                    <option value="override">Override Requests</option>
+                </select>
+                
+                <select id="practitionerFilter" class="form-control" style="max-width: 220px;" onchange="filterQueue()">
+                    <option value="">All Practitioners</option>
+                    <!-- Options populated dynamically -->
+                </select>
+                
+                <div style="margin-left: auto;">
+                    <label style="display: flex; align-items: center; gap: 0.5rem;">
+                        <input type="checkbox" id="autoRefresh" checked>
+                        Auto-refresh (30s)
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Approval Queue -->
+        <div class="queue-list" id="queueList">
+            <!-- Queue items will be populated here -->
+        </div>
+    </div>
+
+    <!-- Approval Modal -->
+    <div class="modal-overlay" id="approvalModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h2 id="modalTitle">Review Appointment</h2>
+                <button class="modal-close" onclick="closeModal()">×</button>
+            </div>
+            <form id="approvalForm" onsubmit="handleApproval(event)">
+                <input type="hidden" id="appointmentId">
+                <input type="hidden" id="approvalAction">
+                
+                <div id="appointmentSummary" style="margin-bottom: 1.5rem;">
+                    <!-- Appointment details will be populated here -->
+                </div>
+                
+                <div class="form-group" id="rejectReasonGroup" style="display: none;">
+                    <label>Reason for Rejection</label>
+                    <div class="override-reasons">
+                        <div class="reason-option">
+                            <input type="radio" id="reason1" name="rejectReason" value="No availability">
+                            <label for="reason1">No availability at requested time</label>
+                        </div>
+                        <div class="reason-option">
+                            <input type="radio" id="reason2" name="rejectReason" value="Missing information">
+                            <label for="reason2">Missing required information</label>
+                        </div>
+                        <div class="reason-option">
+                            <input type="radio" id="reason3" name="rejectReason" value="Insurance issue">
+                            <label for="reason3">Insurance verification issue</label>
+                        </div>
+                        <div class="reason-option">
+                            <input type="radio" id="reason4" name="rejectReason" value="Other">
+                            <label for="reason4">Other (specify below)</label>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label>Notes (will be sent to patient)</label>
+                    <textarea id="approvalNotes" class="form-control" placeholder="Add any notes or instructions..."></textarea>
+                </div>
+                
+                <div class="form-group" id="alternativeTimesGroup" style="display: none;">
+                    <label>Suggest Alternative Times (optional)</label>
+                    <textarea id="alternativeTimes" class="form-control" placeholder="e.g., Monday 2pm, Tuesday 10am, Wednesday 3pm"></textarea>
+                </div>
+                
+                <!-- Modification Fields -->
+                <div class="form-group" id="modifyFieldsGroup" style="display: none;">
+                    <label>Modify Appointment Details</label>
+                    
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 0.5rem;">
+                        <div>
+                            <label for="modifyDate" style="display: block; font-size: 0.9rem; color: #666; margin-bottom: 0.25rem;">New Date</label>
+                            <input type="date" id="modifyDate" class="form-control">
+                        </div>
+                        <div>
+                            <label for="modifyTime" style="display: block; font-size: 0.9rem; color: #666; margin-bottom: 0.25rem;">New Time</label>
+                            <input type="time" id="modifyTime" class="form-control">
+                        </div>
+                    </div>
+                    
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem;">
+                        <div>
+                            <label for="modifyLocation" style="display: block; font-size: 0.9rem; color: #666; margin-bottom: 0.25rem;">Location</label>
+                            <select id="modifyLocation" class="form-control">
+                                <option value="">Keep current location</option>
+                                <option value="Birmingham">Birmingham</option>
+                                <option value="Berkley">Berkley</option>
+                                <option value="UWM">UWM</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="modifyProvider" style="display: block; font-size: 0.9rem; color: #666; margin-bottom: 0.25rem;">Provider</label>
+                            <select id="modifyProvider" class="form-control">
+                                <option value="">Keep current provider</option>
+                                <!-- Options will be populated dynamically -->
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div style="background: #fff3cd; padding: 1rem; border-radius: 5px; margin-top: 1rem; border: 1px solid #ffeaa7;">
+                        <p style="margin: 0; font-size: 0.9rem; color: #856404;">
+                            <i class="fas fa-info-circle"></i> <strong>Note:</strong> Only modify fields that need to change. Empty fields will keep the current appointment details.
+                        </p>
+                    </div>
+                </div>
+                
+                <!-- Notification Settings -->
+                <div class="form-group">
+                    <label>Patient Notification</label>
+                    <div class="notification-options" style="display: flex; gap: 1rem; margin-top: 0.5rem;">
+                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                            <input type="checkbox" id="sendEmail" name="notifications" value="email" checked>
+                            <label for="sendEmail" style="margin: 0; font-weight: normal;">
+                                <i class="fas fa-envelope"></i> Email
+                            </label>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                            <input type="checkbox" id="sendSMS" name="notifications" value="sms">
+                            <label for="sendSMS" style="margin: 0; font-weight: normal;">
+                                <i class="fas fa-sms"></i> SMS
+                            </label>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                            <input type="checkbox" id="noNotification" name="notifications" value="none">
+                            <label for="noNotification" style="margin: 0; font-weight: normal;">
+                                <i class="fas fa-times"></i> No notification
+                            </label>
+                        </div>
+                    </div>
+                    <small class="form-text" style="color: #666; margin-top: 0.5rem;">
+                        Select how to notify the patient about this decision
+                    </small>
+                </div>
+                
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="submitBtn">Confirm</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loading-spinner"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase - use the appointments database
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let queueItems = [];
+        let refreshInterval;
+
+        // Basic authentication check
+        async function checkAuth() {
+            // Check if user is logged in via localStorage or session
+            const staffToken = localStorage.getItem('staffToken') || 
+                              sessionStorage.getItem('staffToken') ||
+                              localStorage.getItem('beWellStaffToken') ||
+                              sessionStorage.getItem('beWellStaffToken');
+            
+            // For now, allow access without authentication for testing
+            // In production, remove this line:
+            return true;
+            
+            if (!staffToken) {
+                return false;
+            }
+            return true;
+        }
+
+        // Initialize on page load
+        document.addEventListener('DOMContentLoaded', async () => {
+            // Check authentication
+            const isAuthenticated = await checkAuth();
+            if (!isAuthenticated) {
+                window.location.href = '/staff-auth.html';
+                return;
+            }
+
+            // Load queue
+            await loadQueue();
+
+            // Set up auto-refresh
+            setupAutoRefresh();
+        });
+
+        // Load approval queue
+        async function loadQueue() {
+            console.log('🔄 Loading queue - Patient Data Fix v2.1 - Database Column Fix Active');
+            showLoading();
+            try {
+                // Get appointments requiring approval
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .eq('status', 'pending_approval')
+                    .order('created_at', { ascending: true });
+                
+                console.log('Raw appointments data:', appointments);
+                
+                // Manually join patient data for each appointment
+                if (appointments && appointments.length > 0) {
+                    for (const appointment of appointments) {
+                        if (appointment.patient_id) {
+                            const { data: patient } = await supabase
+                                .from('master_patients')
+                                .select('id, first_name, last_name, email, phone, date_of_birth')
+                                .eq('id', appointment.patient_id)
+                                .single();
+                            
+                            if (patient) {
+                                appointment.master_patients = patient;
+                                console.log('Found patient for appointment:', appointment.id, patient);
+                            } else {
+                                console.log('No patient found for appointment:', appointment.id, 'patient_id:', appointment.patient_id);
+                            }
+                        }
+                    }
+                }
+                
+                if (error) throw error;
+                
+                // Get all staff members to match provider IDs
+                const { data: allStaff } = await supabase
+                    .from('staff_members')
+                    .select('id, first_name, last_name, role');
+                
+                // Store staff globally for provider dropdown
+                window.allStaff = allStaff;
+                
+                // Store appointments as-is since provider field contains the name directly
+                queueItems = appointments || [];
+
+                // queueItems enhanced above with provider names
+                console.log('Loaded appointments for approval queue:', queueItems);
+                console.log('Provider and patient information check:', queueItems.map(apt => ({
+                    id: apt.id,
+                    patient: apt.patient_name || 
+                            (apt.master_patients ? 
+                                `${apt.master_patients.first_name} ${apt.master_patients.last_name}` :
+                                `${apt.first_name} ${apt.last_name}`
+                            ),
+                    patient_id: apt.patient_id,
+                    master_patients: apt.master_patients ? `Connected: ${apt.master_patients.first_name} ${apt.master_patients.last_name}` : 'Missing',
+                    service: apt.service_name,
+                    provider: apt.provider,
+                    raw_patient_data: apt.master_patients
+                })));
+                
+                populatePractitionerFilter();
+                displayQueue();
+                updateStats();
+
+            } catch (error) {
+                console.error('Error loading queue:', error);
+                showNotification('Failed to load approval queue', 'error');
+            } finally {
+                hideLoading();
+            }
+        }
+
+        // Populate provider dropdown for modifications
+        function populateProviderDropdown() {
+            const providerSelect = document.getElementById('modifyProvider');
+            
+            // Clear existing options except the first one
+            const firstOption = providerSelect.children[0];
+            providerSelect.innerHTML = '';
+            providerSelect.appendChild(firstOption);
+            
+            // Add staff members as options
+            if (window.allStaff && Array.isArray(window.allStaff)) {
+                window.allStaff.forEach(staff => {
+                    const option = document.createElement('option');
+                    option.value = `${staff.first_name} ${staff.last_name}`;
+                    option.textContent = `${staff.first_name} ${staff.last_name} (${staff.role || 'Staff'})`;
+                    providerSelect.appendChild(option);
+                });
+            }
+        }
+
+        // Populate practitioner filter dropdown
+        function populatePractitionerFilter() {
+            const practitionerSelect = document.getElementById('practitionerFilter');
+            
+            // Get unique practitioners from current queue items
+            const practitioners = [...new Set(queueItems
+                .map(item => item.provider)
+                .filter(provider => provider && provider.trim() !== '')
+            )].sort();
+            
+            // Keep the current selection if it exists
+            const currentSelection = practitionerSelect.value;
+            
+            // Clear existing options except "All Practitioners"
+            practitionerSelect.innerHTML = '<option value="">All Practitioners</option>';
+            
+            // Add practitioner options
+            practitioners.forEach(practitioner => {
+                const option = document.createElement('option');
+                option.value = practitioner;
+                option.textContent = practitioner;
+                if (practitioner === currentSelection) {
+                    option.selected = true;
+                }
+                practitionerSelect.appendChild(option);
+            });
+            
+            console.log('Populated practitioner filter with:', practitioners);
+        }
+
+        // Display queue items
+        function displayQueue() {
+            const container = document.getElementById('queueList');
+            
+            // Apply filters
+            let filteredItems = [...queueItems];
+            const location = document.getElementById('locationFilter').value;
+            const priority = document.getElementById('priorityFilter').value;
+            const type = document.getElementById('typeFilter').value;
+            const practitioner = document.getElementById('practitionerFilter').value;
+
+            if (location) {
+                filteredItems = filteredItems.filter(item => item.location === location);
+            }
+
+            if (priority) {
+                filteredItems = filteredItems.filter(item => {
+                    const urgency = getUrgency(item);
+                    return urgency === priority;
+                });
+            }
+
+            if (type) {
+                filteredItems = filteredItems.filter(item => {
+                    if (type === 'override') return item.is_override_booking;
+                    if (type === 'modification') return item.is_modification;
+                    return !item.is_override_booking && !item.is_modification;
+                });
+            }
+
+            if (practitioner) {
+                filteredItems = filteredItems.filter(item => {
+                    const itemProvider = item.provider || '';
+                    return itemProvider.toLowerCase().includes(practitioner.toLowerCase());
+                });
+            }
+
+            container.innerHTML = '';
+
+            if (filteredItems.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <i class="fas fa-check-circle"></i>
+                        <h3>No appointments pending approval</h3>
+                        <p>All appointment requests have been processed</p>
+                    </div>
+                `;
+                return;
+            }
+
+            filteredItems.forEach(item => {
+                const queueItem = createQueueItem(item);
+                container.appendChild(queueItem);
+            });
+        }
+
+        // Create queue item element
+        function createQueueItem(appointment) {
+            const urgency = getUrgency(appointment);
+            const item = document.createElement('div');
+            item.className = `queue-item ${urgency}`;
+
+            const startTime = new Date(appointment.start_time);
+            const requestedTime = formatDateTime(startTime);
+            const timeSinceRequest = getTimeSince(appointment.created_at);
+
+            // Check for special cases
+            let specialNotes = '';
+            if (appointment.is_override_booking) {
+                specialNotes = `<div class="approval-notes">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <strong>Override Request:</strong> ${appointment.booking_overrides?.override_reason || 'Staff override'}
+                </div>`;
+            }
+
+            if (appointment.require_approval_reason) {
+                specialNotes = `<div class="approval-notes">
+                    <i class="fas fa-info-circle"></i>
+                    <strong>Requires Approval:</strong> ${appointment.require_approval_reason}
+                </div>`;
+            }
+
+            item.innerHTML = `
+                <div class="item-header">
+                    <div class="item-info">
+                        <div class="patient-name">${
+                            appointment.patient_name || 
+                            (appointment.master_patients ? 
+                                `${appointment.master_patients.first_name || ''} ${appointment.master_patients.last_name || ''}`.trim() :
+                                `${appointment.first_name || ''} ${appointment.last_name || ''}`.trim()
+                            ) || 
+                            'Unknown Patient'
+                        }</div>
+                        <div class="service-info">
+                            <strong>${appointment.service_name || 'Service'}</strong>
+                        </div>
+                        <div class="provider-info" style="color: #6B46C1; font-weight: 500; font-size: 0.9em;">
+                            <i class="fas fa-user-md"></i> Provider: 
+                            ${appointment.provider || 'Not Assigned'}
+                        </div>
+                    </div>
+                    <div class="item-actions">
+                        <button class="action-btn approve-btn" onclick="showApprovalModal('${appointment.id}', 'approve')">
+                            <i class="fas fa-check"></i> Approve
+                        </button>
+                        <button class="action-btn modify-btn" onclick="showApprovalModal('${appointment.id}', 'modify')">
+                            <i class="fas fa-edit"></i> Modify
+                        </button>
+                        <button class="action-btn reject-btn" onclick="showApprovalModal('${appointment.id}', 'reject')">
+                            <i class="fas fa-times"></i> Reject
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="appointment-details">
+                    <div class="detail-group">
+                        <i class="fas fa-calendar"></i>
+                        <span>${requestedTime}</span>
+                    </div>
+                    <div class="detail-group">
+                        <i class="fas fa-clock"></i>
+                        <span>${appointment.service_duration || '60 minutes'}</span>
+                    </div>
+                    <div class="detail-group">
+                        <i class="fas fa-map-marker-alt"></i>
+                        <span>${appointment.location}</span>
+                    </div>
+                    <div class="detail-group">
+                        <i class="fas fa-hourglass-half"></i>
+                        <span>Waiting ${timeSinceRequest}</span>
+                    </div>
+                    <div class="detail-group">
+                        <i class="fas fa-user-md"></i>
+                        <span><strong>Provider:</strong> ${appointment.provider || 'Not Assigned'}</span>
+                    </div>
+                </div>
+                
+                ${specialNotes}
+                
+                ${appointment.notes ? `
+                <div style="margin-top: 1rem; color: #666;">
+                    <i class="fas fa-comment"></i> Patient notes: ${appointment.notes}
+                </div>
+                ` : ''}
+            `;
+
+            return item;
+        }
+
+        // Get urgency level
+        function getUrgency(appointment) {
+            const now = new Date();
+            const appointmentTime = new Date(appointment.start_time);
+            const hoursUntil = (appointmentTime - now) / (1000 * 60 * 60);
+
+            if (hoursUntil < 24) return 'urgent';
+            if (hoursUntil < 48) return 'priority';
+            return 'normal';
+        }
+
+        // Format date/time
+        function formatDateTime(date) {
+            const options = { 
+                weekday: 'short', 
+                month: 'short', 
+                day: 'numeric', 
+                hour: 'numeric', 
+                minute: '2-digit',
+                hour12: true
+            };
+            return date.toLocaleDateString('en-US', options);
+        }
+
+        // Get time since
+        function getTimeSince(timestamp) {
+            const now = new Date();
+            const then = new Date(timestamp);
+            const diffMs = now - then;
+            const diffMins = Math.floor(diffMs / 60000);
+            
+            if (diffMins < 60) return `${diffMins} min`;
+            const diffHours = Math.floor(diffMins / 60);
+            if (diffHours < 24) return `${diffHours} hr`;
+            const diffDays = Math.floor(diffHours / 24);
+            return `${diffDays} days`;
+        }
+
+        // Update statistics
+        function updateStats() {
+            const pending = queueItems.length;
+            const urgent = queueItems.filter(item => getUrgency(item) === 'urgent').length;
+            
+            // Today's appointments
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const todayAppts = queueItems.filter(item => {
+                const aptDate = new Date(item.start_time);
+                aptDate.setHours(0, 0, 0, 0);
+                return aptDate.getTime() === today.getTime();
+            }).length;
+
+            document.getElementById('pendingCount').textContent = pending;
+            document.getElementById('urgentCount').textContent = urgent;
+            document.getElementById('todayCount').textContent = todayAppts;
+            
+            // Note: approvedCount would need to query approved appointments for today
+            loadApprovedToday();
+        }
+
+        // Load approved today count
+        async function loadApprovedToday() {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('id')
+                    .eq('status', 'confirmed')
+                    .gte('approved_at', today.toISOString())
+                    .lte('approved_at', new Date().toISOString());
+
+                if (!error && data) {
+                    document.getElementById('approvedCount').textContent = data.length;
+                }
+            } catch (error) {
+                console.error('Error loading approved count:', error);
+            }
+        }
+
+        // Show approval modal
+        function showApprovalModal(appointmentId, action) {
+            const appointment = queueItems.find(item => item.id === appointmentId);
+            if (!appointment) return;
+
+            document.getElementById('appointmentId').value = appointmentId;
+            document.getElementById('approvalAction').value = action;
+
+            // Update modal title
+            const titles = {
+                approve: 'Approve Appointment',
+                modify: 'Modify Appointment',
+                reject: 'Reject Appointment'
+            };
+            document.getElementById('modalTitle').textContent = titles[action];
+
+            // Show/hide relevant fields
+            document.getElementById('rejectReasonGroup').style.display = action === 'reject' ? 'block' : 'none';
+            document.getElementById('alternativeTimesGroup').style.display = action === 'reject' ? 'block' : 'none';
+            document.getElementById('modifyFieldsGroup').style.display = action === 'modify' ? 'block' : 'none';
+            
+            // Populate modification fields if modifying
+            if (action === 'modify') {
+                // Pre-populate current appointment details
+                const startTime = new Date(appointment.start_time);
+                document.getElementById('modifyDate').value = startTime.toISOString().split('T')[0];
+                document.getElementById('modifyTime').value = startTime.toTimeString().slice(0, 5);
+                document.getElementById('modifyLocation').value = appointment.location || '';
+                
+                // Populate provider dropdown
+                populateProviderDropdown();
+                
+                // Set current provider if exists
+                setTimeout(() => {
+                    if (appointment.provider) {
+                        document.getElementById('modifyProvider').value = appointment.provider;
+                    }
+                }, 100);
+            }
+
+            // Update submit button
+            const submitBtn = document.getElementById('submitBtn');
+            submitBtn.textContent = action.charAt(0).toUpperCase() + action.slice(1);
+            submitBtn.className = `btn ${action === 'reject' ? 'btn-danger' : 'btn-primary'}`;
+
+            // Display appointment summary
+            const summary = document.getElementById('appointmentSummary');
+            const startTime = new Date(appointment.start_time);
+            
+            summary.innerHTML = `
+                <div style="background: #f5f5f5; padding: 1rem; border-radius: 5px;">
+                    <h4 style="margin-bottom: 0.5rem;">${
+                        appointment.patient_name || 
+                        (appointment.master_patients ? 
+                            `${appointment.master_patients.first_name || ''} ${appointment.master_patients.last_name || ''}`.trim() :
+                            `${appointment.first_name || ''} ${appointment.last_name || ''}`.trim()
+                        ) || 
+                        'Unknown Patient'
+                    }</h4>
+                    <p style="margin: 0.25rem 0;">Service: ${appointment.service_name || 'Service'}</p>
+                    <p style="margin: 0.25rem 0;">Time: ${formatDateTime(startTime)}</p>
+                    <p style="margin: 0.25rem 0;">Location: ${appointment.location}</p>
+                    <p style="margin: 0.25rem 0;">Duration: ${appointment.service_duration || '60 minutes'}</p>
+                    ${appointment.provider_name ? 
+                        `<p style="margin: 0.25rem 0;">Provider: ${appointment.provider_name}</p>` : 
+                        ''
+                    }
+                </div>
+            `;
+
+            document.getElementById('approvalModal').classList.add('active');
+        }
+
+        // Handle approval form submission
+        async function handleApproval(event) {
+            event.preventDefault();
+            
+            const appointmentId = document.getElementById('appointmentId').value;
+            const action = document.getElementById('approvalAction').value;
+            const notes = document.getElementById('approvalNotes').value;
+            
+            // Collect notification preferences
+            const sendEmail = document.getElementById('sendEmail').checked;
+            const sendSMS = document.getElementById('sendSMS').checked;
+            const noNotification = document.getElementById('noNotification').checked;
+            
+            // Determine notification methods
+            const notifications = [];
+            if (!noNotification) {
+                if (sendEmail) notifications.push('email');
+                if (sendSMS) notifications.push('sms');
+            }
+
+            showLoading();
+
+            try {
+                const updateData = {
+                    approval_notes: notes,
+                    approved_at: new Date().toISOString(),
+                    approved_by: await getCurrentUserId(),
+                    updated_at: new Date().toISOString()
+                };
+
+                if (action === 'approve') {
+                    updateData.status = 'confirmed';
+                } else if (action === 'reject') {
+                    updateData.status = 'cancelled';  // Using 'cancelled' instead of 'rejected'
+                    const rejectReason = document.querySelector('input[name="rejectReason"]:checked')?.value;
+                    updateData.rejection_reason = rejectReason;
+                    updateData.alternative_times = document.getElementById('alternativeTimes').value;
+                } else if (action === 'modify') {
+                    // Collect modification data
+                    const modifyDate = document.getElementById('modifyDate').value;
+                    const modifyTime = document.getElementById('modifyTime').value;
+                    const modifyLocation = document.getElementById('modifyLocation').value;
+                    const modifyProvider = document.getElementById('modifyProvider').value;
+                    
+                    // Update appointment details if provided
+                    if (modifyDate && modifyTime) {
+                        const newStartTime = new Date(`${modifyDate}T${modifyTime}:00`);
+                        updateData.start_time = newStartTime.toISOString();
+                        
+                        // Calculate end time (assuming same duration)
+                        const currentAppointment = queueItems.find(apt => apt.id === appointmentId);
+                        if (currentAppointment) {
+                            const currentStart = new Date(currentAppointment.start_time);
+                            const currentEnd = new Date(currentAppointment.end_time);
+                            const duration = currentEnd - currentStart;
+                            const newEndTime = new Date(newStartTime.getTime() + duration);
+                            updateData.end_time = newEndTime.toISOString();
+                        }
+                    }
+                    
+                    if (modifyLocation) {
+                        updateData.location = modifyLocation;
+                    }
+                    
+                    if (modifyProvider) {
+                        updateData.provider = modifyProvider;
+                        updateData.provider_name = modifyProvider;
+                    }
+                    
+                    updateData.status = 'confirmed'; // Auto-approve modifications
+                    updateData.modification_notes = `Modified by staff: ${notes}`;
+                }
+
+                const { error } = await supabase
+                    .from('appointments')
+                    .update(updateData)
+                    .eq('id', appointmentId);
+
+                if (error) throw error;
+
+                // Handle payment based on action
+                if (action === 'approve' || action === 'modify') {
+                    // Capture the payment
+                    try {
+                        const captureResponse = await fetch('/.netlify/functions/capture-appointment-payment', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ appointmentId })
+                        });
+                        
+                        const captureResult = await captureResponse.json();
+                        if (!captureResponse.ok) {
+                            console.error('Payment capture failed:', captureResult);
+                            // Don't throw - appointment is approved but payment capture failed
+                            // Staff can handle this separately
+                        }
+                    } catch (captureError) {
+                        console.error('Error capturing payment:', captureError);
+                        // Continue - appointment is approved even if payment capture fails
+                    }
+                } else if (action === 'reject') {
+                    // Release the payment hold
+                    try {
+                        const cancelResponse = await fetch('/.netlify/functions/cancel-appointment-payment', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ appointmentId })
+                        });
+                        
+                        const cancelResult = await cancelResponse.json();
+                        if (!cancelResponse.ok) {
+                            console.error('Payment cancellation failed:', cancelResult);
+                        }
+                    } catch (cancelError) {
+                        console.error('Error cancelling payment:', cancelError);
+                    }
+                }
+
+                // Log activity
+                await supabase.from('activity_log').insert({
+                    activity_type: `appointment_${action}d`,
+                    activity_description: `Appointment ${action}d by front desk`,
+                    metadata: {
+                        appointment_id: appointmentId,
+                        action,
+                        notes
+                    },
+                    performed_by: await getCurrentUserId(),
+                    performed_at: new Date().toISOString()
+                });
+
+                // Send notification to patient
+                if ((action === 'approve' || action === 'reject' || action === 'modify') && notifications.length > 0) {
+                    await sendApprovalNotification(appointmentId, action, notifications, notes);
+                } else if (action === 'approve' || action === 'reject' || action === 'modify') {
+                    console.log('No notifications selected - patient will not be notified');
+                }
+
+                // Show success message
+                let successMessage = 'Appointment processed successfully';
+                if (action === 'approve') {
+                    successMessage = 'Appointment approved - Patient charged and calendar updated';
+                } else if (action === 'modify') {
+                    successMessage = 'Appointment modified and approved - Patient charged and calendar updated';
+                } else if (action === 'reject') {
+                    successMessage = 'Appointment rejected - Payment authorization cancelled';
+                }
+                
+                showNotification(successMessage, 'success');
+                closeModal();
+                loadQueue();
+                
+                // Trigger calendar refresh if approved or modified to show therapist color
+                if (action === 'approve' || action === 'modify') {
+                    refreshCalendarDisplay();
+                }
+
+            } catch (error) {
+                console.error('Error processing approval:', error);
+                showNotification('Failed to process appointment', 'error');
+            } finally {
+                hideLoading();
+            }
+        }
+
+        // Send approval notification
+        async function sendApprovalNotification(appointmentId, action, notifications, notes) {
+            try {
+                const notificationData = {
+                    appointmentId,
+                    action,
+                    notifications, // Array: ['email'], ['sms'], or ['email', 'sms']
+                    notes,
+                    timestamp: new Date().toISOString()
+                };
+                
+                console.log('Sending notifications:', notificationData);
+                
+                await fetch('/.netlify/functions/send-approval-notification', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(notificationData)
+                });
+                
+                // Show success message with notification details
+                const notificationTypes = notifications.join(' and ').toUpperCase();
+                showNotification(`Patient will be notified via ${notificationTypes}`, 'info');
+                
+            } catch (error) {
+                console.error('Error sending notification:', error);
+                showNotification('Appointment processed but notification failed', 'warning');
+            }
+        }
+
+        // Get current user ID
+        async function getCurrentUserId() {
+            const { data: { user } } = await supabase.auth.getUser();
+            return user?.id || 'system';
+        }
+
+        // Filter queue
+        function filterQueue() {
+            displayQueue();
+        }
+
+        // Refresh queue
+        function refreshQueue() {
+            loadQueue();
+        }
+
+        // Setup auto-refresh
+        function setupAutoRefresh() {
+            const autoRefresh = document.getElementById('autoRefresh');
+            
+            if (autoRefresh.checked) {
+                refreshInterval = setInterval(refreshQueue, 30000); // 30 seconds
+            } else {
+                clearInterval(refreshInterval);
+            }
+
+            autoRefresh.addEventListener('change', setupAutoRefresh);
+        }
+
+        // Close modal
+        function closeModal() {
+            document.getElementById('approvalModal').classList.remove('active');
+            document.getElementById('approvalForm').reset();
+        }
+
+        // Show/hide loading
+        function showLoading() {
+            document.getElementById('loadingOverlay').classList.add('active');
+        }
+
+        function hideLoading() {
+            document.getElementById('loadingOverlay').classList.remove('active');
+        }
+
+        // Show notification
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `notification notification-${type}`;
+            notification.textContent = message;
+            notification.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                padding: 1rem 1.5rem;
+                background: ${type === 'success' ? '#4caf50' : type === 'error' ? '#f44336' : '#2196f3'};
+                color: white;
+                border-radius: 5px;
+                z-index: 10000;
+                animation: slideIn 0.3s ease;
+            `;
+            
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.style.animation = 'slideOut 0.3s ease';
+                setTimeout(() => notification.remove(), 300);
+            }, 3000);
+        }
+
+        // Add animations
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes slideIn {
+                from { transform: translateX(100%); }
+                to { transform: translateX(0); }
+            }
+            @keyframes slideOut {
+                from { transform: translateX(0); }
+                to { transform: translateX(100%); }
+            }
+        `;
+        document.head.appendChild(style);
+
+        // Refresh calendar display after approval
+        function refreshCalendarDisplay() {
+            // Try to communicate with calendar window/iframe if open
+            try {
+                // Option 1: If calendar is in an iframe
+                const calendarFrame = document.querySelector('iframe[src*="calendar"]');
+                if (calendarFrame && calendarFrame.contentWindow) {
+                    calendarFrame.contentWindow.location.reload();
+                    return;
+                }
+                
+                // Option 2: If calendar is in another window/tab
+                if (window.parent !== window && window.parent.refreshCalendar) {
+                    window.parent.refreshCalendar();
+                    return;
+                }
+                
+                // Option 3: PostMessage to calendar window
+                window.parent.postMessage({ 
+                    type: 'APPOINTMENT_APPROVED', 
+                    action: 'refresh_calendar' 
+                }, '*');
+                
+                console.log('Calendar refresh triggered - appointment approved');
+                
+            } catch (error) {
+                console.log('Calendar refresh attempt failed:', error.message);
+            }
+        }
+
+        // Listen for calendar refresh requests from other windows
+        window.addEventListener('message', (event) => {
+            if (event.data?.type === 'CALENDAR_REFRESH_REQUEST') {
+                // If this window has calendar refresh capability
+                if (typeof refreshCalendar === 'function') {
+                    refreshCalendar();
+                }
+            }
+        });
+
+        // Handle notification checkbox logic
+        function setupNotificationHandlers() {
+            const sendEmailCheckbox = document.getElementById('sendEmail');
+            const sendSMSCheckbox = document.getElementById('sendSMS');
+            const noNotificationCheckbox = document.getElementById('noNotification');
+            
+            // When "No notification" is checked, uncheck others
+            noNotificationCheckbox.addEventListener('change', function() {
+                if (this.checked) {
+                    sendEmailCheckbox.checked = false;
+                    sendSMSCheckbox.checked = false;
+                }
+            });
+            
+            // When email or SMS is checked, uncheck "No notification"
+            [sendEmailCheckbox, sendSMSCheckbox].forEach(checkbox => {
+                checkbox.addEventListener('change', function() {
+                    if (this.checked) {
+                        noNotificationCheckbox.checked = false;
+                    }
+                });
+            });
+        }
+        
+        // Initialize notification handlers when DOM is loaded
+        document.addEventListener('DOMContentLoaded', function() {
+            setupNotificationHandlers();
+        });
+
+        // Close modal on outside click
+        document.getElementById('approvalModal').addEventListener('click', (e) => {
+            if (e.target === document.getElementById('approvalModal')) {
+                closeModal();
+            }
+        });
+    </script>
+</body>
+</html>

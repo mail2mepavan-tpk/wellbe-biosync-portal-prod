@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Appointments RLS</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow: auto;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        .warning {
+            color: orange;
+            font-weight: bold;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 10px 0;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <h1>Check Appointments RLS (Row Level Security)</h1>
+    
+    <div class="section">
+        <h2>1. Check RLS Status</h2>
+        <button onclick="checkRLS()">Check RLS Configuration</button>
+        <div id="rlsStatus"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. Test Anonymous Access</h2>
+        <button onclick="testAnonymousAccess()">Test as Anonymous User</button>
+        <div id="anonResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Test with Service Role Key</h2>
+        <p class="warning">⚠️ This requires service role key access</p>
+        <button onclick="testServiceRole()">Test with Service Role</button>
+        <div id="serviceResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>4. Check User Context</h2>
+        <button onclick="checkUserContext()">Check Current User</button>
+        <div id="userContext"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        // Anonymous client
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function checkRLS() {
+            const resultDiv = document.getElementById('rlsStatus');
+            resultDiv.innerHTML = '<p>Checking RLS configuration...</p>';
+            
+            try {
+                // This query will help us understand what's happening
+                const { data, error, count } = await supabase
+                    .from('appointments')
+                    .select('*', { count: 'exact', head: true });
+                
+                let html = '<h3>RLS Check Results:</h3>';
+                
+                if (error) {
+                    html += `<p class="error">Error accessing appointments table: ${error.message}</p>`;
+                    html += `<p>Error code: ${error.code}</p>`;
+                    html += `<p>Error details: ${JSON.stringify(error.details)}</p>`;
+                    
+                    // Check if it's a permission error
+                    if (error.message.includes('permission denied') || error.code === '42501') {
+                        html += '<p class="warning">RLS is likely ENABLED and blocking anonymous access</p>';
+                    }
+                } else {
+                    html += `<p class="success">Can access appointments table</p>`;
+                    html += `<p>Total count accessible: ${count !== null ? count : 'Unknown'}</p>`;
+                }
+                
+                resultDiv.innerHTML = html;
+            } catch (err) {
+                resultDiv.innerHTML = `<p class="error">Exception: ${err.message}</p>`;
+            }
+        }
+
+        async function testAnonymousAccess() {
+            const resultDiv = document.getElementById('anonResults');
+            resultDiv.innerHTML = '<p>Testing anonymous access...</p>';
+            
+            try {
+                // Test 1: Try to select pending appointments
+                const { data: pendingAppts, error: pendingError } = await supabase
+                    .from('appointments')
+                    .select('id, status, created_at')
+                    .in('status', ['pending_approval', 'pending_payment'])
+                    .limit(5);
+                
+                let html = '<h3>Anonymous Access Test:</h3>';
+                
+                if (pendingError) {
+                    html += `<p class="error">Cannot access pending appointments: ${pendingError.message}</p>`;
+                } else {
+                    html += `<p class="success">Found ${pendingAppts?.length || 0} pending appointments</p>`;
+                    if (pendingAppts && pendingAppts.length > 0) {
+                        html += '<pre>' + JSON.stringify(pendingAppts, null, 2) + '</pre>';
+                    }
+                }
+                
+                // Test 2: Try to count all appointments
+                const { count, error: countError } = await supabase
+                    .from('appointments')
+                    .select('*', { count: 'exact', head: true });
+                
+                if (countError) {
+                    html += `<p class="error">Cannot count appointments: ${countError.message}</p>`;
+                } else {
+                    html += `<p>Total appointments accessible: ${count}</p>`;
+                }
+                
+                resultDiv.innerHTML = html;
+            } catch (err) {
+                resultDiv.innerHTML = `<p class="error">Exception: ${err.message}</p>`;
+            }
+        }
+
+        async function testServiceRole() {
+            const resultDiv = document.getElementById('serviceResults');
+            resultDiv.innerHTML = '<p class="warning">Service role test would require server-side implementation for security</p>';
+            
+            // We can't safely use service role key in client-side code
+            // This would need to be done through a server function
+            resultDiv.innerHTML += '<p>To properly test this, create a server-side function that uses the service role key</p>';
+        }
+
+        async function checkUserContext() {
+            const resultDiv = document.getElementById('userContext');
+            resultDiv.innerHTML = '<p>Checking user context...</p>';
+            
+            try {
+                // Check if there's a user session
+                const { data: { user }, error } = await supabase.auth.getUser();
+                
+                let html = '<h3>User Context:</h3>';
+                
+                if (error || !user) {
+                    html += '<p class="warning">No authenticated user - using anonymous access</p>';
+                    html += '<p>JWT Role: anon</p>';
+                } else {
+                    html += '<p class="success">Authenticated user found</p>';
+                    html += `<p>User ID: ${user.id}</p>`;
+                    html += `<p>Email: ${user.email || 'N/A'}</p>`;
+                    html += `<p>Role: ${user.role || 'authenticated'}</p>`;
+                }
+                
+                // Try to decode the JWT to see claims
+                try {
+                    const token = SUPABASE_ANON_KEY;
+                    const payload = JSON.parse(atob(token.split('.')[1]));
+                    html += '<h4>JWT Claims:</h4>';
+                    html += '<pre>' + JSON.stringify(payload, null, 2) + '</pre>';
+                } catch (e) {
+                    html += '<p>Could not decode JWT</p>';
+                }
+                
+                resultDiv.innerHTML = html;
+            } catch (err) {
+                resultDiv.innerHTML = `<p class="error">Exception: ${err.message}</p>`;
+            }
+        }
+
+        // Auto-run checks on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkRLS();
+            checkUserContext();
+        });
+    </script>
+</body>
+</html>

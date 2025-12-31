@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Test Service Grouping</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .service-group {
+            margin: 10px 0;
+            padding: 10px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        .service-item {
+            margin: 5px 0;
+            padding: 5px 10px;
+            background: white;
+            border: 1px solid #e0e0e0;
+            border-radius: 3px;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2d4a2c;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Test Service Grouping for Massage Variations</h1>
+        
+        <div class="section">
+            <h2>1. Load All Services</h2>
+            <button onclick="loadAllServices()">Load Services</button>
+            <div id="allServicesResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>2. Group Services by Base Name</h2>
+            <button onclick="groupServices()">Group Services</button>
+            <div id="groupedResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>3. Test Service Selection</h2>
+            <div>
+                <label>Select a service:</label>
+                <select id="testServiceSelect" onchange="testServiceSelection()">
+                    <option value="">Select a service...</option>
+                </select>
+            </div>
+            <div id="variationSection" style="display: none; margin-top: 10px;">
+                <label>Select option:</label>
+                <select id="testVariationSelect" onchange="testVariationSelection()">
+                    <option value="">Select option...</option>
+                </select>
+            </div>
+            <div id="selectionResult" class="status info" style="margin-top: 10px;"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        let services = [];
+        
+        async function loadAllServices() {
+            const result = document.getElementById('allServicesResult');
+            result.innerHTML = '<div class="status info">Loading services...</div>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .order('name');
+                
+                if (error) throw error;
+                
+                services = data;
+                
+                let html = `<div class="status success">Loaded ${data.length} services</div>`;
+                html += '<div style="max-height: 300px; overflow-y: auto;">';
+                data.forEach(service => {
+                    html += `<div class="service-item">
+                        <strong>${service.name}</strong> - 
+                        $${(parseFloat(service.base_price) || 0).toFixed(2)} - 
+                        ${service.duration_minutes || 60} min
+                    </div>`;
+                });
+                html += '</div>';
+                
+                result.innerHTML = html;
+                
+                // Populate test dropdown
+                populateTestDropdown();
+            } catch (error) {
+                result.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        function groupServices() {
+            const result = document.getElementById('groupedResult');
+            
+            if (services.length === 0) {
+                result.innerHTML = '<div class="status error">Load services first!</div>';
+                return;
+            }
+            
+            // Group services by base name
+            const serviceGroups = {};
+            services.forEach(service => {
+                // Extract base service name (without duration)
+                let baseName = service.name;
+                const durationMatch = service.name.match(/(\(\d+ min\))/);
+                if (durationMatch) {
+                    baseName = service.name.replace(durationMatch[0], '').trim();
+                }
+                
+                if (!serviceGroups[baseName]) {
+                    serviceGroups[baseName] = [];
+                }
+                serviceGroups[baseName].push(service);
+            });
+            
+            let html = '<div class="status success">Services grouped by base name:</div>';
+            Object.keys(serviceGroups).sort().forEach(baseName => {
+                const group = serviceGroups[baseName];
+                html += `<div class="service-group">
+                    <strong>${baseName}</strong> (${group.length} variation${group.length > 1 ? 's' : ''})
+                `;
+                
+                if (group.length > 1) {
+                    html += '<div style="margin-left: 20px; margin-top: 5px;">';
+                    group.sort((a, b) => {
+                        const getDuration = (name) => {
+                            const match = name.match(/(\d+) min/);
+                            return match ? parseInt(match[1]) : 0;
+                        };
+                        return getDuration(a.name) - getDuration(b.name);
+                    }).forEach(service => {
+                        const durationMatch = service.name.match(/(\(\d+ min\))/);
+                        const duration = durationMatch ? durationMatch[0] : '';
+                        html += `<div class="service-item">
+                            ${duration} - $${(parseFloat(service.base_price) || 0).toFixed(2)}
+                        </div>`;
+                    });
+                    html += '</div>';
+                }
+                html += '</div>';
+            });
+            
+            result.innerHTML = html;
+        }
+        
+        function populateTestDropdown() {
+            const select = document.getElementById('testServiceSelect');
+            select.innerHTML = '<option value="">Select a service...</option>';
+            
+            // Group services by base name
+            const serviceGroups = {};
+            services.forEach(service => {
+                let baseName = service.name;
+                const durationMatch = service.name.match(/(\(\d+ min\))/);
+                if (durationMatch) {
+                    baseName = service.name.replace(durationMatch[0], '').trim();
+                }
+                
+                if (!serviceGroups[baseName]) {
+                    serviceGroups[baseName] = [];
+                }
+                serviceGroups[baseName].push(service);
+            });
+            
+            // Add services to dropdown
+            Object.keys(serviceGroups).sort().forEach(baseName => {
+                const group = serviceGroups[baseName];
+                if (group.length === 1) {
+                    // Single service - add directly
+                    const service = group[0];
+                    const option = document.createElement('option');
+                    option.value = service.id;
+                    option.textContent = `${service.name} - $${(parseFloat(service.base_price) || 0).toFixed(2)}`;
+                    option.dataset.hasVariations = 'false';
+                    select.appendChild(option);
+                } else {
+                    // Multiple variations - just show base name
+                    const option = document.createElement('option');
+                    option.value = baseName;
+                    option.textContent = baseName;
+                    option.dataset.hasVariations = 'true';
+                    option.dataset.services = JSON.stringify(group);
+                    select.appendChild(option);
+                }
+            });
+        }
+        
+        function testServiceSelection() {
+            const select = document.getElementById('testServiceSelect');
+            const selectedOption = select.options[select.selectedIndex];
+            const selectedValue = select.value;
+            const variationSection = document.getElementById('variationSection');
+            const variationSelect = document.getElementById('testVariationSelect');
+            const result = document.getElementById('selectionResult');
+            
+            if (!selectedValue) {
+                variationSection.style.display = 'none';
+                result.innerHTML = '';
+                return;
+            }
+            
+            // Check if this is a grouped service
+            if (selectedOption.dataset.hasVariations === 'true') {
+                const services = JSON.parse(selectedOption.dataset.services);
+                
+                // Show variation dropdown
+                variationSection.style.display = 'block';
+                variationSelect.innerHTML = '<option value="">Select option...</option>';
+                
+                // Sort services by duration
+                services.sort((a, b) => {
+                    const getDuration = (name) => {
+                        const match = name.match(/(\d+) min/);
+                        return match ? parseInt(match[1]) : 0;
+                    };
+                    return getDuration(a.name) - getDuration(b.name);
+                });
+                
+                services.forEach(service => {
+                    const option = document.createElement('option');
+                    option.value = service.id;
+                    const durationMatch = service.name.match(/(\(\d+ min\))/);
+                    const duration = durationMatch ? durationMatch[0] : service.name;
+                    option.textContent = `${duration} - $${(parseFloat(service.base_price) || 0).toFixed(2)}`;
+                    variationSelect.appendChild(option);
+                });
+                
+                result.innerHTML = `<strong>Selected:</strong> ${selectedOption.textContent} (has variations)`;
+            } else {
+                // Single service selected
+                variationSection.style.display = 'none';
+                const service = services.find(s => s.id === selectedValue);
+                result.innerHTML = `<strong>Selected:</strong> ${service.name} - $${(parseFloat(service.base_price) || 0).toFixed(2)}`;
+            }
+        }
+        
+        function testVariationSelection() {
+            const variationSelect = document.getElementById('testVariationSelect');
+            const selectedValue = variationSelect.value;
+            const result = document.getElementById('selectionResult');
+            
+            if (selectedValue) {
+                const service = services.find(s => s.id === selectedValue);
+                result.innerHTML = `<strong>Selected:</strong> ${service.name} - $${(parseFloat(service.base_price) || 0).toFixed(2)}`;
+            }
+        }
+        
+        // Load services on page load
+        window.addEventListener('load', loadAllServices);
+    </script>
+</body>
+</html>

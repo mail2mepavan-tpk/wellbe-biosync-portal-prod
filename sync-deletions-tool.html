@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sync Deletions Tool - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            background: #1C2630;
+            color: #f3f4f6;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        h1 { color: #A47C5B; }
+        .section {
+            background: #2A3441;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            border-left: 4px solid #A47C5B;
+        }
+        .success { color: #10b981; }
+        .error { color: #ef4444; }
+        .info { color: #3b82f6; }
+        .warning { color: #ffc107; }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #8B6548; }
+        button.danger {
+            background: #ef4444;
+        }
+        button.danger:hover {
+            background: #dc2626;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #4B5563;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #374151;
+            font-weight: bold;
+        }
+        .duplicate {
+            background: rgba(239, 68, 68, 0.2);
+        }
+        .not-in-local {
+            background: rgba(239, 68, 68, 0.3);
+            text-decoration: line-through;
+        }
+        .checkbox-col {
+            width: 40px;
+            text-align: center;
+        }
+        pre {
+            background: #374151;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Sync Deletions Tool</h1>
+    
+    <div class="section">
+        <h2>1. Compare Local vs Cloud Data</h2>
+        <label>Date: <input type="date" id="compareDate" value="2025-08-05"></label>
+        <button onclick="compareData()">Compare Data</button>
+        <div id="compareResult"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Find Duplicates</h2>
+        <button onclick="findDuplicates()">Find All Duplicates</button>
+        <div id="duplicatesResult"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Sync Deletions</h2>
+        <p>This will remove from cloud any records that have been deleted locally</p>
+        <button onclick="syncDeletions()" class="danger" id="syncButton" style="display:none;">Sync Deletions to Cloud</button>
+        <div id="syncResult"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        let recordsToDelete = [];
+        
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const className = type === 'error' ? 'error' : type === 'success' ? 'success' : type === 'warning' ? 'warning' : 'info';
+            element.innerHTML += `<div class="${className}">${message}</div>`;
+        }
+        
+        async function compareData() {
+            const result = document.getElementById('compareResult');
+            result.innerHTML = '';
+            recordsToDelete = [];
+            
+            const date = document.getElementById('compareDate').value;
+            log('compareResult', `Comparing data for ${date}...`);
+            
+            // Get localStorage data
+            const allLocalCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const localForDate = allLocalCheckins.filter(c => 
+                c.dateIn === date || c.date_in === date
+            );
+            
+            log('compareResult', `Found ${localForDate.length} records in localStorage`);
+            
+            // Get cloud data
+            try {
+                const { data: cloudData, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', date)
+                    .order('time_in', { ascending: true });
+                
+                if (error) {
+                    log('compareResult', `Error fetching cloud data: ${error.message}`, 'error');
+                    return;
+                }
+                
+                log('compareResult', `Found ${cloudData?.length || 0} records in cloud database`);
+                
+                // Create lookup maps
+                const localIds = new Set(localForDate.map(c => c.id));
+                const cloudIds = new Set(cloudData.map(c => c.id));
+                
+                // Find records in cloud but not in local (these should be deleted)
+                const notInLocal = cloudData.filter(c => !localIds.has(c.id));
+                
+                if (notInLocal.length > 0) {
+                    log('compareResult', `<br><strong class="error">Found ${notInLocal.length} records in cloud that are NOT in localStorage (likely deleted locally):</strong>`);
+                    
+                    let tableHtml = '<table>';
+                    tableHtml += '<tr><th class="checkbox-col"><input type="checkbox" id="selectAll" onchange="toggleAll()"></th>';
+                    tableHtml += '<th>Time</th><th>Name</th><th>Services</th><th>Location</th><th>ID</th></tr>';
+                    
+                    notInLocal.forEach(record => {
+                        tableHtml += `<tr class="not-in-local">
+                            <td class="checkbox-col">
+                                <input type="checkbox" class="delete-checkbox" value="${record.id}" checked>
+                            </td>
+                            <td>${record.time_in}</td>
+                            <td>${record.name}</td>
+                            <td>${record.reason}${record.sub_reason && record.sub_reason !== '-' ? ' + ' + record.sub_reason : ''}</td>
+                            <td>${record.location}</td>
+                            <td style="font-size: 10px;">${record.id}</td>
+                        </tr>`;
+                    });
+                    
+                    tableHtml += '</table>';
+                    result.innerHTML += tableHtml;
+                    
+                    recordsToDelete = notInLocal;
+                    document.getElementById('syncButton').style.display = 'inline-block';
+                } else {
+                    log('compareResult', '<br>✅ Local and cloud data are in sync!', 'success');
+                }
+                
+                // Also show records in local but not in cloud (these need to be added)
+                const notInCloud = localForDate.filter(c => !cloudIds.has(c.id));
+                if (notInCloud.length > 0) {
+                    log('compareResult', `<br><strong class="warning">Found ${notInCloud.length} records in localStorage that are NOT in cloud:</strong>`);
+                    notInCloud.forEach(record => {
+                        log('compareResult', `- ${record.name} at ${record.timeIn || record.time_in}`, 'warning');
+                    });
+                }
+                
+            } catch (err) {
+                log('compareResult', `Unexpected error: ${err.message}`, 'error');
+            }
+        }
+        
+        async function findDuplicates() {
+            const result = document.getElementById('duplicatesResult');
+            result.innerHTML = '';
+            
+            log('duplicatesResult', 'Searching for duplicate entries...');
+            
+            try {
+                // Get all recent data
+                const startDate = new Date();
+                startDate.setDate(startDate.getDate() - 7); // Last 7 days
+                const startDateStr = startDate.toISOString().split('T')[0];
+                
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .gte('date_in', startDateStr)
+                    .order('date_in', { ascending: false })
+                    .order('time_in', { ascending: false });
+                
+                if (error) {
+                    log('duplicatesResult', `Error: ${error.message}`, 'error');
+                    return;
+                }
+                
+                // Find duplicates by name, date, and time
+                const duplicates = {};
+                data.forEach(record => {
+                    const key = `${record.name}-${record.date_in}`;
+                    if (!duplicates[key]) {
+                        duplicates[key] = [];
+                    }
+                    duplicates[key].push(record);
+                });
+                
+                // Filter to only show actual duplicates
+                const actualDuplicates = Object.entries(duplicates).filter(([_, records]) => records.length > 1);
+                
+                if (actualDuplicates.length > 0) {
+                    log('duplicatesResult', `<br><strong>Found ${actualDuplicates.length} sets of duplicates:</strong>`);
+                    
+                    actualDuplicates.forEach(([key, records]) => {
+                        log('duplicatesResult', `<br><strong>${records[0].name} on ${records[0].date_in} - ${records.length} entries:</strong>`);
+                        
+                        let tableHtml = '<table>';
+                        tableHtml += '<tr><th>Time In</th><th>Services</th><th>Status</th><th>Location</th><th>ID</th></tr>';
+                        
+                        records.forEach((record, index) => {
+                            tableHtml += `<tr ${index > 0 ? 'class="duplicate"' : ''}>
+                                <td>${record.time_in}</td>
+                                <td>${record.reason}${record.sub_reason && record.sub_reason !== '-' ? ' + ' + record.sub_reason : ''}</td>
+                                <td>${record.status}</td>
+                                <td>${record.location}</td>
+                                <td style="font-size: 10px;">${record.id}</td>
+                            </tr>`;
+                        });
+                        
+                        tableHtml += '</table>';
+                        result.innerHTML += tableHtml;
+                    });
+                } else {
+                    log('duplicatesResult', '<br>✅ No duplicate entries found!', 'success');
+                }
+                
+            } catch (err) {
+                log('duplicatesResult', `Unexpected error: ${err.message}`, 'error');
+            }
+        }
+        
+        function toggleAll() {
+            const selectAll = document.getElementById('selectAll');
+            const checkboxes = document.querySelectorAll('.delete-checkbox');
+            checkboxes.forEach(cb => cb.checked = selectAll.checked);
+        }
+        
+        async function syncDeletions() {
+            const result = document.getElementById('syncResult');
+            result.innerHTML = '';
+            
+            // Get selected records
+            const checkboxes = document.querySelectorAll('.delete-checkbox:checked');
+            const idsToDelete = Array.from(checkboxes).map(cb => cb.value);
+            
+            if (idsToDelete.length === 0) {
+                log('syncResult', 'No records selected for deletion', 'warning');
+                return;
+            }
+            
+            if (!confirm(`This will permanently delete ${idsToDelete.length} records from the cloud database. Are you sure?`)) {
+                return;
+            }
+            
+            log('syncResult', `Deleting ${idsToDelete.length} records from cloud...`);
+            
+            let successCount = 0;
+            let errorCount = 0;
+            
+            for (const id of idsToDelete) {
+                try {
+                    const { error } = await supabase
+                        .from('patient_checkins')
+                        .delete()
+                        .eq('id', id);
+                    
+                    if (error) {
+                        log('syncResult', `❌ Error deleting ID ${id}: ${error.message}`, 'error');
+                        errorCount++;
+                    } else {
+                        successCount++;
+                    }
+                } catch (err) {
+                    log('syncResult', `❌ Error deleting ID ${id}: ${err.message}`, 'error');
+                    errorCount++;
+                }
+            }
+            
+            log('syncResult', `<br><strong>Summary:</strong>`);
+            log('syncResult', `✅ Successfully deleted: ${successCount} records`, 'success');
+            if (errorCount > 0) {
+                log('syncResult', `❌ Failed to delete: ${errorCount} records`, 'error');
+            }
+            
+            // Hide sync button after completion
+            document.getElementById('syncButton').style.display = 'none';
+            
+            // Suggest refreshing comparison
+            log('syncResult', '<br>Click "Compare Data" again to verify the sync', 'info');
+        }
+        
+        // Also check for any tracked deletions
+        async function checkTrackedDeletions() {
+            try {
+                const { data, error } = await supabase
+                    .from('deleted_checkins')
+                    .select('*')
+                    .order('deleted_at', { ascending: false })
+                    .limit(20);
+                
+                if (!error && data && data.length > 0) {
+                    console.log('Found tracked deletions:', data);
+                }
+            } catch (err) {
+                console.error('Error checking tracked deletions:', err);
+            }
+        }
+        
+        // Check on load
+        window.addEventListener('load', () => {
+            checkTrackedDeletions();
+        });
+    </script>
+</body>
+</html>

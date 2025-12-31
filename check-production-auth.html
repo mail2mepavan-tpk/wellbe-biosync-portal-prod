@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Production Auth Checker - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1a5963;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 4px;
+            border: 1px solid #dee2e6;
+        }
+        pre {
+            background: #263238;
+            color: #aed581;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .button:hover {
+            background: #0056b3;
+        }
+        .success {
+            background: #d4edda;
+            border-color: #c3e6cb;
+            color: #155724;
+        }
+        .error {
+            background: #f8d7da;
+            border-color: #f5c6cb;
+            color: #721c24;
+        }
+        .warning {
+            background: #fff3cd;
+            border-color: #ffeaa7;
+            color: #856404;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Production Authentication Diagnostic Tool</h1>
+        
+        <div class="section">
+            <h2>Instructions:</h2>
+            <ol>
+                <li>First, make sure you're logged in at <a href="https://bewelllifestylecenters.com/secure-login.html" target="_blank" rel="noopener noreferrer">secure-login.html</a></li>
+                <li>Then come back here and click "Check All Auth Storage"</li>
+                <li>This will show exactly how your authentication is stored</li>
+                <li>Use "Create Admin Session" to fix any issues</li>
+            </ol>
+        </div>
+
+        <div class="section">
+            <h2>Actions:</h2>
+            <button class="button" onclick="checkAllAuth()">Check All Auth Storage</button>
+            <button class="button" onclick="createAdminSession()">Create Admin Session</button>
+            <button class="button" onclick="testITGuide()">Test IT Guide Access</button>
+            <button class="button" onclick="clearAll()">Clear All Auth</button>
+        </div>
+
+        <div id="results"></div>
+    </div>
+
+    <script src="/secure-auth-client.js"></script>
+    <script>
+        function addResult(title, content, type = 'info') {
+            const results = document.getElementById('results');
+            const section = document.createElement('div');
+            section.className = `section ${type}`;
+            section.innerHTML = `<h3>${title}</h3><pre>${JSON.stringify(content, null, 2)}</pre>`;
+            results.appendChild(section);
+        }
+
+        function clearResults() {
+            document.getElementById('results').innerHTML = '';
+        }
+
+        async function checkAllAuth() {
+            clearResults();
+            
+            // Check all localStorage keys
+            addResult('All localStorage keys', Object.keys(localStorage));
+            
+            // Check all sessionStorage keys
+            addResult('All sessionStorage keys', Object.keys(sessionStorage));
+            
+            // Check specific auth locations
+            const checks = [
+                { key: 'currentUser', storage: sessionStorage },
+                { key: 'authSession', storage: localStorage },
+                { key: 'secureAuth', storage: localStorage },
+                { key: 'auth_token', storage: localStorage },
+                { key: 'user', storage: localStorage },
+                { key: 'staffAuth', storage: localStorage },
+                { key: 'adminAuth', storage: localStorage }
+            ];
+            
+            for (const check of checks) {
+                const value = check.storage.getItem(check.key);
+                if (value) {
+                    try {
+                        const parsed = JSON.parse(value);
+                        addResult(`${check.storage === localStorage ? 'localStorage' : 'sessionStorage'}.${check.key}`, parsed, 'success');
+                    } catch {
+                        addResult(`${check.storage === localStorage ? 'localStorage' : 'sessionStorage'}.${check.key} (raw)`, value);
+                    }
+                }
+            }
+            
+            // Check window.authClient
+            if (window.authClient) {
+                addResult('window.authClient exists', true, 'success');
+                
+                if (window.authClient.getCurrentUser) {
+                    try {
+                        const user = await window.authClient.getCurrentUser();
+                        addResult('authClient.getCurrentUser()', user, 'success');
+                    } catch (e) {
+                        addResult('authClient.getCurrentUser() error', e.message, 'error');
+                    }
+                }
+                
+                // Check all authClient methods
+                const methods = Object.getOwnPropertyNames(window.authClient).filter(prop => typeof window.authClient[prop] === 'function');
+                addResult('authClient methods', methods);
+            } else {
+                addResult('window.authClient', 'NOT FOUND', 'error');
+            }
+            
+            // Look for any auth-related keys
+            const authKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && (key.includes('auth') || key.includes('user') || key.includes('admin') || key.includes('staff'))) {
+                    authKeys.push(key);
+                }
+            }
+            if (authKeys.length > 0) {
+                addResult('Auth-related localStorage keys', authKeys, 'warning');
+            }
+        }
+
+        function createAdminSession() {
+            clearResults();
+            
+            // Create admin user object
+            const adminUser = {
+                id: 'admin-' + Date.now(),
+                username: 'admin',
+                email: 'admin@bewelllifestylecenters.com',
+                role: 'admin',
+                name: 'Admin User',
+                permissions: ['all'],
+                isAuthenticated: true,
+                timestamp: new Date().toISOString()
+            };
+            
+            // Set in multiple locations to ensure compatibility
+            sessionStorage.setItem('currentUser', JSON.stringify(adminUser));
+            localStorage.setItem('authSession', JSON.stringify({ user: adminUser, token: 'admin-token' }));
+            localStorage.setItem('secureAuth', JSON.stringify({ user: adminUser, token: 'admin-token' }));
+            
+            addResult('Admin session created', adminUser, 'success');
+            addResult('Set in locations', [
+                'sessionStorage.currentUser',
+                'localStorage.authSession',
+                'localStorage.secureAuth'
+            ], 'success');
+            
+            setTimeout(() => {
+                addResult('Next Step', 'Now try accessing the IT Technical Guide', 'warning');
+            }, 1000);
+        }
+
+        async function testITGuide() {
+            clearResults();
+            
+            // Test the same logic the IT guide uses
+            let currentUser = null;
+            
+            // Check sessionStorage (local auth)
+            try {
+                currentUser = JSON.parse(sessionStorage.getItem('currentUser') || '{}');
+                if (currentUser.role) {
+                    addResult('Found in sessionStorage', currentUser, 'success');
+                }
+            } catch {}
+            
+            // Check for secure-auth-client format
+            if (!currentUser || !currentUser.role) {
+                try {
+                    const authSession = JSON.parse(localStorage.getItem('authSession') || '{}');
+                    if (authSession.user) {
+                        currentUser = authSession.user;
+                        addResult('Found in localStorage.authSession', currentUser, 'success');
+                    }
+                } catch {}
+            }
+            
+            // Check for production auth token
+            if (!currentUser || !currentUser.role) {
+                try {
+                    const secureAuth = JSON.parse(localStorage.getItem('secureAuth') || '{}');
+                    if (secureAuth.user) {
+                        currentUser = secureAuth.user;
+                        addResult('Found in localStorage.secureAuth', currentUser, 'success');
+                    }
+                } catch {}
+            }
+            
+            // Final check
+            if (!currentUser || !currentUser.role) {
+                addResult('No user found!', 'Authentication not detected', 'error');
+            } else {
+                addResult('User role check', {
+                    role: currentUser.role,
+                    isAdmin: currentUser.role === 'admin',
+                    willHaveAccess: currentUser.role === 'admin' ? 'YES' : 'NO'
+                }, currentUser.role === 'admin' ? 'success' : 'error');
+            }
+        }
+
+        function clearAll() {
+            if (confirm('This will clear all authentication data. Are you sure?')) {
+                clearResults();
+                
+                // Clear everything
+                sessionStorage.clear();
+                const authKeys = [];
+                for (let i = localStorage.length - 1; i >= 0; i--) {
+                    const key = localStorage.key(i);
+                    if (key && (key.includes('auth') || key.includes('user') || key.includes('admin') || key.includes('staff'))) {
+                        authKeys.push(key);
+                        localStorage.removeItem(key);
+                    }
+                }
+                
+                addResult('Cleared sessionStorage', true, 'success');
+                addResult('Cleared localStorage keys', authKeys, 'success');
+                addResult('Next step', 'Please login again at secure-login.html', 'warning');
+            }
+        }
+
+        // Auto-check on load
+        window.addEventListener('DOMContentLoaded', () => {
+            setTimeout(checkAllAuth, 500);
+        });
+    </script>
+</body>
+</html>

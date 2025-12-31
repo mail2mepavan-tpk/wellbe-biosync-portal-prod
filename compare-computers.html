@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Compare Computer Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .computer-id {
+            background: #007bff;
+            color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            font-size: 24px;
+            text-align: center;
+        }
+        .data-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #dee2e6;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #e9ecef;
+            font-weight: bold;
+        }
+        .status-waiting { color: #ffc107; font-weight: bold; }
+        .status-active { color: #17a2b8; font-weight: bold; }
+        .status-completed { color: #28a745; font-weight: bold; }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            color: white;
+            background: #007bff;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .warning {
+            background: #fff3cd;
+            border: 1px solid #ffeeba;
+            color: #856404;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .sync-status {
+            background: #d1ecf1;
+            border: 1px solid #bee5eb;
+            color: #0c5460;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🖥️ Compare Computer Data</h1>
+        
+        <div class="computer-id" id="computerId">
+            Loading Computer ID...
+        </div>
+        
+        <div class="data-section">
+            <h2>📊 Data Summary</h2>
+            <div id="dataSummary"></div>
+        </div>
+        
+        <div class="data-section">
+            <h2>👥 Today's Patients on This Computer</h2>
+            <table id="patientsTable">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Name</th>
+                        <th>Location</th>
+                        <th>Services</th>
+                        <th>Status</th>
+                        <th>ID</th>
+                    </tr>
+                </thead>
+                <tbody id="patientsBody"></tbody>
+            </table>
+        </div>
+        
+        <div class="warning">
+            <h3>⚠️ Why Data is Different</h3>
+            <p>Each computer stores its own copy of patient data in localStorage. This means:</p>
+            <ul>
+                <li>Gabby's computer has its own patient list</li>
+                <li>Your computer has a different patient list</li>
+                <li>Changes on one computer don't automatically sync to others</li>
+            </ul>
+        </div>
+        
+        <div class="data-section">
+            <h2>🔄 Sync Options</h2>
+            <button onclick="exportData()">Export This Computer's Data</button>
+            <button onclick="document.getElementById('importFile').click()">Import Data from Another Computer</button>
+            <input type="file" id="importFile" style="display: none;" onchange="importData(event)" accept=".json">
+            <button onclick="syncFromCloud()">Pull from Cloud Backup</button>
+            <div id="syncStatus"></div>
+        </div>
+        
+        <div class="sync-status" id="cloudStatus">
+            Checking cloud sync status...
+        </div>
+    </div>
+    
+    <script>
+        // Generate a unique ID for this computer
+        function getComputerId() {
+            let computerId = localStorage.getItem('computerId');
+            if (!computerId) {
+                computerId = 'Computer-' + Math.random().toString(36).substr(2, 9).toUpperCase();
+                localStorage.setItem('computerId', computerId);
+            }
+            return computerId;
+        }
+        
+        function loadComputerData() {
+            const computerId = getComputerId();
+            document.getElementById('computerId').textContent = `This Computer: ${computerId}`;
+            
+            const today = new Date().toLocaleDateString('en-CA');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => c.dateIn === today);
+            
+            // Show summary
+            const summary = document.getElementById('dataSummary');
+            const statuses = { waiting: 0, active: 0, completed: 0 };
+            todayCheckins.forEach(c => {
+                statuses[c.status] = (statuses[c.status] || 0) + 1;
+            });
+            
+            summary.innerHTML = `
+                <p><strong>Total Patients in Database:</strong> ${allCheckins.length}</p>
+                <p><strong>Today's Patients (${today}):</strong> ${todayCheckins.length}</p>
+                <p><strong>Waiting:</strong> <span class="status-waiting">${statuses.waiting}</span></p>
+                <p><strong>Active:</strong> <span class="status-active">${statuses.active}</span></p>
+                <p><strong>Completed:</strong> <span class="status-completed">${statuses.completed}</span></p>
+                <p><strong>Last Sync:</strong> ${localStorage.getItem('lastSyncTime') || 'Never'}</p>
+            `;
+            
+            // Show patients table
+            const tbody = document.getElementById('patientsBody');
+            tbody.innerHTML = '';
+            
+            if (todayCheckins.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #999;">No patients for today</td></tr>';
+            } else {
+                todayCheckins.forEach(patient => {
+                    const row = tbody.insertRow();
+                    row.innerHTML = `
+                        <td>${patient.timeIn || 'N/A'}</td>
+                        <td>${patient.name}</td>
+                        <td>${patient.location || 'Not Set'}</td>
+                        <td>${patient.reason || ''}${patient.subReason ? ' + ' + patient.subReason : ''}</td>
+                        <td class="status-${patient.status}">${patient.status}</td>
+                        <td style="font-family: monospace; font-size: 11px;">${patient.id}</td>
+                    `;
+                });
+            }
+            
+            // Check cloud status
+            checkCloudStatus();
+        }
+        
+        async function checkCloudStatus() {
+            const statusDiv = document.getElementById('cloudStatus');
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase');
+                const data = await response.json();
+                
+                if (data.success && data.checkins) {
+                    const cloudCount = data.checkins.filter(c => c.dateIn === new Date().toLocaleDateString('en-CA')).length;
+                    statusDiv.innerHTML = `
+                        <h3>☁️ Cloud Backup Status</h3>
+                        <p>Cloud has ${cloudCount} patients for today</p>
+                        <p>Cloud sync is available for data recovery</p>
+                    `;
+                } else {
+                    statusDiv.innerHTML = '<p>Cloud sync unavailable</p>';
+                }
+            } catch (error) {
+                statusDiv.innerHTML = '<p>Could not connect to cloud</p>';
+            }
+        }
+        
+        function exportData() {
+            const data = {
+                computerId: getComputerId(),
+                exportDate: new Date().toISOString(),
+                allCheckins: JSON.parse(localStorage.getItem('allCheckins') || '[]'),
+                location: localStorage.getItem('dashboardLocation') || 'Not Set'
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `patient-data-${getComputerId()}-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            alert('Data exported! Send this file to the other computer to sync.');
+        }
+        
+        function importData(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    
+                    if (confirm(`Import ${data.allCheckins.length} patients from ${data.computerId}?\n\nThis will REPLACE all current data!`)) {
+                        localStorage.setItem('allCheckins', JSON.stringify(data.allCheckins));
+                        localStorage.setItem('lastSyncTime', new Date().toISOString());
+                        
+                        alert('Data imported successfully! Refreshing...');
+                        window.location.reload();
+                    }
+                } catch (error) {
+                    alert('Error importing data: ' + error.message);
+                }
+            };
+            reader.readAsText(file);
+        }
+        
+        async function syncFromCloud() {
+            if (!confirm('Pull all patient data from cloud? This will merge with your current data.')) {
+                return;
+            }
+            
+            const statusDiv = document.getElementById('syncStatus');
+            statusDiv.innerHTML = '<p>Syncing from cloud...</p>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase');
+                const data = await response.json();
+                
+                if (data.success && data.checkins) {
+                    // Merge with existing data
+                    const existing = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                    const merged = [...existing];
+                    
+                    // Add cloud data that doesn't exist locally
+                    data.checkins.forEach(cloudItem => {
+                        if (!existing.find(e => e.id === cloudItem.id)) {
+                            merged.push(cloudItem);
+                        }
+                    });
+                    
+                    localStorage.setItem('allCheckins', JSON.stringify(merged));
+                    localStorage.setItem('lastSyncTime', new Date().toISOString());
+                    
+                    statusDiv.innerHTML = `<p style="color: green;">✓ Synced ${data.checkins.length} patients from cloud</p>`;
+                    setTimeout(() => window.location.reload(), 2000);
+                } else {
+                    statusDiv.innerHTML = '<p style="color: red;">Failed to sync from cloud</p>';
+                }
+            } catch (error) {
+                statusDiv.innerHTML = `<p style="color: red;">Sync error: ${error.message}</p>`;
+            }
+        }
+        
+        // Load data on page load
+        loadComputerData();
+        
+        // Auto-refresh every 30 seconds
+        setInterval(loadComputerData, 30000);
+    </script>
+</body>
+</html>

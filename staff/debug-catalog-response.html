@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Catalog Response</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+            border: 1px solid #ddd;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        .success { color: #155724; background: #d4edda; padding: 10px; border-radius: 5px; }
+        .error { color: #721c24; background: #f8d7da; padding: 10px; border-radius: 5px; }
+        .warning { color: #856404; background: #fff3cd; padding: 10px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Catalog API Response</h1>
+        
+        <button onclick="fetchAndAnalyze()">Fetch Birmingham Catalog & Analyze</button>
+        <button onclick="checkTables()">Check Database Tables</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        async function fetchAndAnalyze() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Fetching catalog data...</p>';
+            
+            try {
+                // Fetch the catalog
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=Birmingham');
+                const data = await response.json();
+                
+                // Find Acai Bowl
+                const acaiBowl = data.all_items.find(item => 
+                    item.name.toLowerCase().includes('acai') || 
+                    item.sku.toLowerCase().includes('acai')
+                );
+                
+                resultsDiv.innerHTML = `
+                    <div class="section">
+                        <h2>API Response Analysis</h2>
+                        <p><strong>Total Items:</strong> ${data.all_items.length}</p>
+                        <p><strong>Açaí Bowl Found:</strong> ${acaiBowl ? 'YES' : 'NO'}</p>
+                    </div>
+                `;
+                
+                if (acaiBowl) {
+                    resultsDiv.innerHTML += `
+                        <div class="section">
+                            <h3>Açaí Bowl Data Structure</h3>
+                            <p><strong>Name:</strong> ${acaiBowl.name}</p>
+                            <p><strong>SKU:</strong> ${acaiBowl.sku}</p>
+                            <p><strong>Has modifier_groups property:</strong> ${acaiBowl.modifier_groups ? 'YES' : 'NO'}</p>
+                            <p><strong>Number of modifier groups:</strong> ${acaiBowl.modifier_groups ? Object.keys(acaiBowl.modifier_groups).length : 0}</p>
+                            
+                            <h4>Full Item Data:</h4>
+                            <pre>${JSON.stringify(acaiBowl, null, 2)}</pre>
+                        </div>
+                    `;
+                    
+                    // Check what the kiosk is looking for
+                    resultsDiv.innerHTML += `
+                        <div class="section ${acaiBowl.modifier_groups && Object.keys(acaiBowl.modifier_groups).length > 0 ? 'success' : 'error'}">
+                            <h3>Kiosk Check</h3>
+                            <p>The kiosk code checks: <code>if (selectedItem.modifier_groups && Object.keys(selectedItem.modifier_groups).length > 0)</code></p>
+                            <p><strong>Result:</strong> ${acaiBowl.modifier_groups && Object.keys(acaiBowl.modifier_groups).length > 0 ? '✅ Should show modifier modal' : '❌ Will skip to cart (no modifiers)'}</p>
+                        </div>
+                    `;
+                }
+                
+                // Show raw response
+                resultsDiv.innerHTML += `
+                    <div class="section">
+                        <h3>Full API Response</h3>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    </div>
+                `;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function checkTables() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Checking database tables...</p>';
+            
+            const SUPABASE_URL = 'https://kcyytunmjqonxzlfvpla.supabase.co';
+            const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtjeXl0dW5tanFvbnh6bGZ2cGxhIiwicm9sZSI6ImFub24iLCJpYXQiOjE2ODc4MjY5MDQsImV4cCI6MjAwMzQwMjkwNH0._Sad5fBtn9i6fCnCfz7z8Xpd7dNn32e_nNjI3HY21HQ';
+            
+            try {
+                // Check cafe_item_modifier_groups
+                const response = await fetch(`${SUPABASE_URL}/rest/v1/cafe_item_modifier_groups?select=*`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`
+                    }
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    resultsDiv.innerHTML = `
+                        <div class="section">
+                            <h3>cafe_item_modifier_groups Table</h3>
+                            <p><strong>Total Records:</strong> ${data.length}</p>
+                            <p><strong>Table Status:</strong> <span class="success">✅ Table exists and is accessible</span></p>
+                            
+                            <h4>Sample Records:</h4>
+                            <pre>${JSON.stringify(data.slice(0, 5), null, 2)}</pre>
+                        </div>
+                    `;
+                    
+                    // Check for Acai Bowl assignments
+                    const items = await fetch(`${SUPABASE_URL}/rest/v1/cafe_items?name=ilike.*acai*`, {
+                        headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` }
+                    });
+                    
+                    if (items.ok) {
+                        const itemData = await items.json();
+                        if (itemData.length > 0) {
+                            const acaiId = itemData[0].id;
+                            const acaiAssignments = data.filter(d => d.item_id === acaiId);
+                            
+                            resultsDiv.innerHTML += `
+                                <div class="section ${acaiAssignments.length > 0 ? 'success' : 'error'}">
+                                    <h3>Açaí Bowl Modifier Assignments</h3>
+                                    <p><strong>Item ID:</strong> ${acaiId}</p>
+                                    <p><strong>Assignments Found:</strong> ${acaiAssignments.length}</p>
+                                    ${acaiAssignments.length > 0 ? 
+                                        `<pre>${JSON.stringify(acaiAssignments, null, 2)}</pre>` : 
+                                        '<p class="error">❌ No modifier group assignments found for Açaí Bowl!</p>'
+                                    }
+                                </div>
+                            `;
+                        }
+                    }
+                } else {
+                    resultsDiv.innerHTML = `<div class="error">Error accessing cafe_item_modifier_groups: ${response.status}</div>`;
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

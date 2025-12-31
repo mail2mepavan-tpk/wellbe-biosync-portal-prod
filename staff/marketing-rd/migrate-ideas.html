@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Migrate Ideas to Supabase - Be Well Marketing</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/config.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .status {
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        .info {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+        .success {
+            background: #e8f5e9;
+            color: #388e3c;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+        }
+        .warning {
+            background: #fff3e0;
+            color: #f57c00;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .idea-preview {
+            background: #f5f5f5;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 5px;
+            font-size: 12px;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔄 Migrate Ideas to Supabase</h1>
+        
+        <div class="status info">
+            <strong>What this tool does:</strong><br>
+            • Reads ideas from your browser's local storage<br>
+            • Uploads them to the Supabase database<br>
+            • Preserves all original data (dates, authors, etc.)<br>
+            • Only migrates ideas that don't already exist in the database
+        </div>
+        
+        <div id="localStatus" class="status info">
+            Checking for local ideas...
+        </div>
+        
+        <div id="ideaList" style="display:none;">
+            <h3>Ideas Found in Local Storage:</h3>
+            <div id="ideaPreview"></div>
+        </div>
+        
+        <div id="migrationStatus" style="display:none;" class="status">
+        </div>
+        
+        <div style="margin-top: 20px;">
+            <button id="migrateBtn" onclick="migrateIdeas()" disabled>
+                Migrate Ideas to Supabase
+            </button>
+            <button onclick="window.location.href='ideas.html'">
+                Back to Ideas Board
+            </button>
+        </div>
+        
+        <div id="results" style="margin-top: 20px; display:none;">
+            <h3>Migration Results:</h3>
+            <pre id="resultsText"></pre>
+        </div>
+    </div>
+    
+    <script>
+        let localIdeas = [];
+        let supabase = null;
+        
+        // Initialize on load
+        document.addEventListener('DOMContentLoaded', async function() {
+            await checkLocalIdeas();
+        });
+        
+        async function checkLocalIdeas() {
+            try {
+                // Initialize Supabase
+                supabase = window.supabase.createClient(
+                    window.CONFIG.SUPABASE_URL,
+                    window.CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                // Check for local ideas
+                const storedIdeas = localStorage.getItem('marketing_sandbox_ideas');
+                const statusEl = document.getElementById('localStatus');
+                const migrateBtn = document.getElementById('migrateBtn');
+                
+                if (!storedIdeas) {
+                    statusEl.className = 'status warning';
+                    statusEl.innerHTML = '⚠️ No ideas found in local storage. Nothing to migrate.';
+                    return;
+                }
+                
+                localIdeas = JSON.parse(storedIdeas);
+                
+                if (localIdeas.length === 0) {
+                    statusEl.className = 'status warning';
+                    statusEl.innerHTML = '⚠️ Local storage exists but contains no ideas.';
+                    return;
+                }
+                
+                statusEl.className = 'status success';
+                statusEl.innerHTML = `✅ Found ${localIdeas.length} ideas in local storage`;
+                
+                // Show preview
+                document.getElementById('ideaList').style.display = 'block';
+                const preview = document.getElementById('ideaPreview');
+                preview.innerHTML = localIdeas.map((idea, index) => `
+                    <div class="idea-preview">
+                        <strong>${index + 1}. ${idea.title}</strong><br>
+                        Status: ${idea.status} | Category: ${idea.category} | 
+                        Created: ${idea.created_at ? new Date(idea.created_at).toLocaleDateString() : 'Unknown'}
+                    </div>
+                `).join('');
+                
+                // Enable migrate button
+                migrateBtn.disabled = false;
+                
+            } catch (error) {
+                console.error('Error checking local ideas:', error);
+                document.getElementById('localStatus').className = 'status error';
+                document.getElementById('localStatus').innerHTML = '❌ Error: ' + error.message;
+            }
+        }
+        
+        async function migrateIdeas() {
+            const migrateBtn = document.getElementById('migrateBtn');
+            const statusEl = document.getElementById('migrationStatus');
+            const resultsEl = document.getElementById('results');
+            const resultsText = document.getElementById('resultsText');
+            
+            migrateBtn.disabled = true;
+            statusEl.style.display = 'block';
+            statusEl.className = 'status info';
+            statusEl.innerHTML = '🔄 Starting migration...';
+            
+            const results = {
+                successful: 0,
+                failed: 0,
+                skipped: 0,
+                errors: []
+            };
+            
+            try {
+                // Get current user info
+                const currentUser = localStorage.getItem('currentStaffName') || 'Unknown User';
+                
+                // Check existing ideas in database to avoid duplicates
+                const { data: existingIdeas, error: fetchError } = await supabase
+                    .from('marketing_ideas')
+                    .select('title, created_at');
+                
+                if (fetchError) throw fetchError;
+                
+                // Create a Set of existing idea identifiers for faster lookup
+                const existingSet = new Set(
+                    (existingIdeas || []).map(idea => 
+                        `${idea.title}_${new Date(idea.created_at).getTime()}`
+                    )
+                );
+                
+                // Migrate each idea
+                for (const idea of localIdeas) {
+                    try {
+                        // Check if idea already exists
+                        const ideaKey = `${idea.title}_${new Date(idea.created_at || Date.now()).getTime()}`;
+                        if (existingSet.has(ideaKey)) {
+                            results.skipped++;
+                            continue;
+                        }
+                        
+                        // Prepare idea for database
+                        const dbIdea = {
+                            title: idea.title,
+                            description: idea.description,
+                            category: idea.category || 'other',
+                            priority: idea.priority || 'low',
+                            status: idea.status || 'new',
+                            expected_impact: idea.expected_impact || null,
+                            resources_needed: idea.resources_needed || null,
+                            submitted_by: idea.submitted_by || currentUser,
+                            assigned_to: idea.assigned_to || null,
+                            created_at: idea.created_at || new Date().toISOString(),
+                            created_by: idea.created_by || idea.submitted_by || currentUser,
+                            updated_at: idea.updated_at || idea.created_at || new Date().toISOString(),
+                            updated_by: idea.updated_by || idea.created_by || currentUser
+                        };
+                        
+                        // Insert into database
+                        const { error: insertError } = await supabase
+                            .from('marketing_ideas')
+                            .insert(dbIdea);
+                        
+                        if (insertError) {
+                            throw insertError;
+                        }
+                        
+                        results.successful++;
+                        statusEl.innerHTML = `🔄 Migrating... (${results.successful}/${localIdeas.length})`;
+                        
+                    } catch (ideaError) {
+                        results.failed++;
+                        results.errors.push({
+                            idea: idea.title,
+                            error: ideaError.message
+                        });
+                    }
+                }
+                
+                // Show results
+                statusEl.className = results.failed === 0 ? 'status success' : 'status warning';
+                statusEl.innerHTML = `
+                    Migration Complete!<br>
+                    ✅ Successful: ${results.successful}<br>
+                    ⏭️ Skipped (already exists): ${results.skipped}<br>
+                    ${results.failed > 0 ? `❌ Failed: ${results.failed}` : ''}
+                `;
+                
+                resultsEl.style.display = 'block';
+                resultsText.textContent = JSON.stringify(results, null, 2);
+                
+                // Optionally clear local storage after successful migration
+                if (results.successful > 0 && confirm('Migration successful! Do you want to clear the local storage? (Recommended)')) {
+                    localStorage.removeItem('marketing_sandbox_ideas');
+                    alert('Local storage cleared. All ideas are now in the database!');
+                }
+                
+            } catch (error) {
+                console.error('Migration error:', error);
+                statusEl.className = 'status error';
+                statusEl.innerHTML = '❌ Migration failed: ' + error.message;
+                
+                resultsEl.style.display = 'block';
+                resultsText.textContent = 'Error: ' + error.message;
+            }
+            
+            migrateBtn.disabled = false;
+            migrateBtn.textContent = 'Retry Migration';
+        }
+    </script>
+</body>
+</html>

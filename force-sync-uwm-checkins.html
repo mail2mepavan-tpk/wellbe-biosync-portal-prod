@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Force Sync UWM Check-ins</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px;
+        }
+        button:hover { background: #5936A1; }
+        .success { color: #22c55e; font-weight: bold; }
+        .error { color: #ef4444; font-weight: bold; }
+        .info { color: #3b82f6; }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Force Sync UWM Check-ins</h1>
+        <p>This tool will attempt to sync any check-ins stuck in local storage.</p>
+        
+        <button onclick="checkLocalCheckins()">1. Check Local Storage</button>
+        <button onclick="syncLocalToDatabase()">2. Force Sync to Database</button>
+        <button onclick="verifyInDatabase()">3. Verify in Database</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        function log(message, type = 'info') {
+            const results = document.getElementById('results');
+            const timestamp = new Date().toLocaleTimeString();
+            results.innerHTML += `<div class="${type}">[${timestamp}] ${message}</div>`;
+        }
+        
+        function checkLocalCheckins() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h3>Checking Local Storage...</h3>';
+            
+            // Check regular localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const uwmToday = allCheckins.filter(c => 
+                c.location === 'UWM' && 
+                c.dateIn === new Date().toLocaleDateString('en-CA')
+            );
+            
+            log(`Found ${uwmToday.length} UWM check-ins in localStorage`, uwmToday.length > 0 ? 'success' : 'warning');
+            
+            if (uwmToday.length > 0) {
+                uwmToday.forEach(checkin => {
+                    log(`${checkin.name} - ${checkin.phone} (${checkin.timeIn})`, 'info');
+                });
+            }
+            
+            // Check offline queue
+            const offlineQueue = JSON.parse(localStorage.getItem('kiosk_offline_queue') || '[]');
+            if (offlineQueue.length > 0) {
+                log(`⚠️ Found ${offlineQueue.length} items in offline queue!`, 'error');
+                results.innerHTML += '<pre>' + JSON.stringify(offlineQueue, null, 2) + '</pre>';
+            }
+        }
+        
+        async function syncLocalToDatabase() {
+            const results = document.getElementById('results');
+            results.innerHTML += '<h3>Attempting to Sync...</h3>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const uwmToday = allCheckins.filter(c => 
+                c.location === 'UWM' && 
+                c.dateIn === new Date().toLocaleDateString('en-CA')
+            );
+            
+            if (uwmToday.length === 0) {
+                log('No UWM check-ins to sync', 'warning');
+                return;
+            }
+            
+            for (const checkin of uwmToday) {
+                log(`Syncing ${checkin.name}...`, 'info');
+                
+                try {
+                    const payload = {
+                        patient_name: checkin.name,
+                        phone: checkin.phone || '',
+                        service_type: checkin.reason || 'Chiropractic',
+                        location: 'UWM',
+                        source: 'force-sync',
+                        first_visit: checkin.firstVisit || 'NO',
+                        device_id: 'recovery-tool'
+                    };
+                    
+                    const response = await fetch('/.netlify/functions/checkin-create', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    if (response.ok) {
+                        const result = await response.json();
+                        log(`✅ Successfully synced ${checkin.name} (ID: ${result.data?.id})`, 'success');
+                    } else {
+                        const error = await response.text();
+                        log(`❌ Failed to sync ${checkin.name}: ${error}`, 'error');
+                    }
+                } catch (error) {
+                    log(`❌ Error syncing ${checkin.name}: ${error.message}`, 'error');
+                }
+            }
+        }
+        
+        async function verifyInDatabase() {
+            const results = document.getElementById('results');
+            results.innerHTML += '<h3>Verifying in Database...</h3>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-list', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ location: 'UWM' })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log(`Database has ${data.rows?.length || 0} UWM check-ins today`, 'success');
+                    
+                    if (data.rows && data.rows.length > 0) {
+                        data.rows.forEach(row => {
+                            log(`${row.patient_name} - ${row.phone || 'no phone'} (${new Date(row.created_at).toLocaleTimeString()})`, 'info');
+                        });
+                    }
+                } else {
+                    log(`Database check failed: ${response.status}`, 'error');
+                }
+            } catch (error) {
+                log(`Error checking database: ${error.message}`, 'error');
+            }
+        }
+        
+        // Auto-check on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkLocalCheckins();
+        });
+    </script>
+</body>
+</html>

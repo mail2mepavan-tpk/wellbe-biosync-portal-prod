@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Square Import Status</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            background: #f5f5f5; 
+        }
+        .section { 
+            background: white; 
+            margin: 20px 0; 
+            padding: 20px; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .error { 
+            color: red; 
+            background: #fee; 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin: 10px 0;
+        }
+        .success { 
+            color: green; 
+            background: #efe; 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin: 10px 0;
+        }
+        .warning {
+            color: orange;
+            background: #ffc;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f5f5f5;
+        }
+        .btn {
+            background: #007cba;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn:hover {
+            background: #005a87;
+        }
+        .btn-danger {
+            background: #dc3545;
+        }
+        .btn-danger:hover {
+            background: #c82333;
+        }
+        pre {
+            background: #f8f8f8;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Square Import Status Check</h1>
+    <p>Checking the status of your Square menu import and why modifiers aren't showing...</p>
+
+    <div class="section">
+        <h2>Import Summary</h2>
+        <div id="importSummary">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Missing Links Analysis</h2>
+        <div id="missingLinks">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Sample Square Modifiers</h2>
+        <div id="sampleModifiers">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Fix Options</h2>
+        <div id="fixOptions">
+            <p>Based on analysis, here are your options to fix the modifier issue:</p>
+            <button class="btn" onclick="createMissingLinks()">🔗 Create Missing Links (Automatic)</button>
+            <button class="btn" onclick="showManualLinking()">✏️ Manual Linking Interface</button>
+            <button class="btn btn-danger" onclick="reimportSquareData()">🔄 Re-import Square Data</button>
+        </div>
+    </div>
+
+    <div class="section" id="manualLinkingSection" style="display: none;">
+        <h2>Manual Modifier Linking</h2>
+        <div id="manualLinking">
+            <p>Select which modifier groups should apply to which menu items:</p>
+            <div id="linkingInterface">Loading...</div>
+        </div>
+    </div>
+
+    <script>
+        let supabase;
+        let allItems = [];
+        let allModifiers = [];
+        let allGroups = [];
+
+        async function initialize() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                await runAnalysis();
+            } else {
+                document.getElementById('importSummary').innerHTML = '<div class="error">Supabase configuration not found</div>';
+            }
+        }
+
+        async function runAnalysis() {
+            await checkImportSummary();
+            await analyzeMissingLinks();
+            await showSampleModifiers();
+        }
+
+        async function checkImportSummary() {
+            const div = document.getElementById('importSummary');
+            try {
+                // Get all the data counts
+                const { data: items } = await supabase.from('cafe_items').select('id, name').eq('is_active', true);
+                const { data: modifiers } = await supabase.from('cafe_modifiers').select('id, name, group_name').eq('is_active', true);
+                const { data: itemMods } = await supabase.from('cafe_item_modifiers').select('id, item_id, modifier_id');
+                const { data: categories } = await supabase.from('cafe_categories').select('id, name');
+
+                allItems = items || [];
+                allModifiers = modifiers || [];
+
+                // Group modifiers by group_name
+                const groups = {};
+                allModifiers.forEach(mod => {
+                    const groupName = mod.group_name || 'Ungrouped';
+                    if (!groups[groupName]) groups[groupName] = [];
+                    groups[groupName].push(mod);
+                });
+                allGroups = Object.keys(groups);
+
+                const itemCount = allItems.length;
+                const modifierCount = allModifiers.length;
+                const linkCount = itemMods?.length || 0;
+                const categoryCount = categories?.length || 0;
+                const groupCount = allGroups.length;
+
+                let status = '';
+                if (itemCount > 0 && modifierCount > 0 && linkCount === 0) {
+                    status = '<div class="error">❌ ISSUE FOUND: Items and modifiers exist but NO links between them!</div>';
+                } else if (linkCount > 0) {
+                    status = '<div class="success">✅ Links exist - issue might be elsewhere</div>';
+                } else {
+                    status = '<div class="warning">⚠️ No data found - import may have failed</div>';
+                }
+
+                div.innerHTML = `
+                    <table>
+                        <tr><th>Data Type</th><th>Count</th><th>Status</th></tr>
+                        <tr><td>Menu Items</td><td>${itemCount}</td><td>${itemCount > 0 ? '✅' : '❌'}</td></tr>
+                        <tr><td>Categories</td><td>${categoryCount}</td><td>${categoryCount > 0 ? '✅' : '❌'}</td></tr>
+                        <tr><td>Modifiers</td><td>${modifierCount}</td><td>${modifierCount > 0 ? '✅' : '❌'}</td></tr>
+                        <tr><td>Modifier Groups</td><td>${groupCount}</td><td>${groupCount > 0 ? '✅' : '❌'}</td></tr>
+                        <tr><td>Item-Modifier Links</td><td>${linkCount}</td><td>${linkCount > 0 ? '✅' : '❌'}</td></tr>
+                    </table>
+                    ${status}
+                `;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error checking import: ${err.message}</div>`;
+            }
+        }
+
+        async function analyzeMissingLinks() {
+            const div = document.getElementById('missingLinks');
+            try {
+                const { data: itemMods } = await supabase.from('cafe_item_modifiers').select('id');
+                const linkCount = itemMods?.length || 0;
+
+                if (linkCount === 0) {
+                    div.innerHTML = `
+                        <div class="error">
+                            <h3>🚨 ROOT CAUSE: Missing Item-Modifier Links</h3>
+                            <p><strong>What happened:</strong></p>
+                            <ul>
+                                <li>Square import successfully created ${allItems.length} menu items</li>
+                                <li>Square import successfully created ${allModifiers.length} modifiers in ${allGroups.length} groups</li>
+                                <li>But NO connections were created between items and modifiers</li>
+                            </ul>
+                            <p><strong>Why modifiers don't show:</strong></p>
+                            <ul>
+                                <li>Customer kiosk looks for modifiers linked to each item</li>
+                                <li>Since no links exist, no modifiers appear</li>
+                                <li>The cafe_item_modifiers table is empty</li>
+                            </ul>
+                            <p><strong>Common causes:</strong></p>
+                            <ul>
+                                <li>Square CSV didn't include item-modifier relationships</li>
+                                <li>Import function couldn't match item names to modifier records</li>
+                                <li>Import failed during the linking phase</li>
+                            </ul>
+                        </div>
+                    `;
+                } else {
+                    // Links exist, let's see what they look like
+                    const { data: sampleLinks } = await supabase
+                        .from('cafe_item_modifiers')
+                        .select(`
+                            id,
+                            item_id,
+                            modifier_id,
+                            cafe_items(name),
+                            cafe_modifiers(name, group_name)
+                        `)
+                        .limit(10);
+
+                    let html = `<div class="success">✅ Found ${linkCount} item-modifier links. Sample:</div>`;
+                    html += '<table><tr><th>Item</th><th>Modifier</th><th>Group</th></tr>';
+                    
+                    sampleLinks?.forEach(link => {
+                        html += `
+                            <tr>
+                                <td>${link.cafe_items?.name || 'Unknown'}</td>
+                                <td>${link.cafe_modifiers?.name || 'Unknown'}</td>
+                                <td>${link.cafe_modifiers?.group_name || 'No Group'}</td>
+                            </tr>
+                        `;
+                    });
+                    html += '</table>';
+                    
+                    html += '<div class="warning">If links exist but modifiers still don\'t show, check the customer kiosk code and API endpoints.</div>';
+                    
+                    div.innerHTML = html;
+                }
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error analyzing links: ${err.message}</div>`;
+            }
+        }
+
+        async function showSampleModifiers() {
+            const div = document.getElementById('sampleModifiers');
+            
+            if (allModifiers.length === 0) {
+                div.innerHTML = '<div class="error">No modifiers found</div>';
+                return;
+            }
+
+            // Group modifiers
+            const groups = {};
+            allModifiers.forEach(mod => {
+                const groupName = mod.group_name || 'Ungrouped';
+                if (!groups[groupName]) groups[groupName] = [];
+                groups[groupName].push(mod);
+            });
+
+            let html = `<h3>Your Square Modifier Groups (${Object.keys(groups).length} groups):</h3>`;
+            
+            Object.entries(groups).forEach(([groupName, mods]) => {
+                html += `<h4>${groupName} (${mods.length} modifiers)</h4>`;
+                html += '<ul>';
+                mods.slice(0, 5).forEach(mod => {
+                    html += `<li>${mod.name}</li>`;
+                });
+                if (mods.length > 5) {
+                    html += `<li>... and ${mods.length - 5} more</li>`;
+                }
+                html += '</ul>';
+            });
+
+            div.innerHTML = html;
+        }
+
+        async function createMissingLinks() {
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = 'Creating links...';
+            
+            try {
+                // Simple strategy: Link ALL modifier groups to ALL items
+                // User can refine later
+                let linksCreated = 0;
+                
+                for (const item of allItems) {
+                    for (const modifier of allModifiers) {
+                        try {
+                            const { error } = await supabase
+                                .from('cafe_item_modifiers')
+                                .insert({
+                                    item_id: item.id,
+                                    modifier_id: modifier.id,
+                                    required: false,
+                                    min_select: 0,
+                                    max_select: 1
+                                });
+                            
+                            if (!error) {
+                                linksCreated++;
+                            }
+                        } catch (e) {
+                            // Might be duplicate, continue
+                        }
+                    }
+                }
+                
+                btn.textContent = `✅ Created ${linksCreated} links!`;
+                btn.style.background = '#28a745';
+                
+                setTimeout(() => {
+                    alert(`Success! Created ${linksCreated} item-modifier links. Your modifiers should now appear in the customer interface.`);
+                    location.reload();
+                }, 1000);
+                
+            } catch (err) {
+                btn.textContent = '❌ Error creating links';
+                btn.style.background = '#dc3545';
+                alert(`Error: ${err.message}`);
+            }
+        }
+
+        async function showManualLinking() {
+            const section = document.getElementById('manualLinkingSection');
+            section.style.display = 'block';
+            
+            // Build manual linking interface
+            let html = '<h3>Select which modifier groups apply to each item:</h3>';
+            
+            allItems.slice(0, 10).forEach(item => {
+                html += `<div style="border: 1px solid #ddd; padding: 10px; margin: 10px 0;">`;
+                html += `<h4>${item.name}</h4>`;
+                
+                allGroups.forEach(groupName => {
+                    html += `
+                        <label style="display: block; margin: 5px 0;">
+                            <input type="checkbox" data-item="${item.id}" data-group="${groupName}">
+                            ${groupName}
+                        </label>
+                    `;
+                });
+                
+                html += `</div>`;
+            });
+            
+            if (allItems.length > 10) {
+                html += `<p>Showing first 10 items of ${allItems.length}. Use automatic linking for all items.</p>`;
+            }
+            
+            html += '<button class="btn" onclick="applyManualLinks()">Apply Selected Links</button>';
+            
+            document.getElementById('linkingInterface').innerHTML = html;
+        }
+
+        async function applyManualLinks() {
+            const checkboxes = document.querySelectorAll('#linkingInterface input[type="checkbox"]:checked');
+            let linksCreated = 0;
+            
+            for (const checkbox of checkboxes) {
+                const itemId = checkbox.dataset.item;
+                const groupName = checkbox.dataset.group;
+                
+                // Get all modifiers in this group
+                const groupModifiers = allModifiers.filter(mod => mod.group_name === groupName);
+                
+                for (const modifier of groupModifiers) {
+                    try {
+                        const { error } = await supabase
+                            .from('cafe_item_modifiers')
+                            .insert({
+                                item_id: itemId,
+                                modifier_id: modifier.id,
+                                required: false,
+                                min_select: 0,
+                                max_select: 1
+                            });
+                        
+                        if (!error) {
+                            linksCreated++;
+                        }
+                    } catch (e) {
+                        // Might be duplicate
+                    }
+                }
+            }
+            
+            alert(`Created ${linksCreated} item-modifier links!`);
+            location.reload();
+        }
+
+        async function reimportSquareData() {
+            if (!confirm('This will re-run the Square import process. Are you sure?')) {
+                return;
+            }
+            
+            alert('Re-import functionality would need to be implemented. For now, use the automatic linking option.');
+        }
+
+        window.addEventListener('DOMContentLoaded', initialize);
+    </script>
+</body>
+</html>

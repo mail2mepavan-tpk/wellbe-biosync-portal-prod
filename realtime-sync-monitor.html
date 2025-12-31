@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-time Sync Monitor - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 20px;
+            background-color: #f5f7fa;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1a5963;
+        }
+        .monitor-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+        .monitor-section {
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 15px;
+            background: #f9fafb;
+        }
+        .status-waiting {
+            color: #f59e0b;
+            font-weight: bold;
+        }
+        .status-active {
+            color: #10b981;
+            font-weight: bold;
+        }
+        .status-completed {
+            color: #6b7280;
+        }
+        .event-log {
+            max-height: 300px;
+            overflow-y: auto;
+            background: #1f2937;
+            color: #f9fafb;
+            padding: 10px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .btn {
+            padding: 10px 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            background: #1a5963;
+            color: white;
+        }
+        .btn:hover {
+            background: #245a66;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            padding: 8px;
+            border: 1px solid #e5e7eb;
+            text-align: left;
+        }
+        th {
+            background: #e5e7eb;
+        }
+        .sync-status {
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+            text-align: center;
+            font-weight: bold;
+        }
+        .sync-active {
+            background: #d1fae5;
+            color: #065f46;
+        }
+        .sync-inactive {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        .highlight {
+            animation: highlight 2s ease-in-out;
+        }
+        @keyframes highlight {
+            0% { background-color: #fbbf24; }
+            100% { background-color: transparent; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔄 Real-time Sync Monitor</h1>
+        
+        <div class="sync-status" id="syncStatus">Initializing...</div>
+        
+        <button class="btn" onclick="startMonitoring()">Start Monitoring</button>
+        <button class="btn" onclick="stopMonitoring()">Stop Monitoring</button>
+        <button class="btn" onclick="testBroadcast()">Test Broadcast</button>
+        <button class="btn" onclick="clearLogs()">Clear Logs</button>
+        
+        <div class="monitor-grid">
+            <div class="monitor-section">
+                <h3>📱 Local Data (This Computer)</h3>
+                <div id="localStats"></div>
+                <table id="localTable">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Status</th>
+                            <th>Ack Time</th>
+                        </tr>
+                    </thead>
+                    <tbody id="localBody"></tbody>
+                </table>
+            </div>
+            
+            <div class="monitor-section">
+                <h3>☁️ Cloud Data (Supabase)</h3>
+                <div id="cloudStats"></div>
+                <table id="cloudTable">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Status</th>
+                            <th>Ack Time</th>
+                        </tr>
+                    </thead>
+                    <tbody id="cloudBody"></tbody>
+                </table>
+            </div>
+        </div>
+        
+        <h3>📊 Event Log</h3>
+        <div class="event-log" id="eventLog"></div>
+        
+        <h3>🔍 Sync Issues Detected</h3>
+        <div id="syncIssues"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        let monitorInterval;
+        let bc;
+        const LOCATION = new URLSearchParams(window.location.search).get('location') || 'Birmingham';
+        
+        function log(message, type = 'info') {
+            const eventLog = document.getElementById('eventLog');
+            const timestamp = new Date().toLocaleTimeString();
+            const color = type === 'error' ? '#ef4444' : type === 'success' ? '#10b981' : '#3b82f6';
+            eventLog.innerHTML += `<div style="color: ${color}">[${timestamp}] ${message}</div>`;
+            eventLog.scrollTop = eventLog.scrollHeight;
+        }
+
+        async function loadData() {
+            const today = new Date().toLocaleDateString('en-CA');
+            
+            // Load local data
+            const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayLocal = localData.filter(p => p.dateIn === today);
+            
+            // Load cloud data
+            let cloudData = [];
+            try {
+                const response = await fetch(
+                    `${SUPABASE_URL}/rest/v1/patient_checkins?date_in=eq.${today}&location=eq.${LOCATION}&order=time_in.asc`,
+                    {
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    cloudData = await response.json();
+                }
+            } catch (error) {
+                log('Failed to fetch cloud data: ' + error.message, 'error');
+            }
+            
+            // Update stats
+            const localStats = {
+                waiting: todayLocal.filter(p => p.status === 'waiting').length,
+                active: todayLocal.filter(p => p.status === 'active').length,
+                completed: todayLocal.filter(p => p.status === 'completed').length
+            };
+            
+            const cloudStats = {
+                waiting: cloudData.filter(p => p.status === 'waiting').length,
+                active: cloudData.filter(p => p.status === 'active').length,
+                completed: cloudData.filter(p => p.status === 'completed').length
+            };
+            
+            document.getElementById('localStats').innerHTML = `
+                <p>Waiting: ${localStats.waiting} | Active: ${localStats.active} | Completed: ${localStats.completed}</p>
+            `;
+            
+            document.getElementById('cloudStats').innerHTML = `
+                <p>Waiting: ${cloudStats.waiting} | Active: ${cloudStats.active} | Completed: ${cloudStats.completed}</p>
+            `;
+            
+            // Update tables
+            const localBody = document.getElementById('localBody');
+            localBody.innerHTML = '';
+            todayLocal.forEach(patient => {
+                const row = localBody.insertRow();
+                row.innerHTML = `
+                    <td>${patient.name}</td>
+                    <td class="status-${patient.status}">${patient.status}</td>
+                    <td>${patient.ackTime || '-'}</td>
+                `;
+                row.id = `local-${patient.id}`;
+            });
+            
+            const cloudBody = document.getElementById('cloudBody');
+            cloudBody.innerHTML = '';
+            cloudData.forEach(patient => {
+                const row = cloudBody.insertRow();
+                row.innerHTML = `
+                    <td>${patient.name}</td>
+                    <td class="status-${patient.status}">${patient.status}</td>
+                    <td>${patient.ack_time || '-'}</td>
+                `;
+                row.id = `cloud-${patient.id}`;
+            });
+            
+            // Check for sync issues
+            const issues = [];
+            todayLocal.forEach(localPatient => {
+                const cloudPatient = cloudData.find(c => c.id === localPatient.id);
+                if (cloudPatient && cloudPatient.status !== localPatient.status) {
+                    issues.push({
+                        name: localPatient.name,
+                        localStatus: localPatient.status,
+                        cloudStatus: cloudPatient.status
+                    });
+                }
+                if (!cloudPatient) {
+                    issues.push({
+                        name: localPatient.name,
+                        localStatus: localPatient.status,
+                        cloudStatus: 'NOT IN CLOUD'
+                    });
+                }
+            });
+            
+            const syncIssues = document.getElementById('syncIssues');
+            if (issues.length > 0) {
+                syncIssues.innerHTML = '<div style="color: #dc2626; font-weight: bold;">⚠️ Sync issues detected:</div>';
+                issues.forEach(issue => {
+                    syncIssues.innerHTML += `<p>${issue.name}: Local=${issue.localStatus}, Cloud=${issue.cloudStatus}</p>`;
+                });
+            } else {
+                syncIssues.innerHTML = '<div style="color: #10b981; font-weight: bold;">✅ All data is synchronized</div>';
+            }
+        }
+
+        function startMonitoring() {
+            if (monitorInterval) clearInterval(monitorInterval);
+            
+            // Set up BroadcastChannel
+            bc = new BroadcastChannel('checkin_sync');
+            bc.onmessage = (event) => {
+                log(`Broadcast received: ${event.data.type}`, 'success');
+                
+                // Highlight affected patient
+                if (event.data.patientId) {
+                    const localRow = document.getElementById(`local-${event.data.patientId}`);
+                    if (localRow) {
+                        localRow.classList.add('highlight');
+                        setTimeout(() => localRow.classList.remove('highlight'), 2000);
+                    }
+                }
+                
+                // Reload data
+                loadData();
+            };
+            
+            // Listen for storage events
+            window.addEventListener('storage', handleStorageChange);
+            
+            // Start interval
+            monitorInterval = setInterval(loadData, 5000);
+            
+            document.getElementById('syncStatus').className = 'sync-status sync-active';
+            document.getElementById('syncStatus').textContent = '🟢 Monitoring Active';
+            
+            log('Monitoring started', 'success');
+            loadData();
+        }
+
+        function stopMonitoring() {
+            if (monitorInterval) {
+                clearInterval(monitorInterval);
+                monitorInterval = null;
+            }
+            
+            if (bc) {
+                bc.close();
+                bc = null;
+            }
+            
+            window.removeEventListener('storage', handleStorageChange);
+            
+            document.getElementById('syncStatus').className = 'sync-status sync-inactive';
+            document.getElementById('syncStatus').textContent = '🔴 Monitoring Stopped';
+            
+            log('Monitoring stopped', 'error');
+        }
+
+        function handleStorageChange(e) {
+            if (e.key === 'allCheckins') {
+                log('localStorage changed by another tab', 'success');
+                loadData();
+            }
+        }
+
+        function testBroadcast() {
+            const testBc = new BroadcastChannel('checkin_sync');
+            testBc.postMessage({
+                type: 'test',
+                message: 'Test broadcast from sync monitor',
+                timestamp: Date.now()
+            });
+            log('Test broadcast sent', 'success');
+        }
+
+        function clearLogs() {
+            document.getElementById('eventLog').innerHTML = '';
+            log('Logs cleared');
+        }
+
+        // Auto-start monitoring
+        window.addEventListener('DOMContentLoaded', () => {
+            startMonitoring();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Secondary Service Diagnostic Tool</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        h2 { color: #666; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        .patient { 
+            padding: 10px; 
+            margin: 5px 0; 
+            background: #f9f9f9; 
+            border-left: 4px solid #007bff;
+            font-family: monospace;
+        }
+        .error { color: #dc3545; font-weight: bold; }
+        .success { color: #28a745; font-weight: bold; }
+        .warning { color: #ffc107; font-weight: bold; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #0056b3; }
+        .has-second-service {
+            border-left-color: #28a745;
+            background: #e8f5e9;
+        }
+        .no-second-service {
+            border-left-color: #dc3545;
+            background: #ffebee;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th { background: #f8f9fa; }
+        code {
+            background: #f4f4f4;
+            padding: 2px 4px;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Secondary Service Diagnostic Tool</h1>
+    
+    <div class="section">
+        <h2>1. Check Today's Check-ins</h2>
+        <button onclick="checkTodayCheckins()">Scan All Today's Patients</button>
+        <div id="todayResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. Check Specific Patient</h2>
+        <input type="text" id="patientName" placeholder="Enter patient name" style="padding: 10px; width: 300px;">
+        <button onclick="checkSpecificPatient()">Search Patient</button>
+        <div id="patientResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Database Column Check</h2>
+        <button onclick="checkDatabaseSchema()">Check Database Schema</button>
+        <div id="schemaResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>4. Test Secondary Service Update</h2>
+        <button onclick="testSecondaryServiceUpdate()">Run Update Test</button>
+        <div id="testResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>5. Fix Missing Secondary Services</h2>
+        <button onclick="showFixOptions()">Show Fix Options</button>
+        <div id="fixOptions"></div>
+    </div>
+
+    <script>
+        const supabase = window.supabase.createClient(
+            window.SUPABASE_URL,
+            window.SUPABASE_ANON_KEY
+        );
+
+        async function checkTodayCheckins() {
+            const resultsDiv = document.getElementById('todayResults');
+            resultsDiv.innerHTML = '<p>Loading...</p>';
+
+            try {
+                // Get today's date
+                const today = new Date().toLocaleDateString('en-CA');
+                
+                // Query database
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .eq('business_date', today)
+                    .order('created_at', { ascending: false });
+
+                if (error) {
+                    resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                    return;
+                }
+
+                if (!data || data.length === 0) {
+                    resultsDiv.innerHTML = '<p class="warning">No check-ins found today</p>';
+                    return;
+                }
+
+                let html = `<p class="success">Found ${data.length} check-ins today:</p>`;
+                html += '<table>';
+                html += '<tr><th>Patient</th><th>Primary Service</th><th>Secondary Service</th><th>Notes</th><th>Status</th></tr>';
+                
+                let withSecondService = 0;
+                let withoutSecondService = 0;
+                
+                data.forEach(checkin => {
+                    const hasSecondService = checkin.sub_service && checkin.sub_service !== '';
+                    const secondServiceInNotes = checkin.notes && checkin.notes.includes('[Service 2:');
+                    
+                    if (hasSecondService || secondServiceInNotes) {
+                        withSecondService++;
+                    } else {
+                        withoutSecondService++;
+                    }
+                    
+                    html += `<tr class="${hasSecondService || secondServiceInNotes ? 'has-second-service' : 'no-second-service'}">`;
+                    html += `<td><strong>${checkin.patient_name}</strong></td>`;
+                    html += `<td>${checkin.service_type || '-'}</td>`;
+                    html += `<td>${checkin.sub_service || '-'}</td>`;
+                    html += `<td>${checkin.notes || '-'}</td>`;
+                    html += `<td>${hasSecondService ? '✅ Has sub_service' : secondServiceInNotes ? '📝 In notes' : '❌ None'}</td>`;
+                    html += '</tr>';
+                });
+                
+                html += '</table>';
+                html += `<p><strong>Summary:</strong> ${withSecondService} with secondary service, ${withoutSecondService} without</p>`;
+                
+                resultsDiv.innerHTML = html;
+            } catch (err) {
+                resultsDiv.innerHTML = `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+
+        async function checkSpecificPatient() {
+            const name = document.getElementById('patientName').value;
+            if (!name) {
+                alert('Please enter a patient name');
+                return;
+            }
+
+            const resultsDiv = document.getElementById('patientResults');
+            resultsDiv.innerHTML = '<p>Searching...</p>';
+
+            try {
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .ilike('patient_name', `%${name}%`)
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+
+                if (error) {
+                    resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                    return;
+                }
+
+                if (!data || data.length === 0) {
+                    resultsDiv.innerHTML = '<p class="warning">No patients found with that name</p>';
+                    return;
+                }
+
+                let html = `<p class="success">Found ${data.length} check-ins for "${name}":</p>`;
+                data.forEach(checkin => {
+                    html += `<div class="patient">`;
+                    html += `<strong>${checkin.patient_name}</strong> - ${checkin.business_date}<br>`;
+                    html += `Primary Service: <code>${checkin.service_type}</code><br>`;
+                    html += `Secondary Service (sub_service): <code>${checkin.sub_service || 'NULL'}</code><br>`;
+                    html += `Notes: <code>${checkin.notes || 'NULL'}</code><br>`;
+                    html += `ID: ${checkin.id}`;
+                    html += `</div>`;
+                });
+                
+                resultsDiv.innerHTML = html;
+            } catch (err) {
+                resultsDiv.innerHTML = `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+
+        async function checkDatabaseSchema() {
+            const resultsDiv = document.getElementById('schemaResults');
+            resultsDiv.innerHTML = '<p>Checking database schema...</p>';
+
+            try {
+                // Try to query with sub_service column
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('id, sub_service')
+                    .limit(1);
+
+                if (error && error.message.includes('column')) {
+                    resultsDiv.innerHTML = `
+                        <p class="error">❌ The 'sub_service' column does NOT exist in the database!</p>
+                        <p>This is why secondary services aren't being saved properly.</p>
+                        <h3>To fix this, run this SQL in Supabase:</h3>
+                        <pre style="background: #f4f4f4; padding: 15px; border-radius: 4px;">
+ALTER TABLE patient_check_ins 
+ADD COLUMN IF NOT EXISTS sub_service TEXT;</pre>
+                        <p>After adding the column, secondary services will save properly.</p>
+                    `;
+                } else {
+                    resultsDiv.innerHTML = '<p class="success">✅ The sub_service column exists in the database</p>';
+                    
+                    // Check how many records have sub_service
+                    const { data: countData, error: countError } = await supabase
+                        .from('patient_check_ins')
+                        .select('id', { count: 'exact' })
+                        .not('sub_service', 'is', null)
+                        .neq('sub_service', '');
+                        
+                    if (!countError && countData) {
+                        resultsDiv.innerHTML += `<p>Records with secondary service: ${countData.length}</p>`;
+                    }
+                }
+            } catch (err) {
+                resultsDiv.innerHTML = `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+
+        async function testSecondaryServiceUpdate() {
+            const resultsDiv = document.getElementById('testResults');
+            resultsDiv.innerHTML = '<p>Running test...</p>';
+
+            try {
+                // Get a recent check-in
+                const { data: checkins, error: fetchError } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(1);
+
+                if (fetchError || !checkins || checkins.length === 0) {
+                    resultsDiv.innerHTML = '<p class="error">No check-ins found to test</p>';
+                    return;
+                }
+
+                const testCheckin = checkins[0];
+                resultsDiv.innerHTML = `<p>Testing with patient: ${testCheckin.patient_name}</p>`;
+
+                // Try to update sub_service
+                const testService = 'TEST-' + Date.now();
+                const { data: updateData, error: updateError } = await supabase
+                    .from('patient_check_ins')
+                    .update({ sub_service: testService })
+                    .eq('id', testCheckin.id)
+                    .select();
+
+                if (updateError) {
+                    resultsDiv.innerHTML += `<p class="error">Update failed: ${updateError.message}</p>`;
+                    
+                    // Try notes workaround
+                    const notesUpdate = testCheckin.notes ? 
+                        testCheckin.notes + ` [Service 2: ${testService}]` : 
+                        `[Service 2: ${testService}]`;
+                        
+                    const { error: notesError } = await supabase
+                        .from('patient_check_ins')
+                        .update({ notes: notesUpdate })
+                        .eq('id', testCheckin.id);
+                        
+                    if (!notesError) {
+                        resultsDiv.innerHTML += '<p class="warning">⚠️ sub_service column missing - updated notes instead</p>';
+                    }
+                } else {
+                    resultsDiv.innerHTML += '<p class="success">✅ Successfully updated sub_service!</p>';
+                    
+                    // Clean up test data
+                    await supabase
+                        .from('patient_check_ins')
+                        .update({ sub_service: testCheckin.sub_service || null })
+                        .eq('id', testCheckin.id);
+                }
+            } catch (err) {
+                resultsDiv.innerHTML = `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+
+        function showFixOptions() {
+            const fixDiv = document.getElementById('fixOptions');
+            fixDiv.innerHTML = `
+                <h3>Fix Options:</h3>
+                <div style="padding: 20px; background: #f8f9fa; border-radius: 8px;">
+                    <h4>Option 1: Add sub_service column (Recommended)</h4>
+                    <p>Run this SQL in your Supabase SQL Editor:</p>
+                    <pre style="background: white; padding: 15px; border: 1px solid #ddd;">
+-- Add the sub_service column
+ALTER TABLE patient_check_ins 
+ADD COLUMN IF NOT EXISTS sub_service TEXT;
+
+-- Grant permissions
+GRANT ALL ON patient_check_ins TO anon;
+GRANT ALL ON patient_check_ins TO authenticated;
+GRANT ALL ON patient_check_ins TO service_role;</pre>
+                    
+                    <h4>Option 2: Use the notes field workaround</h4>
+                    <p>The system already extracts secondary services from notes using the format:</p>
+                    <code>[Service 2: ServiceName]</code>
+                    
+                    <h4>Option 3: Manual Fix for Existing Records</h4>
+                    <button onclick="extractFromNotes()">Extract Secondary Services from Notes</button>
+                </div>
+            `;
+        }
+
+        async function extractFromNotes() {
+            const resultsDiv = document.getElementById('fixOptions');
+            resultsDiv.innerHTML += '<p>Extracting secondary services from notes...</p>';
+
+            try {
+                // Get all records with Service 2 in notes
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .like('notes', '%[Service 2:%')
+                    .is('sub_service', null);
+
+                if (error) {
+                    resultsDiv.innerHTML += `<p class="error">Error: ${error.message}</p>`;
+                    return;
+                }
+
+                if (!data || data.length === 0) {
+                    resultsDiv.innerHTML += '<p>No records found with Service 2 in notes</p>';
+                    return;
+                }
+
+                resultsDiv.innerHTML += `<p>Found ${data.length} records to fix...</p>`;
+
+                let fixed = 0;
+                for (const record of data) {
+                    const match = record.notes.match(/\[Service 2: ([^\]]+)\]/);
+                    if (match && match[1]) {
+                        const service2 = match[1].trim();
+                        
+                        const { error: updateError } = await supabase
+                            .from('patient_check_ins')
+                            .update({ sub_service: service2 })
+                            .eq('id', record.id);
+                            
+                        if (!updateError) {
+                            fixed++;
+                        }
+                    }
+                }
+
+                resultsDiv.innerHTML += `<p class="success">✅ Fixed ${fixed} records!</p>`;
+            } catch (err) {
+                resultsDiv.innerHTML += `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+
+        // Auto-check on load
+        window.onload = function() {
+            checkDatabaseSchema();
+        };
+    </script>
+</body>
+</html>

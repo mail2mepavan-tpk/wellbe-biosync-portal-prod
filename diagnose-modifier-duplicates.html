@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Modifier Duplicates - Be Well</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        h2 {
+            color: #555;
+            margin: 30px 0 20px;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+        }
+        
+        .section {
+            margin-bottom: 40px;
+            background: #f9f9f9;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.08);
+            text-align: center;
+        }
+        
+        .stat-number {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: #667eea;
+        }
+        
+        .stat-label {
+            color: #666;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        
+        th {
+            background: #667eea;
+            color: white;
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+        }
+        
+        tr:hover {
+            background: #f5f5f5;
+        }
+        
+        .duplicate-group {
+            background: #ffe0e0 !important;
+        }
+        
+        .duplicate-modifier {
+            background: #fff0e0 !important;
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #5a67d8;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 50px;
+            color: #666;
+        }
+        
+        .error {
+            background: #fee;
+            color: #c00;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        
+        .success {
+            background: #efe;
+            color: #060;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        
+        .warning {
+            background: #ffeaa7;
+            color: #856404;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        
+        .code {
+            background: #333;
+            color: #fff;
+            padding: 20px;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            overflow-x: auto;
+            white-space: pre;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>
+            🔍 Modifier Duplicates Diagnostic Tool
+        </h1>
+        
+        <div id="loadingMessage" class="loading">
+            Analyzing modifier system...
+        </div>
+        
+        <div id="results" style="display: none;">
+            <!-- Database Schema Analysis -->
+            <div class="section">
+                <h2>📊 Database Schema Analysis</h2>
+                <div id="schemaAnalysis"></div>
+            </div>
+            
+            <!-- Statistics -->
+            <div class="section">
+                <h2>📈 Modifier System Statistics</h2>
+                <div class="stats-grid" id="statsGrid"></div>
+            </div>
+            
+            <!-- Duplicate Groups -->
+            <div class="section">
+                <h2>🔴 Duplicate Modifier Groups</h2>
+                <div id="duplicateGroups"></div>
+            </div>
+            
+            <!-- Duplicate Modifiers -->
+            <div class="section">
+                <h2>🟡 Duplicate Modifiers</h2>
+                <div id="duplicateModifiers"></div>
+            </div>
+            
+            <!-- Raw Data Tables -->
+            <div class="section">
+                <h2>📋 All Modifier Groups</h2>
+                <div id="allGroups"></div>
+            </div>
+            
+            <div class="section">
+                <h2>📋 All Modifiers</h2>
+                <div id="allModifiers"></div>
+            </div>
+            
+            <!-- Recommendations -->
+            <div class="section">
+                <h2>💡 Recommendations</h2>
+                <div id="recommendations"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function analyzeModifiers() {
+            const results = {
+                schema: {},
+                groups: [],
+                modifiers: [],
+                duplicateGroups: [],
+                duplicateModifiers: [],
+                stats: {}
+            };
+
+            try {
+                // Check which tables exist
+                console.log('Checking database schema...');
+                
+                // Try cafe_modifier_groups first
+                let groupsResult = await supabase
+                    .from('cafe_modifier_groups')
+                    .select('*')
+                    .order('name');
+                
+                if (groupsResult.error) {
+                    console.log('cafe_modifier_groups not found, trying modifier_groups...');
+                    groupsResult = await supabase
+                        .from('modifier_groups')
+                        .select('*')
+                        .order('name');
+                    results.schema.groupsTable = 'modifier_groups';
+                } else {
+                    results.schema.groupsTable = 'cafe_modifier_groups';
+                }
+
+                if (!groupsResult.error) {
+                    results.groups = groupsResult.data || [];
+                }
+
+                // Try cafe_modifiers first
+                let modifiersResult = await supabase
+                    .from('cafe_modifiers')
+                    .select('*')
+                    .order('name');
+                
+                if (modifiersResult.error) {
+                    console.log('cafe_modifiers not found, trying modifier_definitions...');
+                    modifiersResult = await supabase
+                        .from('modifier_definitions')
+                        .select('*')
+                        .order('name');
+                    results.schema.modifiersTable = 'modifier_definitions';
+                } else {
+                    results.schema.modifiersTable = 'cafe_modifiers';
+                }
+
+                if (!modifiersResult.error) {
+                    results.modifiers = modifiersResult.data || [];
+                }
+
+                // Find duplicates
+                // Group duplicates
+                const groupNames = {};
+                results.groups.forEach(group => {
+                    const key = group.name.toLowerCase().trim();
+                    if (!groupNames[key]) {
+                        groupNames[key] = [];
+                    }
+                    groupNames[key].push(group);
+                });
+
+                Object.entries(groupNames).forEach(([name, groups]) => {
+                    if (groups.length > 1) {
+                        results.duplicateGroups.push({
+                            name: groups[0].name,
+                            count: groups.length,
+                            instances: groups
+                        });
+                    }
+                });
+
+                // Modifier duplicates
+                const modifierNames = {};
+                results.modifiers.forEach(modifier => {
+                    const key = modifier.name.toLowerCase().trim();
+                    if (!modifierNames[key]) {
+                        modifierNames[key] = [];
+                    }
+                    modifierNames[key].push(modifier);
+                });
+
+                Object.entries(modifierNames).forEach(([name, modifiers]) => {
+                    if (modifiers.length > 1) {
+                        results.duplicateModifiers.push({
+                            name: modifiers[0].name,
+                            count: modifiers.length,
+                            instances: modifiers
+                        });
+                    }
+                });
+
+                // Calculate stats
+                results.stats = {
+                    totalGroups: results.groups.length,
+                    totalModifiers: results.modifiers.length,
+                    duplicateGroupsCount: results.duplicateGroups.length,
+                    duplicateModifiersCount: results.duplicateModifiers.length,
+                    activeGroups: results.groups.filter(g => g.is_active !== false).length,
+                    activeModifiers: results.modifiers.filter(m => m.is_active !== false).length
+                };
+
+                displayResults(results);
+
+            } catch (error) {
+                console.error('Error analyzing modifiers:', error);
+                document.getElementById('loadingMessage').innerHTML = 
+                    `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        function displayResults(results) {
+            document.getElementById('loadingMessage').style.display = 'none';
+            document.getElementById('results').style.display = 'block';
+
+            // Schema Analysis
+            document.getElementById('schemaAnalysis').innerHTML = `
+                <div class="code">
+Current Database Schema:
+- Groups Table: ${results.schema.groupsTable || 'Not found'}
+- Modifiers Table: ${results.schema.modifiersTable || 'Not found'}
+
+Groups Structure:
+${JSON.stringify(results.groups[0] || {}, null, 2)}
+
+Modifiers Structure:
+${JSON.stringify(results.modifiers[0] || {}, null, 2)}
+                </div>
+            `;
+
+            // Statistics
+            document.getElementById('statsGrid').innerHTML = `
+                <div class="stat-card">
+                    <div class="stat-number">${results.stats.totalGroups}</div>
+                    <div class="stat-label">Total Groups</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${results.stats.totalModifiers}</div>
+                    <div class="stat-label">Total Modifiers</div>
+                </div>
+                <div class="stat-card" style="background: #ffe0e0;">
+                    <div class="stat-number">${results.stats.duplicateGroupsCount}</div>
+                    <div class="stat-label">Duplicate Groups</div>
+                </div>
+                <div class="stat-card" style="background: #fff0e0;">
+                    <div class="stat-number">${results.stats.duplicateModifiersCount}</div>
+                    <div class="stat-label">Duplicate Modifiers</div>
+                </div>
+            `;
+
+            // Duplicate Groups
+            if (results.duplicateGroups.length > 0) {
+                let groupsHtml = '<table><tr><th>Name</th><th>Count</th><th>IDs</th><th>Active</th><th>Created</th></tr>';
+                results.duplicateGroups.forEach(dup => {
+                    dup.instances.forEach(group => {
+                        groupsHtml += `<tr class="duplicate-group">
+                            <td>${group.name}</td>
+                            <td>${dup.count}</td>
+                            <td>${group.id}</td>
+                            <td>${group.is_active ? '✅' : '❌'}</td>
+                            <td>${new Date(group.created_at).toLocaleDateString()}</td>
+                        </tr>`;
+                    });
+                });
+                groupsHtml += '</table>';
+                document.getElementById('duplicateGroups').innerHTML = groupsHtml;
+            } else {
+                document.getElementById('duplicateGroups').innerHTML = 
+                    '<div class="success">✅ No duplicate groups found!</div>';
+            }
+
+            // Duplicate Modifiers
+            if (results.duplicateModifiers.length > 0) {
+                let modsHtml = '<table><tr><th>Name</th><th>Count</th><th>Group</th><th>Price</th><th>ID</th></tr>';
+                results.duplicateModifiers.forEach(dup => {
+                    dup.instances.forEach(mod => {
+                        modsHtml += `<tr class="duplicate-modifier">
+                            <td>${mod.name}</td>
+                            <td>${dup.count}</td>
+                            <td>${mod.group_name || mod.group_id || 'N/A'}</td>
+                            <td>$${((mod.price_delta_cents || 0) / 100).toFixed(2)}</td>
+                            <td>${mod.id}</td>
+                        </tr>`;
+                    });
+                });
+                modsHtml += '</table>';
+                document.getElementById('duplicateModifiers').innerHTML = modsHtml;
+            } else {
+                document.getElementById('duplicateModifiers').innerHTML = 
+                    '<div class="success">✅ No duplicate modifiers found!</div>';
+            }
+
+            // All Groups
+            if (results.groups.length > 0) {
+                let allGroupsHtml = '<table><tr><th>Name</th><th>Description</th><th>Max Select</th><th>Required</th><th>Active</th></tr>';
+                results.groups.forEach(group => {
+                    allGroupsHtml += `<tr>
+                        <td>${group.name}</td>
+                        <td>${group.description || 'N/A'}</td>
+                        <td>${group.max_selections || group.max_select || 'N/A'}</td>
+                        <td>${group.is_required ? '✅' : '❌'}</td>
+                        <td>${group.is_active !== false ? '✅' : '❌'}</td>
+                    </tr>`;
+                });
+                allGroupsHtml += '</table>';
+                document.getElementById('allGroups').innerHTML = allGroupsHtml;
+            }
+
+            // All Modifiers
+            if (results.modifiers.length > 0) {
+                let allModsHtml = '<table><tr><th>Name</th><th>Group</th><th>Price</th><th>Active</th></tr>';
+                results.modifiers.forEach(mod => {
+                    allModsHtml += `<tr>
+                        <td>${mod.name}</td>
+                        <td>${mod.group_name || mod.group_id || 'N/A'}</td>
+                        <td>$${((mod.price_delta_cents || mod.price || 0) / (mod.price_delta_cents !== undefined ? 100 : 1)).toFixed(2)}</td>
+                        <td>${mod.is_active !== false ? '✅' : '❌'}</td>
+                    </tr>`;
+                });
+                allModsHtml += '</table>';
+                document.getElementById('allModifiers').innerHTML = allModsHtml;
+            }
+
+            // Recommendations
+            let recommendations = [];
+            
+            if (results.duplicateGroups.length > 0) {
+                recommendations.push(`
+                    <div class="warning">
+                        <strong>Duplicate Groups Found:</strong><br>
+                        You have ${results.duplicateGroups.length} groups with duplicate names. This can cause confusion in the POS system.
+                        <br><br>
+                        <strong>Action:</strong> Review and merge duplicate groups, keeping only one instance of each.
+                    </div>
+                `);
+            }
+
+            if (results.duplicateModifiers.length > 0) {
+                recommendations.push(`
+                    <div class="warning">
+                        <strong>Duplicate Modifiers Found:</strong><br>
+                        You have ${results.duplicateModifiers.length} modifiers with duplicate names. This may cause items to appear multiple times.
+                        <br><br>
+                        <strong>Action:</strong> Review and remove duplicate modifiers, ensuring each modifier name is unique within its group.
+                    </div>
+                `);
+            }
+
+            if (results.schema.groupsTable === 'cafe_modifier_groups' && results.schema.modifiersTable === 'cafe_modifiers') {
+                recommendations.push(`
+                    <div class="success">
+                        <strong>Using Correct Schema:</strong><br>
+                        Your system is using the cafe_modifier_groups and cafe_modifiers tables as expected.
+                    </div>
+                `);
+            }
+
+            if (recommendations.length === 0) {
+                recommendations.push(`
+                    <div class="success">
+                        <strong>No Issues Found!</strong><br>
+                        Your modifier system appears to be properly configured without duplicates.
+                    </div>
+                `);
+            }
+
+            document.getElementById('recommendations').innerHTML = recommendations.join('');
+        }
+
+        // Run analysis on load
+        window.addEventListener('DOMContentLoaded', analyzeModifiers);
+    </script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Add Test Family Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config-test.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        h1 { color: #333; }
+        .button {
+            background: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .button:hover { background: #0056b3; }
+        .success { color: green; margin-top: 10px; }
+        .error { color: red; margin-top: 10px; }
+        .patient-list {
+            margin-top: 20px;
+            padding: 10px;
+            background: #f9f9f9;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Add Test Family Data</h1>
+        <p>This will add the Johnson family (Sarah, Michael, and Emma) with phone number 248-722-2005</p>
+        
+        <button class="button" onclick="addTestFamily()">Add Johnson Family</button>
+        
+        <div id="result"></div>
+        
+        <div class="card patient-list">
+            <h3>Existing Patients with Phone 248-722-2005:</h3>
+            <div id="existingPatients"></div>
+        </div>
+    </div>
+
+    <script>
+        let testClient;
+        
+        async function init() {
+            if (typeof window.supabase === 'undefined') {
+                document.getElementById('result').innerHTML = '<div class="error">Supabase not loaded!</div>';
+                return;
+            }
+            
+            testClient = createTestSupabaseClient();
+            console.log('Test client initialized');
+            
+            // Load existing patients
+            loadExistingPatients();
+        }
+        
+        async function loadExistingPatients() {
+            const phone = '248-722-2005';
+            const { data, error } = await testClient
+                .from('master_patients')
+                .select('*')
+                .or(`phone.eq.${phone},phone.eq.2487222005`)
+                .order('first_name');
+                
+            if (error) {
+                document.getElementById('existingPatients').innerHTML = `<div class="error">Error loading: ${error.message}</div>`;
+                return;
+            }
+            
+            if (data && data.length > 0) {
+                let html = '<ul>';
+                data.forEach(p => {
+                    html += `<li>${p.first_name} ${p.last_name} - ${p.email || 'No email'} - DOB: ${p.date_of_birth || 'Not set'}</li>`;
+                });
+                html += '</ul>';
+                document.getElementById('existingPatients').innerHTML = html;
+            } else {
+                document.getElementById('existingPatients').innerHTML = '<p>No existing patients found with this phone number.</p>';
+            }
+        }
+        
+        async function addTestFamily() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<div>Adding test family...</div>';
+            
+            try {
+                // First, let's clear the existing test patient with that phone
+                const { error: deleteError } = await testClient
+                    .from('master_patients')
+                    .delete()
+                    .or(`phone.eq.248-722-2005,phone.eq.2487222005`);
+                
+                if (deleteError) {
+                    console.log('Could not clear existing data:', deleteError);
+                }
+                
+                // Add Johnson family members
+                const familyMembers = [
+                    {
+                        patient_id: crypto.randomUUID(),
+                        client_id: 'BW-TEST-100',
+                        first_name: 'Sarah',
+                        last_name: 'Johnson',
+                        phone: '248-722-2005',
+                        email: 'sarah@example.com',
+                        date_of_birth: '1985-03-15',
+                        first_visit_location: selectedLocation || 'Birmingham',
+                        patient_type: 'test_patient'
+                    },
+                    {
+                        patient_id: crypto.randomUUID(),
+                        client_id: 'BW-TEST-101',
+                        first_name: 'Michael',
+                        last_name: 'Johnson',
+                        phone: '248-722-2005',
+                        email: 'sarah@example.com', // Same email as mom
+                        date_of_birth: '2010-07-22',
+                        first_visit_location: selectedLocation || 'Birmingham',
+                        patient_type: 'test_patient'
+                    },
+                    {
+                        patient_id: crypto.randomUUID(),
+                        client_id: 'BW-TEST-102',
+                        first_name: 'Emma',
+                        last_name: 'Johnson',
+                        phone: '248-722-2005',
+                        email: 'sarah@example.com', // Same email as mom
+                        date_of_birth: '2012-11-08',
+                        first_visit_location: selectedLocation || 'Birmingham',
+                        patient_type: 'test_patient'
+                    }
+                ];
+                
+                const { data, error } = await testClient
+                    .from('master_patients')
+                    .insert(familyMembers)
+                    .select();
+                    
+                if (error) {
+                    resultDiv.innerHTML = `<div class="error">Error adding family: ${error.message}</div>`;
+                    console.error('Error details:', error);
+                } else {
+                    resultDiv.innerHTML = '<div class="success">✓ Johnson family added successfully!</div>';
+                    console.log('Added:', data);
+                    
+                    // Reload the list
+                    loadExistingPatients();
+                }
+                
+            } catch (err) {
+                resultDiv.innerHTML = `<div class="error">Error: ${err.message}</div>`;
+                console.error(err);
+            }
+        }
+        
+        // Initialize on load
+        window.onload = init;
+    </script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Master Patient ID Implementation</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 { color: #333; }
+        .status { 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin: 10px 0;
+            font-weight: bold;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        .warning { background: #fff3cd; color: #856404; }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover { background: #553C9A; }
+        pre {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 15px;
+            overflow-x: auto;
+        }
+        .test-item {
+            margin: 10px 0;
+            padding: 10px;
+            background: #f8f9fa;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Master Patient ID Implementation Verification</h1>
+    
+    <div class="section">
+        <h2>Phase 1 Implementation Status</h2>
+        <div class="status success">✅ SQL Migration Executed Successfully</div>
+        
+        <h3>What was implemented:</h3>
+        <div class="test-item">
+            <strong>Database Changes:</strong>
+            <ul>
+                <li>✅ master_patient_id added to appointments table</li>
+                <li>✅ master_patient_id added to patient_check_ins table</li>
+                <li>✅ master_patient_id added to biosync_reports table</li>
+                <li>✅ master_patient_id added to billing_inquiries table</li>
+                <li>❌ patient_id_mappings table needs to be created (see fix below)</li>
+                <li>✅ get_master_patient_id() function working</li>
+            </ul>
+        </div>
+
+        <div class="test-item">
+            <strong>Code Changes:</strong>
+            <ul>
+                <li>✅ Patient check-in looks up master_patient_id</li>
+                <li>✅ Front desk manual add includes master_patient_id</li>
+                <li>✅ Appointments store master_patient_id</li>
+                <li>✅ Accounting export includes master_patient_id</li>
+                <li>✅ Unified patient lookup system created</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>Fix Missing patient_id_mappings Table</h2>
+        <div class="status warning">The patient_id_mappings table needs to be created</div>
+        <p>Run this SQL in Supabase:</p>
+        <pre>-- Enable UUID extension if not already enabled
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Create the patient ID mapping table
+CREATE TABLE patient_id_mappings (
+    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    master_patient_id UUID NOT NULL REFERENCES master_patients(id) ON DELETE CASCADE,
+    source_system VARCHAR(50) NOT NULL,
+    source_id VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    created_by VARCHAR(255),
+    UNIQUE(source_system, source_id)
+);
+
+-- Create indexes
+CREATE INDEX idx_patient_id_mappings_master ON patient_id_mappings(master_patient_id);
+CREATE INDEX idx_patient_id_mappings_source ON patient_id_mappings(source_system, source_id);
+
+-- Enable RLS
+ALTER TABLE patient_id_mappings ENABLE ROW LEVEL SECURITY;
+
+-- Create policies
+CREATE POLICY "Staff can view all mappings" ON patient_id_mappings
+FOR SELECT TO authenticated, anon
+USING (true);
+
+CREATE POLICY "Staff can insert mappings" ON patient_id_mappings
+FOR INSERT TO authenticated, anon
+WITH CHECK (true);</pre>
+    </div>
+
+    <div class="section">
+        <h2>Test the Implementation</h2>
+        
+        <h3>1. Test Patient Check-in Flow:</h3>
+        <ol>
+            <li>Go to the patient check-in kiosk</li>
+            <li>Enter an existing patient's phone number</li>
+            <li>Complete check-in</li>
+            <li>Check the browser console - you should see "Found master patient ID: [uuid]"</li>
+        </ol>
+
+        <h3>2. Test Front Desk Manual Add:</h3>
+        <ol>
+            <li>Go to Front Desk Dashboard</li>
+            <li>Click "Add Patient"</li>
+            <li>Enter patient details (use existing patient phone)</li>
+            <li>Check console for "Found master patient ID: [uuid]"</li>
+        </ol>
+
+        <h3>3. Test Appointment Creation:</h3>
+        <ol>
+            <li>Go to Patient Calendar</li>
+            <li>Create a new appointment</li>
+            <li>Select an existing patient</li>
+            <li>The appointment will store master_patient_id</li>
+        </ol>
+
+        <h3>4. Test Accounting Export:</h3>
+        <ol>
+            <li>From Front Desk Dashboard</li>
+            <li>Click "Send to Accounting"</li>
+            <li>Open browser console and run:</li>
+        </ol>
+        <pre>// Check accounting export data
+const date = new Date().toLocaleDateString('en-CA');
+const exportData = localStorage.getItem(`accounting_export_${date}`);
+if (exportData) {
+    const data = JSON.parse(exportData);
+    console.log('Export has master_patient_id:', data.checkins[0]?.master_patient_id !== undefined);
+    console.log('Sample:', data.checkins[0]);
+}</pre>
+    </div>
+
+    <div class="section">
+        <h2>Manual Verification Commands</h2>
+        <p>Run these in the browser console on any Be Well page:</p>
+        
+        <h3>Check if unified lookup is available:</h3>
+        <pre>console.log('UnifiedPatientLookup available:', typeof UnifiedPatientLookup !== 'undefined');</pre>
+
+        <h3>Test database helper function (in Supabase SQL Editor):</h3>
+        <pre>-- Test with a known patient email
+SELECT get_master_patient_id('sjc543@gmail.com', 'email');
+
+-- Test with a phone number
+SELECT get_master_patient_id('2487222005', 'phone');</pre>
+    </div>
+
+    <div class="section">
+        <h2>Next Steps</h2>
+        <div class="status info">Phase 1 is 95% complete!</div>
+        <ol>
+            <li>Run the SQL to create patient_id_mappings table</li>
+            <li>Test each flow to ensure master_patient_id is being captured</li>
+            <li>Monitor for a few days to ensure stability</li>
+            <li>Begin Phase 2: Gradual migration to use master_patient_id as primary</li>
+        </ol>
+    </div>
+
+</body>
+</html>

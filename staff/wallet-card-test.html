@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reserve Card Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .btn {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        .btn:hover {
+            background: #553C9A;
+        }
+        .btn-success {
+            background: #10b981;
+        }
+        .btn-danger {
+            background: #ef4444;
+        }
+        .result {
+            background: #f3f4f6;
+            padding: 15px;
+            border-radius: 6px;
+            margin-top: 20px;
+            font-family: monospace;
+            font-size: 14px;
+            white-space: pre-wrap;
+        }
+        .error {
+            background: #fee;
+            color: #dc2626;
+        }
+        .success {
+            background: #efe;
+            color: #059669;
+        }
+        input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+        h1 {
+            color: #6B46C1;
+        }
+        .instructions {
+            background: #fef3c7;
+            border: 1px solid #f59e0b;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Reserve Card Issuance Test</h1>
+    
+    <div class="instructions">
+        <strong>Instructions:</strong>
+        <ol>
+            <li>Enter a patient ID below (e.g., 0a2f8301-2d06-4638-ae64-35a68f5d8e0a)</li>
+            <li>Click "Issue Reserve Card" to generate a new card</li>
+            <li>The system will check if the patient exists and create a wallet if needed</li>
+            <li>Watch the console logs in Developer Tools (F12) for detailed debugging</li>
+        </ol>
+    </div>
+    
+    <div class="card">
+        <h2>Test Card Issuance</h2>
+        <input type="text" id="patientId" placeholder="Enter Patient ID" value="0a2f8301-2d06-4638-ae64-35a68f5d8e0a">
+        
+        <div>
+            <button class="btn" onclick="testIssueCard()">Issue Reserve Card</button>
+            <button class="btn btn-success" onclick="checkWallet()">Check Wallet Status</button>
+            <button class="btn btn-danger" onclick="clearCache()">Clear Browser Cache</button>
+        </div>
+        
+        <div id="result"></div>
+    </div>
+    
+    <div class="card">
+        <h2>Debug Information</h2>
+        <button class="btn" onclick="checkDatabaseTables()">Check Database Tables</button>
+        <button class="btn" onclick="testRPCFunction()">Test RPC Function</button>
+        <button class="btn" onclick="testNetlifyFunction()">Test Netlify Function</button>
+        
+        <div id="debug"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDM0NjIyNjAsImV4cCI6MjAxOTAzODI2MH0.MQaEG7PEQOL1Dp5jEQYxhTmNitHKuFM_a0eDlGhqxd0';
+        const supabase = supabase.createClient(supabaseUrl, supabaseKey);
+        
+        function showResult(message, isError = false) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.className = 'result ' + (isError ? 'error' : 'success');
+            resultDiv.textContent = message;
+        }
+        
+        function showDebug(message, isError = false) {
+            const debugDiv = document.getElementById('debug');
+            debugDiv.className = 'result ' + (isError ? 'error' : 'success');
+            debugDiv.textContent = message;
+        }
+        
+        // Generate wallet number
+        function generateWalletNumber() {
+            const middle = Math.floor(Math.random() * 90000000 + 10000000).toString();
+            const last = Math.floor(Math.random() * 9000 + 1000).toString();
+            return '6034' + middle + last;
+        }
+        
+        // Format card number for display
+        function formatCardNumber(number) {
+            if (!number || number.length !== 16) return number;
+            return number.match(/.{1,4}/g).join(' ');
+        }
+        
+        async function testIssueCard() {
+            const patientId = document.getElementById('patientId').value.trim();
+            if (!patientId) {
+                showResult('Please enter a patient ID', true);
+                return;
+            }
+            
+            showResult('Starting card issuance...');
+            console.log('[Reserve Card Test] Starting card issuance for patient:', patientId);
+            
+            try {
+                // Step 1: Check if patient exists
+                console.log('[Reserve Card Test] Step 1: Checking if patient exists...');
+                const { data: patient, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email')
+                    .eq('id', patientId)
+                    .single();
+                
+                if (patientError) {
+                    console.error('[Reserve Card Test] Patient not found:', patientError);
+                    showResult('Patient not found: ' + patientError.message, true);
+                    return;
+                }
+                
+                console.log('[Reserve Card Test] Patient found:', patient);
+                
+                // Step 2: Check if wallet account exists
+                console.log('[Reserve Card Test] Step 2: Checking existing wallet account...');
+                const { data: existingAccount, error: checkError } = await supabase
+                    .from('wallet_accounts')
+                    .select('id, wallet_number, status')
+                    .eq('patient_id', patientId)
+                    .maybeSingle();
+                
+                console.log('[Reserve Card Test] Existing account:', existingAccount, checkError);
+                
+                if (existingAccount && existingAccount.wallet_number) {
+                    showResult(`Patient already has a Reserve card: ${formatCardNumber(existingAccount.wallet_number)}`, false);
+                    return;
+                }
+                
+                // Step 3: Generate new wallet number
+                const walletNumber = generateWalletNumber();
+                console.log('[Reserve Card Test] Generated wallet number:', walletNumber);
+                
+                // Step 4: Create or update wallet account
+                let walletAccount;
+                
+                if (existingAccount) {
+                    // Update existing account with wallet number
+                    console.log('[Reserve Card Test] Updating existing account...');
+                    const { data: updatedAccount, error: updateError } = await supabase
+                        .from('wallet_accounts')
+                        .update({
+                            wallet_number: walletNumber,
+                            status: 'active',
+                            updated_at: new Date().toISOString()
+                        })
+                        .eq('id', existingAccount.id)
+                        .select()
+                        .single();
+                    
+                    if (updateError) {
+                        console.error('[Reserve Card Test] Update error:', updateError);
+                        throw updateError;
+                    }
+                    
+                    walletAccount = updatedAccount;
+                    console.log('[Reserve Card Test] Updated account:', walletAccount);
+                } else {
+                    // Create new account
+                    console.log('[Reserve Card Test] Creating new wallet account...');
+                    const { data: newAccount, error: createError } = await supabase
+                        .from('wallet_accounts')
+                        .insert({
+                            patient_id: patientId,
+                            wallet_number: walletNumber,
+                            status: 'active',
+                            created_at: new Date().toISOString(),
+                            updated_at: new Date().toISOString()
+                        })
+                        .select()
+                        .single();
+                    
+                    if (createError) {
+                        console.error('[Reserve Card Test] Create error:', createError);
+                        throw createError;
+                    }
+                    
+                    walletAccount = newAccount;
+                    console.log('[Reserve Card Test] Created account:', walletAccount);
+                }
+                
+                // Step 5: Create wallet card record
+                console.log('[Reserve Card Test] Creating wallet card record...');
+                const { error: cardError } = await supabase
+                    .from('wallet_cards')
+                    .insert({
+                        patient_id: patientId,
+                        card_number: walletNumber,
+                        card_type: 'reserve',
+                        status: 'active',
+                        created_at: new Date().toISOString()
+                    });
+                
+                if (cardError) {
+                    console.warn('[Reserve Card Test] Card record error (non-fatal):', cardError);
+                }
+                
+                // Step 6: Create initial balance buckets
+                console.log('[Reserve Card Test] Creating balance buckets...');
+                const bucketTypes = ['promo', 'purchased', 'gift_card'];
+                
+                for (const bucketType of bucketTypes) {
+                    const { error: bucketError } = await supabase
+                        .from('wallet_buckets')
+                        .insert({
+                            wallet_id: walletAccount.id,
+                            bucket_type: bucketType,
+                            balance_cents: 0,
+                            created_at: new Date().toISOString()
+                        });
+                    
+                    if (bucketError && !bucketError.code.includes('duplicate')) {
+                        console.warn(`[Reserve Card Test] Bucket creation warning for ${bucketType}:`, bucketError);
+                    }
+                }
+                
+                showResult(`✅ Reserve card issued successfully!\n\nCard Number: ${formatCardNumber(walletNumber)}\nPatient: ${patient.first_name} ${patient.last_name}\n\nThe patient can now set a PIN and use their Reserve card.`, false);
+                
+            } catch (error) {
+                console.error('[Reserve Card Test] Error:', error);
+                showResult('Error: ' + error.message, true);
+            }
+        }
+        
+        async function checkWallet() {
+            const patientId = document.getElementById('patientId').value.trim();
+            if (!patientId) {
+                showResult('Please enter a patient ID', true);
+                return;
+            }
+            
+            showResult('Checking wallet status...');
+            
+            try {
+                // Check wallet account
+                const { data: walletAccount, error: walletError } = await supabase
+                    .from('wallet_accounts')
+                    .select('*')
+                    .eq('patient_id', patientId)
+                    .single();
+                
+                // Get wallet summary using RPC
+                const { data: walletSummary, error: summaryError } = await supabase
+                    .rpc('get_wallet_summary', { p_patient_id: patientId });
+                
+                const result = `Wallet Account:
+${walletAccount ? JSON.stringify(walletAccount, null, 2) : 'No wallet account found'}
+
+Wallet Summary (RPC):
+${walletSummary ? JSON.stringify(walletSummary, null, 2) : 'No wallet summary found'}`;
+                
+                showResult(result, false);
+                
+            } catch (error) {
+                showResult('Error: ' + error.message, true);
+            }
+        }
+        
+        async function checkDatabaseTables() {
+            showDebug('Checking database tables...');
+            
+            try {
+                // Check if tables exist by attempting queries
+                const tables = ['wallet_accounts', 'wallet_buckets', 'wallet_transactions', 'wallet_cards'];
+                const results = [];
+                
+                for (const table of tables) {
+                    try {
+                        const { count, error } = await supabase
+                            .from(table)
+                            .select('*', { count: 'exact', head: true })
+                            .limit(0);
+                        
+                        if (error) {
+                            results.push(`❌ ${table}: ${error.message}`);
+                        } else {
+                            results.push(`✅ ${table}: EXISTS (${count || 0} records)`);
+                        }
+                    } catch (e) {
+                        results.push(`❌ ${table}: ${e.message}`);
+                    }
+                }
+                
+                // Check for the non-existent table
+                try {
+                    const { error } = await supabase
+                        .from('patient_wallet_summary')
+                        .select('*')
+                        .limit(1);
+                    
+                    if (error) {
+                        results.push(`❌ patient_wallet_summary: ${error.message} (Expected - this table should not exist)`);
+                    } else {
+                        results.push(`⚠️ patient_wallet_summary: EXISTS (This should not exist!)`);
+                    }
+                } catch (e) {
+                    results.push(`❌ patient_wallet_summary: ${e.message} (Expected)`);
+                }
+                
+                showDebug(results.join('\n'), false);
+                
+            } catch (error) {
+                showDebug('Error: ' + error.message, true);
+            }
+        }
+        
+        async function testRPCFunction() {
+            const patientId = document.getElementById('patientId').value.trim();
+            if (!patientId) {
+                showDebug('Please enter a patient ID', true);
+                return;
+            }
+            
+            showDebug('Testing RPC function...');
+            
+            try {
+                const { data, error } = await supabase
+                    .rpc('get_wallet_summary', { p_patient_id: patientId });
+                
+                if (error) {
+                    showDebug('RPC Error: ' + error.message, true);
+                } else {
+                    showDebug('RPC Success:\n' + JSON.stringify(data, null, 2), false);
+                }
+            } catch (error) {
+                showDebug('Exception: ' + error.message, true);
+            }
+        }
+        
+        async function testNetlifyFunction() {
+            const patientId = document.getElementById('patientId').value.trim();
+            if (!patientId) {
+                showDebug('Please enter a patient ID', true);
+                return;
+            }
+            
+            showDebug('Testing Netlify function...');
+            
+            try {
+                const response = await fetch(`/.netlify/functions/wallet-get?patient_id=${patientId}`);
+                const data = await response.json();
+                
+                if (response.ok) {
+                    showDebug('Netlify Function Success:\n' + JSON.stringify(data, null, 2), false);
+                } else {
+                    showDebug('Netlify Function Error:\n' + JSON.stringify(data, null, 2), true);
+                }
+            } catch (error) {
+                showDebug('Exception: ' + error.message, true);
+            }
+        }
+        
+        function clearCache() {
+            if (confirm('This will reload the page and clear cache. Continue?')) {
+                // Force reload with cache bypass
+                location.reload(true);
+            }
+        }
+        
+        // Log page load
+        console.log('[Reserve Card Test] Page loaded at:', new Date().toISOString());
+        console.log('[Reserve Card Test] Ready for testing. Open Console (F12) for detailed logs.');
+    </script>
+</body>
+</html>

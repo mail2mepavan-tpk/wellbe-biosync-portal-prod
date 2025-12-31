@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sync Recovery Tool - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="fix-sync-system.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            background: #1C2630;
+            color: #f3f4f6;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 { color: #A47C5B; }
+        .section {
+            background: #2A3441;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            border-left: 4px solid #A47C5B;
+        }
+        .critical {
+            background: rgba(239, 68, 68, 0.2);
+            border-left-color: #ef4444;
+        }
+        .success { color: #10b981; }
+        .error { color: #ef4444; }
+        .warning { color: #ffc107; }
+        .info { color: #3b82f6; }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #8B6548; }
+        button.danger { background: #ef4444; }
+        button.success { background: #10b981; }
+        pre {
+            background: #374151;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+            white-space: pre-wrap;
+        }
+        .status-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        .status-ok { background: #10b981; }
+        .status-error { background: #ef4444; }
+        .status-warning { background: #ffc107; }
+    </style>
+</head>
+<body>
+    <h1>Sync Recovery Tool</h1>
+    
+    <div class="section critical">
+        <h2>⚠️ Critical Issues Found</h2>
+        <ul>
+            <li><span class="status-indicator status-error"></span>Three conflicting sync systems running simultaneously</li>
+            <li><span class="status-indicator status-error"></span>Auto-cleanup deleting localStorage data</li>
+            <li><span class="status-indicator status-error"></span>One-way sync partially implemented (broken)</li>
+            <li><span class="status-indicator status-warning"></span>Field updates not syncing to cloud</li>
+            <li><span class="status-indicator status-warning"></span>Duplicate function definitions causing conflicts</li>
+        </ul>
+    </div>
+    
+    <div class="section">
+        <h2>1. Diagnose Current State</h2>
+        <button onclick="diagnoseSync()">Run Diagnosis</button>
+        <div id="diagnosisResult"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Recovery Options</h2>
+        
+        <h3>Option A: Pull August 5 Data from Cloud</h3>
+        <p>If your August 5 data is missing locally but exists in the cloud</p>
+        <button onclick="recoverFromCloud('2025-08-05')" class="success">Recover August 5 from Cloud</button>
+        
+        <h3>Option B: Push Local Data to Cloud</h3>
+        <p>If you have correct data locally that needs to sync to cloud</p>
+        <button onclick="pushAllToCloud()">Push All Local to Cloud</button>
+        
+        <h3>Option C: Fix Sync System</h3>
+        <p>Apply emergency patches to fix the broken sync</p>
+        <button onclick="applyEmergencyFix()" class="danger">Apply Emergency Fix</button>
+        
+        <div id="recoveryResult"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Verify Fix</h2>
+        <button onclick="verifySync()">Verify Sync is Working</button>
+        <div id="verifyResult"></div>
+    </div>
+
+    <script>
+        async function diagnoseSync() {
+            const result = document.getElementById('diagnosisResult');
+            result.innerHTML = '<p>Running diagnosis...</p>';
+            
+            let html = '<h3>Diagnosis Results:</h3>';
+            
+            // Check localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const aug5Local = allCheckins.filter(c => 
+                (c.dateIn === '2025-08-05' || c.date_in === '2025-08-05')
+            );
+            
+            html += `<div class="info">📱 localStorage: ${allCheckins.length} total records, ${aug5Local.length} for Aug 5</div>`;
+            
+            // Check if sync systems are running
+            html += '<h4>Active Sync Systems:</h4>';
+            if (window.checkinCloudSync) {
+                html += '<div class="warning">⚠️ checkin-cloud-sync.js is loaded (one-way push disabled)</div>';
+            }
+            if (window.enhancedSync) {
+                html += '<div class="error">❌ enhanced-front-desk-sync.js is running (conflicts with main sync)</div>';
+            }
+            if (window.realtimeSync) {
+                html += '<div class="error">❌ supabase-realtime-sync.js is running (causes race conditions)</div>';
+            }
+            
+            // Check auto-cleanup
+            if (window.cleanupInterval) {
+                html += '<div class="error">❌ Auto-cleanup is ACTIVE - will delete your data!</div>';
+            } else {
+                html += '<div class="success">✅ Auto-cleanup is disabled</div>';
+            }
+            
+            // Check cloud connection
+            try {
+                if (window.fixedCloudSync && window.fixedCloudSync.supabase) {
+                    const { count } = await window.fixedCloudSync.supabase
+                        .from('patient_checkins')
+                        .select('*', { count: 'exact', head: true })
+                        .eq('date_in', '2025-08-05');
+                    
+                    html += `<div class="info">☁️ Cloud database: ${count || 0} records for Aug 5</div>`;
+                }
+            } catch (err) {
+                html += `<div class="error">❌ Cloud connection error: ${err.message}</div>`;
+            }
+            
+            result.innerHTML = html;
+        }
+        
+        async function recoverFromCloud(date) {
+            const result = document.getElementById('recoveryResult');
+            result.innerHTML = `<p>Recovering data for ${date} from cloud...</p>`;
+            
+            try {
+                const data = await window.pullFromCloud(date);
+                result.innerHTML = `<div class="success">✅ Recovered ${data.length} records from cloud for ${date}</div>`;
+                result.innerHTML += '<p>Refresh the front desk dashboard to see recovered data.</p>';
+            } catch (error) {
+                result.innerHTML = `<div class="error">❌ Recovery failed: ${error.message}</div>`;
+            }
+        }
+        
+        async function pushAllToCloud() {
+            const result = document.getElementById('recoveryResult');
+            result.innerHTML = '<p>Pushing all local data to cloud...</p>';
+            
+            try {
+                const { successCount, errorCount } = await window.syncAllToCloud();
+                result.innerHTML = `
+                    <div class="success">✅ Pushed ${successCount} records to cloud</div>
+                    ${errorCount > 0 ? `<div class="error">❌ Failed to push ${errorCount} records</div>` : ''}
+                `;
+            } catch (error) {
+                result.innerHTML = `<div class="error">❌ Push failed: ${error.message}</div>`;
+            }
+        }
+        
+        async function applyEmergencyFix() {
+            const result = document.getElementById('recoveryResult');
+            result.innerHTML = '<p>Applying emergency fixes...</p>';
+            
+            let fixes = [];
+            
+            // 1. Disable conflicting sync systems
+            if (window.enhancedSync) {
+                window.enhancedSync.stop();
+                fixes.push('✅ Stopped enhanced-front-desk-sync');
+            }
+            
+            if (window.realtimeSync) {
+                window.realtimeSync.unsubscribe();
+                fixes.push('✅ Stopped realtime sync');
+            }
+            
+            // 2. Clear any sync intervals
+            for (let i = 1; i < 99999; i++) {
+                if (window.clearInterval) window.clearInterval(i);
+            }
+            fixes.push('✅ Cleared all sync intervals');
+            
+            // 3. Replace updateCheckin with fixed version
+            if (window.checkinCloudSync && window.fixedCloudSync) {
+                window.checkinCloudSync.updateCheckin = window.fixedCloudSync.updateCheckin;
+                fixes.push('✅ Replaced broken updateCheckin function');
+            }
+            
+            // 4. Disable auto-cleanup
+            localStorage.setItem('autoCleanupDisabled', 'true');
+            fixes.push('✅ Disabled auto-cleanup permanently');
+            
+            result.innerHTML = '<h4>Emergency Fixes Applied:</h4>';
+            fixes.forEach(fix => {
+                result.innerHTML += `<div class="success">${fix}</div>`;
+            });
+            
+            result.innerHTML += '<p class="warning">⚠️ Restart the front desk dashboard for fixes to take full effect.</p>';
+        }
+        
+        async function verifySync() {
+            const result = document.getElementById('verifyResult');
+            result.innerHTML = '<p>Testing sync functionality...</p>';
+            
+            try {
+                // Create test record
+                const testId = 'sync-test-' + Date.now();
+                const testRecord = {
+                    id: testId,
+                    name: 'SYNC TEST',
+                    phone: '(000) 000-0000',
+                    dateIn: new Date().toISOString().split('T')[0],
+                    timeIn: new Date().toLocaleTimeString(),
+                    reason: 'Sync Test',
+                    status: 'waiting',
+                    location: 'Birmingham'
+                };
+                
+                // Add to localStorage
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                allCheckins.push(testRecord);
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                
+                result.innerHTML += '<div class="info">📱 Added test record to localStorage</div>';
+                
+                // Try to sync
+                await window.fixedCloudSync.updateCheckin(testId, { status: 'completed' });
+                
+                result.innerHTML += '<div class="success">✅ Sync test PASSED - system is working</div>';
+                
+                // Clean up test record
+                const cleaned = allCheckins.filter(c => c.id !== testId);
+                localStorage.setItem('allCheckins', JSON.stringify(cleaned));
+                
+                // Delete from cloud too
+                await window.fixedCloudSync.supabase
+                    .from('patient_checkins')
+                    .delete()
+                    .eq('id', testId);
+                
+            } catch (error) {
+                result.innerHTML += `<div class="error">❌ Sync test FAILED: ${error.message}</div>`;
+            }
+        }
+        
+        // Run diagnosis on load
+        window.addEventListener('load', () => {
+            setTimeout(diagnoseSync, 1000);
+        });
+    </script>
+</body>
+</html>

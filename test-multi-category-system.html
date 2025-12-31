@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Multi-Category System</title>
+    <script src="/js/config.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .test-section {
+            background: #f5f5f5;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+        .test-result {
+            background: #e8f5e8;
+            border: 1px solid #28a745;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .test-error {
+            background: #f8d7da;
+            border: 1px solid #dc3545;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        button {
+            background: #007cba;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #005a87;
+        }
+        .category-list {
+            background: white;
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .category-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+        }
+    </style>
+</head>
+<body>
+    <h1>Multi-Category System Test</h1>
+    <p>This page tests the multi-category management system for café items.</p>
+
+    <div class="test-section">
+        <h2>Test 1: Load Categories</h2>
+        <button onclick="testLoadCategories()">Load Categories</button>
+        <div id="categoriesResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Test 2: Find Items with Multiple Categories</h2>
+        <button onclick="testFindMultiCategoryItems()">Find Multi-Category Items</button>
+        <div id="multiCategoryResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Test 3: Check $100 Smoothie Categories</h2>
+        <button onclick="testSmoothieCategories()">Check $100 Smoothie</button>
+        <div id="smoothieResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Test 4: Test Category Mapping Queries</h2>
+        <button onclick="testCategoryMappings()">Test Category Mappings</button>
+        <div id="mappingResult"></div>
+    </div>
+
+    <script>
+        let allCategories = [];
+        let testResults = {};
+
+        async function testLoadCategories() {
+            const resultDiv = document.getElementById('categoriesResult');
+            
+            try {
+                const response = await fetch('/.netlify/functions/cafe-categories');
+                if (response.ok) {
+                    const data = await response.json();
+                    allCategories = data.categories || [];
+                    
+                    resultDiv.innerHTML = `
+                        <div class="test-result">
+                            <strong>✅ Categories loaded successfully!</strong><br>
+                            Found ${allCategories.length} categories:<br>
+                            <div class="category-list">
+                                ${allCategories.map(cat => `
+                                    <div class="category-item">
+                                        <span>${cat.name}</span>
+                                        <span>ID: ${cat.id}</span>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                    
+                    testResults.categoriesLoaded = true;
+                } else {
+                    throw new Error(`Failed to load categories: ${response.status}`);
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="test-error">
+                        <strong>❌ Failed to load categories:</strong><br>
+                        ${error.message}
+                    </div>
+                `;
+                testResults.categoriesLoaded = false;
+            }
+        }
+
+        async function testFindMultiCategoryItems() {
+            const resultDiv = document.getElementById('multiCategoryResult');
+            
+            if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
+                resultDiv.innerHTML = `
+                    <div class="test-error">
+                        <strong>❌ Supabase configuration not found</strong>
+                    </div>
+                `;
+                return;
+            }
+
+            try {
+                // Query items that have multiple category mappings
+                const response = await fetch(`${window.SUPABASE_URL}/rest/v1/rpc/get_items_with_multiple_categories`, {
+                    method: 'POST',
+                    headers: {
+                        'apikey': window.SUPABASE_ANON_KEY,
+                        'Authorization': `Bearer ${window.SUPABASE_ANON_KEY}`,
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                if (response.ok) {
+                    const items = await response.json();
+                    resultDiv.innerHTML = `
+                        <div class="test-result">
+                            <strong>✅ Found ${items.length} items with multiple categories</strong><br>
+                            ${items.map(item => `
+                                <div style="margin: 10px 0; padding: 10px; border: 1px solid #ddd;">
+                                    <strong>${item.name}</strong> (ID: ${item.item_id})<br>
+                                    Categories: ${item.category_count}
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    // Fallback: Use direct query
+                    await testCategoryMappingsDirect(resultDiv);
+                }
+            } catch (error) {
+                // Fallback: Use direct query
+                await testCategoryMappingsDirect(resultDiv);
+            }
+        }
+
+        async function testCategoryMappingsDirect(resultDiv) {
+            try {
+                // Direct query to cafe_item_category_map
+                const response = await fetch(`${window.SUPABASE_URL}/rest/v1/cafe_item_category_map?select=item_id,category_id`, {
+                    headers: {
+                        'apikey': window.SUPABASE_ANON_KEY,
+                        'Authorization': `Bearer ${window.SUPABASE_ANON_KEY}`,
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                if (response.ok) {
+                    const mappings = await response.json();
+                    
+                    // Group by item_id to find items with multiple categories
+                    const itemGroups = {};
+                    mappings.forEach(mapping => {
+                        if (!itemGroups[mapping.item_id]) {
+                            itemGroups[mapping.item_id] = [];
+                        }
+                        itemGroups[mapping.item_id].push(mapping.category_id);
+                    });
+
+                    const multiCategoryItems = Object.entries(itemGroups)
+                        .filter(([itemId, categories]) => categories.length > 1);
+
+                    resultDiv.innerHTML = `
+                        <div class="test-result">
+                            <strong>✅ Direct query results:</strong><br>
+                            Total mappings: ${mappings.length}<br>
+                            Items with multiple categories: ${multiCategoryItems.length}<br>
+                            <div class="category-list">
+                                ${multiCategoryItems.map(([itemId, categories]) => `
+                                    <div class="category-item">
+                                        <span>Item ID: ${itemId}</span>
+                                        <span>${categories.length} categories: ${categories.join(', ')}</span>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    throw new Error(`Failed: ${response.status}`);
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="test-error">
+                        <strong>❌ Direct query failed:</strong><br>
+                        ${error.message}
+                    </div>
+                `;
+            }
+        }
+
+        async function testSmoothieCategories() {
+            const resultDiv = document.getElementById('smoothieResult');
+            
+            try {
+                // Search for items with "$100" and "smoothie" in the name
+                const locations = ['BIRMINGHAM', 'BERKLEY', 'UWM'];
+                let allItems = [];
+                
+                for (const location of locations) {
+                    try {
+                        const response = await fetch(`/.netlify/functions/cafe-catalog?location=${location}`);
+                        if (response.ok) {
+                            const data = await response.json();
+                            allItems = allItems.concat(data.all_items || []);
+                        }
+                    } catch (error) {
+                        console.error(`Failed to load ${location}:`, error);
+                    }
+                }
+
+                // Find items with "$100" and "smoothie" in name
+                const smoothieItems = allItems.filter(item => 
+                    item.name.toLowerCase().includes('$100') && 
+                    item.name.toLowerCase().includes('smoothie')
+                );
+
+                if (smoothieItems.length > 0) {
+                    let html = `<div class="test-result"><strong>✅ Found ${smoothieItems.length} $100 smoothie items:</strong><br>`;
+                    
+                    for (const item of smoothieItems) {
+                        // Get category mappings for this item
+                        const mappingResponse = await fetch(`${window.SUPABASE_URL}/rest/v1/cafe_item_category_map?item_id=eq.${item.id}&select=category_id`, {
+                            headers: {
+                                'apikey': window.SUPABASE_ANON_KEY,
+                                'Authorization': `Bearer ${window.SUPABASE_ANON_KEY}`
+                            }
+                        });
+
+                        let categoryInfo = 'No category mappings found';
+                        if (mappingResponse.ok) {
+                            const mappings = await mappingResponse.json();
+                            if (mappings.length > 0) {
+                                const categoryNames = mappings.map(m => {
+                                    const cat = allCategories.find(c => c.id === m.category_id);
+                                    return cat ? cat.name : `ID: ${m.category_id}`;
+                                });
+                                categoryInfo = `${mappings.length} categories: ${categoryNames.join(', ')}`;
+                            }
+                        }
+
+                        html += `
+                            <div style="margin: 10px 0; padding: 10px; border: 1px solid #ddd;">
+                                <strong>${item.name}</strong> (ID: ${item.id})<br>
+                                Price: $${(item.price_cents / 100).toFixed(2)}<br>
+                                Location: ${item.location || 'Unknown'}<br>
+                                Categories: ${categoryInfo}
+                            </div>
+                        `;
+                    }
+                    
+                    html += '</div>';
+                    resultDiv.innerHTML = html;
+                } else {
+                    resultDiv.innerHTML = `
+                        <div class="test-error">
+                            <strong>❌ No $100 smoothie items found</strong><br>
+                            Total items searched: ${allItems.length}
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="test-error">
+                        <strong>❌ Failed to search for smoothie items:</strong><br>
+                        ${error.message}
+                    </div>
+                `;
+            }
+        }
+
+        async function testCategoryMappings() {
+            const resultDiv = document.getElementById('mappingResult');
+            
+            try {
+                // Test basic connectivity to cafe_item_category_map table
+                const response = await fetch(`${window.SUPABASE_URL}/rest/v1/cafe_item_category_map?select=*&limit=10`, {
+                    headers: {
+                        'apikey': window.SUPABASE_ANON_KEY,
+                        'Authorization': `Bearer ${window.SUPABASE_ANON_KEY}`,
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                if (response.ok) {
+                    const mappings = await response.json();
+                    
+                    resultDiv.innerHTML = `
+                        <div class="test-result">
+                            <strong>✅ Category mappings table accessible</strong><br>
+                            Sample mappings (first 10):<br>
+                            <div class="category-list">
+                                ${mappings.map(mapping => `
+                                    <div class="category-item">
+                                        <span>Item: ${mapping.item_id}</span>
+                                        <span>Category: ${mapping.category_id}</span>
+                                    </div>
+                                `).join('')}
+                            </div>
+                            ${mappings.length === 0 ? '<br><strong>Note:</strong> No mappings found. This is normal if no items have been saved with the new system yet.' : ''}
+                        </div>
+                    `;
+                } else {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="test-error">
+                        <strong>❌ Failed to query category mappings:</strong><br>
+                        ${error.message}
+                    </div>
+                `;
+            }
+        }
+
+        // Auto-run some tests on page load
+        window.addEventListener('DOMContentLoaded', function() {
+            console.log('Multi-category system test page loaded');
+            console.log('Supabase URL:', window.SUPABASE_URL);
+            console.log('Supabase Key:', window.SUPABASE_ANON_KEY ? 'Present' : 'Missing');
+        });
+    </script>
+</body>
+</html>

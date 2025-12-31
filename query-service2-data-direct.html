@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Direct Service 2 Database Query</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: monospace; margin: 20px; background: #1a1a1a; color: #00ff00; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .query-section { margin: 20px 0; padding: 15px; border: 1px solid #333; background: #2a2a2a; }
+        .result { background: #000; padding: 15px; margin: 10px 0; border: 1px solid #555; white-space: pre-wrap; }
+        .button { background: #007700; color: white; padding: 8px 16px; border: none; margin: 5px; cursor: pointer; }
+        .button:hover { background: #009900; }
+        .error { color: #ff0000; }
+        .success { color: #00ff00; }
+        .warning { color: #ffaa00; }
+        table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+        th, td { border: 1px solid #555; padding: 8px; text-align: left; }
+        th { background: #333; }
+        tr:nth-child(even) { background: #2a2a2a; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Direct Service 2 Database Query Tool</h1>
+        
+        <div class="query-section">
+            <h2>Quick Queries</h2>
+            <button class="button" onclick="queryAllLocations()">All Locations Overview</button>
+            <button class="button" onclick="queryService2Fields()">Service 2 Field Usage</button>
+            <button class="button" onclick="queryMassageChiro()">Massage + Chiro Records</button>
+            <button class="button" onclick="queryRecentByLocation()">Recent by Location</button>
+            <button class="button" onclick="queryFieldPopulation()">Field Population Stats</button>
+        </div>
+
+        <div class="query-section">
+            <h2>Custom SQL Query</h2>
+            <textarea id="customSQL" rows="5" style="width: 100%; background: #000; color: #00ff00; border: 1px solid #555; padding: 10px;">
+SELECT 
+    location,
+    service,
+    service2,
+    sub_service,
+    subReason,
+    patient_name,
+    created_at
+FROM patient_checkins 
+WHERE location IN ('Berkeley', 'Birmingham', 'berkeley', 'birmingham')
+ORDER BY created_at DESC 
+LIMIT 20;</textarea>
+            <br>
+            <button class="button" onclick="runCustomQuery()">Execute Custom Query</button>
+        </div>
+
+        <div id="results" class="result"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        function displayResults(title, data, error = null) {
+            const results = document.getElementById('results');
+            const timestamp = new Date().toLocaleTimeString();
+            
+            if (error) {
+                results.innerHTML = `<span class="error">[${timestamp}] ERROR in ${title}: ${error.message}</span>\n` + results.innerHTML;
+                return;
+            }
+
+            let output = `<span class="success">[${timestamp}] ${title}</span>\n`;
+            output += `Records found: ${data.length}\n\n`;
+
+            if (data.length > 0) {
+                // Create table format
+                const headers = Object.keys(data[0]);
+                output += `<table>`;
+                output += `<tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr>`;
+                data.forEach(row => {
+                    output += `<tr>${headers.map(h => `<td>${row[h] || 'NULL'}</td>`).join('')}</tr>`;
+                });
+                output += `</table>`;
+            }
+
+            results.innerHTML = output + results.innerHTML;
+        }
+
+        async function queryAllLocations() {
+            try {
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('location, count(*)')
+                    .not('location', 'is', null);
+
+                if (error) throw error;
+                displayResults('All Locations Overview', data);
+            } catch (error) {
+                displayResults('All Locations Overview', [], error);
+            }
+        }
+
+        async function queryService2Fields() {
+            try {
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('location, service, service2, sub_service, subReason, patient_name, created_at')
+                    .in('location', ['Berkeley', 'Birmingham', 'berkeley', 'birmingham'])
+                    .not('service2', 'is', null)
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+
+                if (error) throw error;
+                displayResults('Service 2 Field Usage', data);
+            } catch (error) {
+                displayResults('Service 2 Field Usage', [], error);
+            }
+        }
+
+        async function queryMassageChiro() {
+            try {
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .in('location', ['Berkeley', 'Birmingham', 'berkeley', 'birmingham'])
+                    .or('service.ilike.%massage%,service2.ilike.%massage%,sub_service.ilike.%massage%')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+
+                if (error) throw error;
+                
+                // Filter for chiro combinations
+                const massageChiroData = data.filter(record => {
+                    const allText = `${record.service} ${record.service2} ${record.sub_service} ${record.subReason}`.toLowerCase();
+                    return allText.includes('massage') && (allText.includes('chiro') || allText.includes('adjustment'));
+                });
+
+                displayResults('Massage + Chiro Records', massageChiroData);
+            } catch (error) {
+                displayResults('Massage + Chiro Records', [], error);
+            }
+        }
+
+        async function queryRecentByLocation() {
+            try {
+                // Berkeley
+                const { data: berkeleyData, error: berkeleyError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .or('location.ilike.%berkeley%,location.ilike.%berkley%')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+
+                if (berkeleyError) throw berkeleyError;
+
+                // Birmingham
+                const { data: birminghamData, error: birminghamError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .ilike('location', '%birmingham%')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+
+                if (birminghamError) throw birminghamError;
+
+                displayResults('Recent Berkeley Records', berkeleyData);
+                displayResults('Recent Birmingham Records', birminghamData);
+            } catch (error) {
+                displayResults('Recent by Location', [], error);
+            }
+        }
+
+        async function queryFieldPopulation() {
+            try {
+                // Get stats on field population by location
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('location, service, service2, sub_service, subReason')
+                    .in('location', ['Berkeley', 'Birmingham', 'berkeley', 'birmingham'])
+                    .limit(1000);
+
+                if (error) throw error;
+
+                // Analyze field population
+                const stats = {
+                    berkeley: { total: 0, service2: 0, sub_service: 0, subReason: 0 },
+                    birmingham: { total: 0, service2: 0, sub_service: 0, subReason: 0 }
+                };
+
+                data.forEach(record => {
+                    const loc = record.location?.toLowerCase().includes('berkeley') || record.location?.toLowerCase().includes('berkley') ? 'berkeley' : 'birmingham';
+                    stats[loc].total++;
+                    if (record.service2) stats[loc].service2++;
+                    if (record.sub_service) stats[loc].sub_service++;
+                    if (record.subReason) stats[loc].subReason++;
+                });
+
+                const statsArray = [
+                    { location: 'Berkeley', ...stats.berkeley },
+                    { location: 'Birmingham', ...stats.birmingham }
+                ];
+
+                displayResults('Field Population Statistics', statsArray);
+            } catch (error) {
+                displayResults('Field Population Statistics', [], error);
+            }
+        }
+
+        async function runCustomQuery() {
+            const query = document.getElementById('customSQL').value.trim();
+            if (!query) {
+                alert('Please enter a SQL query');
+                return;
+            }
+
+            try {
+                // Note: This is a simplified approach. Real SQL execution would need RPC functions
+                displayResults('Custom Query', [{ note: 'Custom SQL execution requires RPC functions. Use the predefined queries instead.' }]);
+            } catch (error) {
+                displayResults('Custom Query', [], error);
+            }
+        }
+
+        // Auto-run overview on load
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                queryFieldPopulation();
+                queryRecentByLocation();
+            }, 1000);
+        });
+    </script>
+</body>
+</html>

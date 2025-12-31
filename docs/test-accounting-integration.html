@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Accounting Integration</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success {
+            background: #28a745;
+        }
+        .success:hover {
+            background: #218838;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>BeWell Accounting Integration Test</h1>
+    
+    <div class="section">
+        <h2>1. Enable Feature Flag</h2>
+        <p>Current Status: <span id="flagStatus">Checking...</span></p>
+        <button onclick="enableSync()">Enable CHECKIN_SYNC</button>
+        <button onclick="disableSync()">Disable CHECKIN_SYNC</button>
+    </div>
+
+    <div class="section">
+        <h2>2. Add Sample Check-ins</h2>
+        <button onclick="addSampleCheckins()">Add 3 Sample Check-ins</button>
+        <button onclick="clearCheckins()">Clear All Check-ins</button>
+        <pre id="checkinData">No check-ins loaded</pre>
+    </div>
+
+    <div class="section">
+        <h2>3. Test Export</h2>
+        <button onclick="testExport()">Export to Accounting</button>
+        <pre id="exportData">No export data</pre>
+    </div>
+
+    <div class="section">
+        <h2>4. Open Pages</h2>
+        <button onclick="openFrontDesk()" class="success">Open Front Desk Dashboard</button>
+        <button onclick="openExportReview()" class="success">Open Export Review</button>
+        <button onclick="openDailyAccounting()" class="success">Open Daily Accounting</button>
+    </div>
+
+    <script>
+        // Check feature flag status
+        function checkFlagStatus() {
+            const enabled = localStorage.getItem('ENABLE_CHECKIN_SYNC') === 'true';
+            document.getElementById('flagStatus').textContent = enabled ? 
+                '✅ ENABLED' : '❌ DISABLED';
+            document.getElementById('flagStatus').style.color = enabled ? 
+                '#28a745' : '#dc3545';
+        }
+
+        function enableSync() {
+            localStorage.setItem('ENABLE_CHECKIN_SYNC', 'true');
+            checkFlagStatus();
+            alert('Feature flag enabled! Refresh any open accounting pages.');
+        }
+
+        function disableSync() {
+            localStorage.setItem('ENABLE_CHECKIN_SYNC', 'false');
+            checkFlagStatus();
+            alert('Feature flag disabled! Refresh any open accounting pages.');
+        }
+
+        function addSampleCheckins() {
+            const sampleCheckins = [
+                {
+                    id: Date.now().toString() + '1',
+                    name: 'John Smith',
+                    phone: '(248) 555-0101',
+                    firstVisit: 'NO',
+                    reason: 'Chiropractic',
+                    subReason: 'Dry Needling',
+                    timeIn: '09:00',
+                    dateIn: new Date().toISOString().split('T')[0],
+                    status: 'waiting',
+                    location: 'BHAM'
+                },
+                {
+                    id: Date.now().toString() + '2',
+                    name: 'Jane Doe',
+                    phone: '(248) 555-0102',
+                    firstVisit: 'YES',
+                    reason: 'Massage',
+                    subReason: '',
+                    timeIn: '10:30',
+                    dateIn: new Date().toISOString().split('T')[0],
+                    status: 'waiting',
+                    location: 'BHAM'
+                },
+                {
+                    id: Date.now().toString() + '3',
+                    name: 'Bob Johnson',
+                    phone: '(248) 555-0103',
+                    firstVisit: 'NO',
+                    reason: 'IV Therapy',
+                    subReason: 'Blood Labs',
+                    timeIn: '14:00',
+                    dateIn: new Date().toISOString().split('T')[0],
+                    status: 'waiting',
+                    location: 'BHAM'
+                }
+            ];
+
+            localStorage.setItem('allCheckins', JSON.stringify(sampleCheckins));
+            document.getElementById('checkinData').textContent = 
+                JSON.stringify(sampleCheckins, null, 2);
+            alert('Added 3 sample check-ins!');
+        }
+
+        function clearCheckins() {
+            localStorage.setItem('allCheckins', '[]');
+            const date = new Date().toISOString().split('T')[0];
+            localStorage.removeItem(`accounting_export_${date}`);
+            document.getElementById('checkinData').textContent = 'No check-ins loaded';
+            document.getElementById('exportData').textContent = 'No export data';
+            alert('Cleared all check-ins!');
+        }
+
+        function testExport() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const date = new Date().toISOString().split('T')[0];
+            const locationId = '1'; // Birmingham
+            
+            const exportData = {
+                date: date,
+                location_id: locationId,
+                checkins: allCheckins.map(checkin => {
+                    const services = [];
+                    if (checkin.reason) services.push(checkin.reason);
+                    if (checkin.subReason && checkin.subReason !== checkin.reason) {
+                        services.push(checkin.subReason);
+                    }
+                    
+                    return {
+                        patient_name: checkin.name,
+                        services: services,
+                        check_in_time: checkin.timeIn,
+                        is_new_patient: checkin.firstVisit === 'YES',
+                        payment_method: null,
+                        payer_name: null
+                    };
+                })
+            };
+            
+            localStorage.setItem(`accounting_export_${date}`, JSON.stringify(exportData));
+            document.getElementById('exportData').textContent = 
+                JSON.stringify(exportData, null, 2);
+            alert(`Exported ${exportData.checkins.length} check-ins!`);
+        }
+
+        function openFrontDesk() {
+            window.open('front-desk-dashboard-TEST.html', '_blank');
+        }
+
+        function openExportReview() {
+            window.open('file:///Users/silviomac/bewell-accounting-module/export-review.html', '_blank');
+        }
+
+        function openDailyAccounting() {
+            window.open('file:///Users/silviomac/bewell-accounting-module/preview-dry-accounting-TEST.html', '_blank');
+        }
+
+        // Initialize
+        checkFlagStatus();
+        
+        // Load current check-ins if any
+        const checkins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+        if (checkins.length > 0) {
+            document.getElementById('checkinData').textContent = 
+                JSON.stringify(checkins, null, 2);
+        }
+        
+        // Load current export if any
+        const date = new Date().toISOString().split('T')[0];
+        const exportData = localStorage.getItem(`accounting_export_${date}`);
+        if (exportData) {
+            document.getElementById('exportData').textContent = 
+                JSON.stringify(JSON.parse(exportData), null, 2);
+        }
+    </script>
+</body>
+</html>

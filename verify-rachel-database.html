@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Rachel in Database - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .btn {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn:hover { background: #5835b0; }
+        .results {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th { background: #f0f0f0; }
+        pre {
+            background: #333;
+            color: #fff;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .query-box {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Verify Rachel in Database</h1>
+        
+        <p>This tool shows exactly what the calendar sees when querying the staff_members table.</p>
+        
+        <button class="btn" onclick="runExactCalendarQuery()">Run Exact Calendar Query</button>
+        <button class="btn" onclick="checkAllRoles()">Check All Staff Roles</button>
+        <button class="btn" onclick="updateRachelRole()">Update Rachel to Practitioner</button>
+        
+        <div id="results" class="results"></div>
+    </div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function runExactCalendarQuery() {
+            const container = document.getElementById('results');
+            container.innerHTML = '<h2>Running Exact Calendar Query...</h2>';
+            
+            try {
+                // Step 1: Load all active staff (like calendar does)
+                const query1 = `SELECT * FROM staff_members WHERE is_active = true ORDER BY first_name`;
+                container.innerHTML += `<div class="query-box">Query 1: ${query1}</div>`;
+                
+                const { data: allStaff, error } = await supabase
+                    .from('staff_members')
+                    .select('*')
+                    .eq('is_active', true)
+                    .order('first_name');
+                
+                if (error) throw error;
+                
+                container.innerHTML += `<p>Found ${allStaff.length} active staff members</p>`;
+                
+                // Step 2: Filter for practitioners (like calendar does)
+                const practitioners = allStaff.filter(s => 
+                    s.role === 'Practitioner' || 
+                    s.role === 'Practitioner/Therapist' ||
+                    s.role?.toLowerCase().includes('practitioner')
+                );
+                
+                container.innerHTML += `<p>Found ${practitioners.length} practitioners after filtering</p>`;
+                
+                // Step 3: Look for Rachel
+                const rachel = allStaff.find(s => s.first_name === 'Rachel' && s.last_name === 'Moss');
+                
+                if (rachel) {
+                    container.innerHTML += '<h3 class="success">✅ Rachel Moss found in database!</h3>';
+                    container.innerHTML += '<h4>Rachel\'s Data:</h4>';
+                    container.innerHTML += '<pre>' + JSON.stringify(rachel, null, 2) + '</pre>';
+                    
+                    container.innerHTML += '<h4>Problem Analysis:</h4>';
+                    if (rachel.role !== 'Practitioner' && rachel.role !== 'Practitioner/Therapist') {
+                        container.innerHTML += `<p class="error">❌ Rachel's role is "${rachel.role}" - needs to be "Practitioner" to appear in dropdown!</p>`;
+                    } else {
+                        container.innerHTML += `<p class="success">✅ Rachel's role is correct: "${rachel.role}"</p>`;
+                    }
+                    
+                    const isInPractitioners = practitioners.some(p => p.id === rachel.id);
+                    if (isInPractitioners) {
+                        container.innerHTML += '<p class="success">✅ Rachel WILL appear in the provider dropdown</p>';
+                    } else {
+                        container.innerHTML += '<p class="error">❌ Rachel will NOT appear in the provider dropdown</p>';
+                    }
+                } else {
+                    container.innerHTML += '<h3 class="error">❌ Rachel Moss NOT found in staff_members table!</h3>';
+                }
+                
+                // Show all practitioners
+                container.innerHTML += '<h3>All Practitioners in Dropdown:</h3>';
+                container.innerHTML += '<table><tr><th>Name</th><th>Role</th><th>Location</th><th>ID</th></tr>';
+                practitioners.forEach(p => {
+                    container.innerHTML += `<tr>
+                        <td>${p.first_name} ${p.last_name}</td>
+                        <td>${p.role}</td>
+                        <td>${p.location}</td>
+                        <td style="font-size: 0.8em">${p.id}</td>
+                    </tr>`;
+                });
+                container.innerHTML += '</table>';
+                
+            } catch (err) {
+                container.innerHTML += `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+        
+        async function checkAllRoles() {
+            const container = document.getElementById('results');
+            container.innerHTML = '<h2>Checking All Unique Roles...</h2>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('staff_members')
+                    .select('role, first_name, last_name')
+                    .eq('is_active', true)
+                    .order('role');
+                
+                if (error) throw error;
+                
+                // Group by role
+                const roleGroups = {};
+                data.forEach(staff => {
+                    const role = staff.role || 'No Role';
+                    if (!roleGroups[role]) roleGroups[role] = [];
+                    roleGroups[role].push(`${staff.first_name} ${staff.last_name}`);
+                });
+                
+                container.innerHTML += '<h3>Staff Grouped by Role:</h3>';
+                Object.entries(roleGroups).forEach(([role, names]) => {
+                    const isPractitionerRole = role.toLowerCase().includes('practitioner') || role.toLowerCase().includes('therapist');
+                    container.innerHTML += `
+                        <div style="margin: 10px 0; padding: 10px; background: ${isPractitionerRole ? '#e6ffe6' : '#f0f0f0'}">
+                            <strong>${role}</strong> (${names.length} staff) ${isPractitionerRole ? '✅ Shows in Provider Dropdown' : '❌ Does NOT show in dropdown'}
+                            <ul>${names.map(name => `<li>${name}</li>`).join('')}</ul>
+                        </div>
+                    `;
+                });
+                
+            } catch (err) {
+                container.innerHTML += `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+        
+        async function updateRachelRole() {
+            const container = document.getElementById('results');
+            container.innerHTML = '<h2>Updating Rachel\'s Role...</h2>';
+            
+            try {
+                // Update Rachel's role to Practitioner
+                const { data, error } = await supabase
+                    .from('staff_members')
+                    .update({ 
+                        role: 'Practitioner',
+                        is_active: true 
+                    })
+                    .eq('first_name', 'Rachel')
+                    .eq('last_name', 'Moss')
+                    .select();
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    container.innerHTML += '<h3 class="success">✅ Rachel\'s role updated to Practitioner!</h3>';
+                    container.innerHTML += '<pre>' + JSON.stringify(data[0], null, 2) + '</pre>';
+                    container.innerHTML += '<p>Rachel should now appear in the provider dropdown. Refresh the calendar page to see the change.</p>';
+                } else {
+                    container.innerHTML += '<p class="error">❌ Rachel Moss not found to update!</p>';
+                }
+                
+            } catch (err) {
+                container.innerHTML += `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+        
+        // Run query on load
+        window.onload = () => {
+            runExactCalendarQuery();
+        };
+    </script>
+</body>
+</html>

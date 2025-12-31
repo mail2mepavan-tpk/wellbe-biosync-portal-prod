@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Archive CSV Export - Be Well LifeStyle Centers</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Cloud storage disabled to prevent 400 errors -->
+    <!-- <script src="archive-bucket-manager.js?v=3.8.0"></script> -->
+    <script src="archive-localstorage-manager.js?v=1.0.0"></script>
+    <style>
+        body {
+            background: #f5f5f5;
+            color: #333;
+        }
+        .export-container {
+            max-width: 1200px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+            color: #333;
+        }
+        .export-header {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .export-options {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .date-range {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr auto;
+            gap: 20px;
+            align-items: end;
+            margin-bottom: 30px;
+        }
+        .form-group {
+            display: flex;
+            flex-direction: column;
+        }
+        .form-group label {
+            font-weight: 600;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        .form-group input, .form-group select {
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        .export-btn {
+            background: #28a745;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+        }
+        .export-btn:hover {
+            background: #218838;
+        }
+        .export-btn:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .export-types {
+            margin-bottom: 30px;
+        }
+        .export-type {
+            margin-bottom: 15px;
+        }
+        .export-type input[type="checkbox"] {
+            margin-right: 10px;
+        }
+        .export-type label {
+            font-size: 16px;
+            cursor: pointer;
+        }
+        .status-message {
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+            display: none;
+        }
+        .status-message.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status-message.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .status-message.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        .preview-section {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-top: 20px;
+            display: none;
+        }
+        .preview-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            font-size: 14px;
+        }
+        .preview-table th {
+            background: #f8f9fa;
+            padding: 10px;
+            text-align: left;
+            border-bottom: 2px solid #dee2e6;
+            position: sticky;
+            top: 0;
+        }
+        .preview-table td {
+            padding: 8px 10px;
+            border-bottom: 1px solid #dee2e6;
+        }
+        .download-section {
+            margin-top: 20px;
+            text-align: center;
+        }
+        .download-btn {
+            background: #007bff;
+            color: white;
+            padding: 12px 40px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+            margin: 0 10px;
+        }
+        .download-btn:hover {
+            background: #0056b3;
+        }
+        .preview-section {
+            display: none;
+            margin-top: 30px;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            color: #333;
+        }
+        .preview-section h2 {
+            margin-bottom: 15px;
+            color: #333;
+        }
+        .preview-section p {
+            color: #666;
+            margin-bottom: 15px;
+        }
+        .preview-table {
+            background: white;
+            color: #333;
+        }
+        .preview-table th {
+            background: #f5f5f5;
+            font-weight: 600;
+            color: #333;
+            cursor: pointer;
+            user-select: none;
+            position: relative;
+            padding-right: 25px;
+        }
+        .preview-table th:hover {
+            background: #e9e9e9;
+        }
+        .preview-table th .sort-icon {
+            position: absolute;
+            right: 5px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #999;
+        }
+        .preview-table th.sorted-asc .sort-icon::after {
+            content: '\25b2';
+            color: #333;
+        }
+        .preview-table th.sorted-desc .sort-icon::after {
+            content: '\25bc';
+            color: #333;
+        }
+        .preview-table th:not(.sorted-asc):not(.sorted-desc) .sort-icon::after {
+            content: '\2195';
+        }
+        #statusMessage {
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="export-container">
+        <div class="export-header">
+            <h1>Archive Data Export</h1>
+            <p>Export patient and financial data from archives in CSV format for analysis</p>
+        </div>
+
+        <div class="export-options">
+            <h2>Export Options</h2>
+            
+            <div class="date-range">
+                <div class="form-group">
+                    <label for="startDate">Start Date</label>
+                    <input type="date" id="startDate" />
+                </div>
+                <div class="form-group">
+                    <label for="endDate">End Date</label>
+                    <input type="date" id="endDate" />
+                </div>
+                <div class="form-group">
+                    <label for="location">Location</label>
+                    <select id="location">
+                        <option value="Birmingham">Birmingham</option>
+                        <option value="Berkley">Berkley</option>
+                        <option value="UWM">UWM</option>
+                    </select>
+                </div>
+                <button class="export-btn" onclick="loadArchiveData()">
+                    Load Data
+                </button>
+            </div>
+
+            <div class="export-types">
+                <h3>Data to Include:</h3>
+                <div class="export-type">
+                    <label>
+                        <input type="checkbox" id="includePatientInfo" checked>
+                        Patient Information (Name, Phone, First Visit)
+                    </label>
+                </div>
+                <div class="export-type">
+                    <label>
+                        <input type="checkbox" id="includeServices" checked>
+                        Services (Service Types, Practitioners)
+                    </label>
+                </div>
+                <div class="export-type">
+                    <label>
+                        <input type="checkbox" id="includeFinancial" checked>
+                        Financial Data (Amounts, Tips, Payment Methods)
+                    </label>
+                </div>
+                <div class="export-type">
+                    <label>
+                        <input type="checkbox" id="includeTiming" checked>
+                        Timing Data (Check-in Time, Wait Time, Status)
+                    </label>
+                </div>
+            </div>
+
+            <div id="statusMessage" class="status-message"></div>
+        </div>
+
+        <div id="previewSection" class="preview-section">
+            <h2>Data Preview</h2>
+            <p id="recordCount"></p>
+            <div style="overflow-x: auto; max-height: 400px; overflow-y: auto;">
+                <table class="preview-table">
+                    <thead id="previewHeader"></thead>
+                    <tbody id="previewBody"></tbody>
+                </table>
+            </div>
+            
+            <div class="download-section">
+                <button class="download-btn" onclick="downloadCSV()">
+                    Download as CSV
+                </button>
+                <button class="download-btn" onclick="downloadJSON()">
+                    Download as JSON
+                </button>
+                <button class="download-btn" onclick="copyToClipboard()">
+                    Copy to Clipboard
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentData = [];
+        let csvContent = '';
+        let currentHeaders = [];
+        let sortColumn = -1;
+        let sortDirection = 'asc';
+        let archiveManager = null;
+
+        // Set default dates (last 30 days)
+        document.addEventListener('DOMContentLoaded', function() {
+            const today = new Date();
+            const thirtyDaysAgo = new Date(today);
+            thirtyDaysAgo.setDate(today.getDate() - 30);
+            
+            document.getElementById('endDate').value = today.toISOString().split('T')[0];
+            document.getElementById('startDate').value = thirtyDaysAgo.toISOString().split('T')[0];
+            
+            // Initialize localStorage-only archive manager
+            if (window.ArchiveLocalStorageManager) {
+                archiveManager = new ArchiveLocalStorageManager();
+                console.log('Archive manager initialized (localStorage mode)');
+                
+                // Show archive summary
+                const summary = archiveManager.getArchiveSummary();
+                console.log('Archive summary:', summary);
+            }
+        });
+
+        function showStatus(message, type = 'info') {
+            const statusDiv = document.getElementById('statusMessage');
+            statusDiv.textContent = message;
+            statusDiv.className = `status-message ${type}`;
+            statusDiv.style.display = 'block';
+            
+            if (type === 'success' || type === 'error') {
+                setTimeout(() => {
+                    statusDiv.style.display = 'none';
+                }, 5000);
+            }
+        }
+
+        async function loadArchiveData() {
+            const startDate = document.getElementById('startDate').value;
+            const endDate = document.getElementById('endDate').value;
+            const location = document.getElementById('location').value;
+            
+            if (!startDate || !endDate) {
+                showStatus('Please select both start and end dates', 'error');
+                return;
+            }
+            
+            if (!archiveManager) {
+                showStatus('Archive manager not initialized', 'error');
+                return;
+            }
+            
+            showStatus('Loading archive data from local storage...');
+            currentData = [];
+            
+            try {
+                // Use the new archive manager to load data
+                const result = await archiveManager.loadArchiveRange(startDate, endDate, location);
+                
+                if (!result.success || result.count === 0) {
+                    showStatus('No data found for the selected date range', 'error');
+                    document.getElementById('previewSection').style.display = 'none';
+                    return;
+                }
+                
+                currentData = result.data;
+                showStatus(`Loaded ${result.count} records from local storage`, 'success');
+                generatePreview();
+                
+            } catch (error) {
+                showStatus(`Error loading data: ${error.message}`, 'error');
+                console.error('Load error:', error);
+            }
+        }
+
+        function generatePreview() {
+            const includePatient = document.getElementById('includePatientInfo').checked;
+            const includeServices = document.getElementById('includeServices').checked;
+            const includeFinancial = document.getElementById('includeFinancial').checked;
+            const includeTiming = document.getElementById('includeTiming').checked;
+            
+            // Build CSV headers
+            const headers = ['Date', 'Location'];
+            if (includePatient) headers.push('Patient Name', 'Phone', 'First Visit');
+            if (includeServices) headers.push('Service 1', 'Service 2', 'Practitioner 1', 'Practitioner 2');
+            if (includeFinancial) headers.push('Service 1 Amount', 'Service 1 Tip', 'Service 2 Amount', 'Service 2 Tip', 'Total', 'Payment Method');
+            if (includeTiming) headers.push('Check-in Time', 'Wait Time', 'Status');
+            
+            // Build CSV rows
+            const rows = [headers];
+            
+            currentData.forEach(record => {
+                const row = [
+                    record.archive_date || record.dateIn || '',
+                    record.archive_location || record.location || ''
+                ];
+                
+                if (includePatient) {
+                    row.push(
+                        record.patient_name || record.name || '',
+                        record.phone || '',
+                        record.is_new_patient ? 'YES' : 'NO'
+                    );
+                }
+                
+                if (includeServices) {
+                    const services = record.services || [];
+                    const practitioners = record.practitioner_assignments || {};
+                    row.push(
+                        services[0] || '',
+                        services[1] || '',
+                        practitioners.service1 || '',
+                        practitioners.service2 || ''
+                    );
+                }
+                
+                if (includeFinancial) {
+                    const amounts = record.service_amounts || {};
+                    const tips = record.service_tips || {};
+                    const service1Amount = parseFloat(amounts.service1 || 0);
+                    const service1Tip = parseFloat(tips.service1 || 0);
+                    const service2Amount = parseFloat(amounts.service2 || 0);
+                    const service2Tip = parseFloat(tips.service2 || 0);
+                    const total = service1Amount + service1Tip + service2Amount + service2Tip;
+                    
+                    row.push(
+                        service1Amount.toFixed(2),
+                        service1Tip.toFixed(2),
+                        service2Amount.toFixed(2),
+                        service2Tip.toFixed(2),
+                        total.toFixed(2),
+                        record.payment_method || ''
+                    );
+                }
+                
+                if (includeTiming) {
+                    row.push(
+                        record.check_in_time || record.timeIn || '',
+                        record.waitTime || '',
+                        record.status || ''
+                    );
+                }
+                
+                rows.push(row);
+            });
+            
+            // Generate CSV content
+            csvContent = rows.map(row => 
+                row.map(cell => {
+                    // Escape quotes and wrap in quotes if contains comma
+                    const escaped = String(cell).replace(/"/g, '""');
+                    return escaped.includes(',') ? `"${escaped}"` : escaped;
+                }).join(',')
+            ).join('\n');
+            
+            // Sort rows if a column is selected (skip header row)
+            let dataRows = rows.slice(1);
+            if (sortColumn >= 0) {
+                dataRows.sort((a, b) => {
+                    const aVal = a[sortColumn];
+                    const bVal = b[sortColumn];
+                    
+                    // Handle numeric values (amounts, tips)
+                    const aNum = parseFloat(aVal);
+                    const bNum = parseFloat(bVal);
+                    
+                    if (!isNaN(aNum) && !isNaN(bNum)) {
+                        return sortDirection === 'asc' ? aNum - bNum : bNum - aNum;
+                    }
+                    
+                    // Handle dates
+                    if (sortColumn === 0) { // Date column
+                        const aDate = new Date(aVal);
+                        const bDate = new Date(bVal);
+                        return sortDirection === 'asc' ? aDate - bDate : bDate - aDate;
+                    }
+                    
+                    // Handle string values
+                    const comparison = String(aVal).localeCompare(String(bVal));
+                    return sortDirection === 'asc' ? comparison : -comparison;
+                });
+            }
+            
+            // Display preview
+            displayPreview(headers, dataRows.slice(0, 10)); // Show first 10 rows
+            
+            document.getElementById('recordCount').textContent = 
+                `Showing ${Math.min(10, currentData.length)} of ${currentData.length} records`;
+            document.getElementById('previewSection').style.display = 'block';
+        }
+
+        function displayPreview(headers, rows) {
+            currentHeaders = headers;
+            const headerHtml = '<tr>' + headers.map((h, index) => 
+                `<th onclick="sortTable(${index})" class="${sortColumn === index ? 'sorted-' + sortDirection : ''}">
+                    ${h}<span class="sort-icon"></span>
+                </th>`
+            ).join('') + '</tr>';
+            document.getElementById('previewHeader').innerHTML = headerHtml;
+            
+            const bodyHtml = rows.map(row => 
+                '<tr>' + row.map(cell => `<td>${cell}</td>`).join('') + '</tr>'
+            ).join('');
+            document.getElementById('previewBody').innerHTML = bodyHtml;
+        }
+        
+        function sortTable(columnIndex) {
+            // Toggle sort direction if clicking the same column
+            if (sortColumn === columnIndex) {
+                sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortColumn = columnIndex;
+                sortDirection = 'asc';
+            }
+            
+            // Re-generate the preview with sorting
+            generatePreview();
+        }
+
+        function downloadCSV() {
+            const blob = new Blob([csvContent], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `bewell-export-${new Date().toISOString().split('T')[0]}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+            
+            showStatus('CSV file downloaded successfully!', 'success');
+        }
+
+        function downloadJSON() {
+            const blob = new Blob([JSON.stringify(currentData, null, 2)], { type: 'application/json' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `bewell-export-${new Date().toISOString().split('T')[0]}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+            
+            showStatus('JSON file downloaded successfully!', 'success');
+        }
+
+        function copyToClipboard() {
+            navigator.clipboard.writeText(csvContent).then(() => {
+                showStatus('Data copied to clipboard!', 'success');
+            }).catch(err => {
+                showStatus('Failed to copy to clipboard', 'error');
+            });
+        }
+    </script>
+</body>
+</html>

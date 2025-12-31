@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Sync Monitor - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { 
+            font-family: -apple-system, Arial, sans-serif; 
+            padding: 20px; 
+            max-width: 1400px; 
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; margin-bottom: 10px; }
+        .subtitle { color: #666; margin-bottom: 30px; }
+        button { 
+            padding: 10px 20px; 
+            margin: 5px; 
+            background: #2196F3; 
+            color: white; 
+            border: none; 
+            cursor: pointer; 
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        button:hover { background: #1976D2; }
+        .sync-button { background: #4CAF50; }
+        .sync-button:hover { background: #45a049; }
+        .comparison-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+        .data-column {
+            background: #f9f9f9;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+        }
+        .data-column h3 {
+            margin-top: 0;
+            color: #333;
+            border-bottom: 2px solid #ddd;
+            padding-bottom: 10px;
+        }
+        .patient-entry {
+            padding: 8px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .patient-entry:last-child {
+            border-bottom: none;
+        }
+        .mismatch {
+            background: #ffebee;
+            padding: 5px;
+            border-radius: 4px;
+            margin: 2px 0;
+        }
+        .match {
+            background: #e8f5e9;
+            padding: 5px;
+            border-radius: 4px;
+            margin: 2px 0;
+        }
+        .device-info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+        .online { background: #4CAF50; }
+        .offline { background: #f44336; }
+        .loading { background: #ff9800; }
+        #log {
+            background: #263238;
+            color: #aed581;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Sync Monitor - Birmingham</h1>
+        <p class="subtitle">Compare patient data across devices and Supabase</p>
+        
+        <div class="device-info">
+            <h3>Device Information</h3>
+            <div id="deviceInfo">Loading...</div>
+        </div>
+        
+        <div>
+            <button onclick="compareData()">🔍 Compare All Data</button>
+            <button onclick="findMismatches()">⚠️ Find Mismatches</button>
+            <button onclick="searchPatient('LAMIA')">Search LAMIA</button>
+            <button onclick="searchPatient('JULIE')">Search JULIE</button>
+            <button class="sync-button" onclick="fixMismatches()">🔧 Fix All Mismatches</button>
+        </div>
+        
+        <div class="comparison-grid">
+            <div class="data-column">
+                <h3>📱 This Computer (Local)</h3>
+                <div id="localData">Click Compare to load...</div>
+            </div>
+            <div class="data-column">
+                <h3>☁️ Supabase (Cloud)</h3>
+                <div id="cloudData">Click Compare to load...</div>
+            </div>
+            <div class="data-column">
+                <h3>🔍 Comparison Results</h3>
+                <div id="comparison">Click Compare to analyze...</div>
+            </div>
+        </div>
+        
+        <div id="log"></div>
+    </div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkJXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const { createClient } = supabase;
+        const supabaseClient = createClient(SUPABASE_URL, SUPABASE_KEY);
+        const today = new Date().toISOString().split('T')[0];
+        const location = 'Birmingham';
+        
+        let localPatients = [];
+        let cloudPatients = [];
+        let mismatches = [];
+        
+        // Create unique device ID
+        function getDeviceId() {
+            let deviceId = localStorage.getItem('deviceId');
+            if (!deviceId) {
+                deviceId = 'device_' + Math.random().toString(36).substr(2, 9);
+                localStorage.setItem('deviceId', deviceId);
+            }
+            return deviceId;
+        }
+        
+        // Show device info
+        function showDeviceInfo() {
+            const info = document.getElementById('deviceInfo');
+            const deviceId = getDeviceId();
+            const userAgent = navigator.userAgent;
+            const screenRes = `${window.screen.width}x${window.screen.height}`;
+            
+            info.innerHTML = `
+                <div><span class="status-indicator online"></span>Device ID: <strong>${deviceId}</strong></div>
+                <div>Screen: ${screenRes}</div>
+                <div>Browser: ${userAgent.includes('Chrome') ? 'Chrome' : 'Other'}</div>
+                <div>Time: ${new Date().toLocaleTimeString()}</div>
+            `;
+        }
+        
+        function log(message) {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            logDiv.innerHTML = `[${timestamp}] ${message}<br>` + logDiv.innerHTML;
+        }
+        
+        async function loadLocalData() {
+            const key = `checkins_${location}_${today}`;
+            const data = localStorage.getItem(key);
+            
+            if (data) {
+                localPatients = JSON.parse(data);
+                log(`Loaded ${localPatients.length} patients from localStorage`);
+            } else {
+                // Try allCheckins
+                const allData = localStorage.getItem('allCheckins');
+                if (allData) {
+                    const all = JSON.parse(allData);
+                    localPatients = all.filter(p => p.dateIn === today && p.location === location);
+                    log(`Loaded ${localPatients.length} patients from allCheckins`);
+                } else {
+                    localPatients = [];
+                    log('No local data found');
+                }
+            }
+            
+            return localPatients;
+        }
+        
+        async function loadCloudData() {
+            try {
+                const { data, error } = await supabaseClient
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', location)
+                    .eq('date_in', today)
+                    .order('time_in', { ascending: true });
+                    
+                if (error) throw error;
+                
+                cloudPatients = data || [];
+                log(`Loaded ${cloudPatients.length} patients from Supabase`);
+                
+                return cloudPatients;
+                
+            } catch (error) {
+                log('Error loading cloud data: ' + error.message);
+                return [];
+            }
+        }
+        
+        function displayData() {
+            // Display local data
+            const localDiv = document.getElementById('localData');
+            localDiv.innerHTML = `<div style="margin-bottom: 10px;">Total: ${localPatients.length} patients</div>`;
+            localPatients.forEach(p => {
+                localDiv.innerHTML += `
+                    <div class="patient-entry">
+                        <strong>${p.name}</strong><br>
+                        <small>${p.timeIn} | ${p.phone || 'No phone'}</small>
+                    </div>
+                `;
+            });
+            
+            // Display cloud data
+            const cloudDiv = document.getElementById('cloudData');
+            cloudDiv.innerHTML = `<div style="margin-bottom: 10px;">Total: ${cloudPatients.length} patients</div>`;
+            cloudPatients.forEach(p => {
+                cloudDiv.innerHTML += `
+                    <div class="patient-entry">
+                        <strong>${p.name}</strong><br>
+                        <small>${p.time_in} | ${p.phone || 'No phone'}</small>
+                    </div>
+                `;
+            });
+        }
+        
+        async function compareData() {
+            log('Starting comparison...');
+            
+            await loadLocalData();
+            await loadCloudData();
+            displayData();
+            
+            const compDiv = document.getElementById('comparison');
+            compDiv.innerHTML = '';
+            mismatches = [];
+            
+            // Create maps for comparison
+            const localMap = new Map();
+            const cloudMap = new Map();
+            
+            localPatients.forEach(p => {
+                const key = p.timeIn + '_' + (p.phone || 'nophone');
+                localMap.set(key, p);
+            });
+            
+            cloudPatients.forEach(p => {
+                const key = p.time_in + '_' + (p.phone || 'nophone');
+                cloudMap.set(key, p);
+            });
+            
+            // Find mismatches
+            let matchCount = 0;
+            let mismatchCount = 0;
+            
+            localMap.forEach((localP, key) => {
+                const cloudP = cloudMap.get(key);
+                
+                if (cloudP) {
+                    if (localP.name !== cloudP.name) {
+                        mismatchCount++;
+                        mismatches.push({
+                            local: localP,
+                            cloud: cloudP,
+                            issue: 'name'
+                        });
+                        compDiv.innerHTML += `
+                            <div class="mismatch">
+                                <strong>Name Mismatch at ${localP.timeIn}</strong><br>
+                                Local: "${localP.name}"<br>
+                                Cloud: "${cloudP.name}"
+                            </div>
+                        `;
+                    } else {
+                        matchCount++;
+                    }
+                }
+            });
+            
+            // Summary
+            compDiv.innerHTML = `
+                <div style="margin-bottom: 15px;">
+                    <div class="match">✅ Matches: ${matchCount}</div>
+                    <div class="mismatch">❌ Mismatches: ${mismatchCount}</div>
+                </div>
+            ` + compDiv.innerHTML;
+            
+            log(`Comparison complete: ${matchCount} matches, ${mismatchCount} mismatches`);
+        }
+        
+        async function searchPatient(name) {
+            log(`Searching for ${name}...`);
+            
+            await loadLocalData();
+            await loadCloudData();
+            
+            const compDiv = document.getElementById('comparison');
+            compDiv.innerHTML = `<h4>Search Results for "${name}"</h4>`;
+            
+            // Search local
+            const localMatches = localPatients.filter(p => 
+                p.name && p.name.toUpperCase().includes(name.toUpperCase())
+            );
+            
+            // Search cloud
+            const cloudMatches = cloudPatients.filter(p => 
+                p.name && p.name.toUpperCase().includes(name.toUpperCase())
+            );
+            
+            compDiv.innerHTML += `
+                <div class="patient-entry">
+                    <strong>Local Results (${localMatches.length}):</strong><br>
+                    ${localMatches.map(p => `${p.name} - ${p.timeIn}`).join('<br>') || 'Not found'}
+                </div>
+                <div class="patient-entry">
+                    <strong>Cloud Results (${cloudMatches.length}):</strong><br>
+                    ${cloudMatches.map(p => `${p.name} - ${p.time_in}`).join('<br>') || 'Not found'}
+                </div>
+            `;
+            
+            // Highlight in main columns
+            displayData();
+            
+            log(`Found ${localMatches.length} local and ${cloudMatches.length} cloud matches for "${name}"`);
+        }
+        
+        async function findMismatches() {
+            await compareData();
+            
+            const compDiv = document.getElementById('comparison');
+            if (mismatches.length === 0) {
+                compDiv.innerHTML = '<div class="match">✅ All data is synchronized!</div>';
+            } else {
+                compDiv.innerHTML = `<h4>Found ${mismatches.length} mismatches:</h4>`;
+                mismatches.forEach(m => {
+                    compDiv.innerHTML += `
+                        <div class="mismatch">
+                            <strong>${m.local.timeIn || m.cloud.time_in}</strong><br>
+                            Local: "${m.local.name}"<br>
+                            Cloud: "${m.cloud.name}"<br>
+                            <button onclick="syncToCloud('${m.local.id}', '${m.cloud.id}')">Use Local</button>
+                            <button onclick="syncFromCloud('${m.local.id}', '${m.cloud.id}')">Use Cloud</button>
+                        </div>
+                    `;
+                });
+            }
+        }
+        
+        async function fixMismatches() {
+            if (mismatches.length === 0) {
+                alert('No mismatches to fix!');
+                return;
+            }
+            
+            if (!confirm(`Fix ${mismatches.length} mismatches by updating cloud with local data?`)) {
+                return;
+            }
+            
+            for (const m of mismatches) {
+                try {
+                    await supabaseClient
+                        .from('patient_checkins')
+                        .update({ 
+                            name: m.local.name,
+                            updated_at: new Date().toISOString()
+                        })
+                        .eq('id', m.cloud.id);
+                        
+                    log(`Updated ${m.cloud.name} to ${m.local.name}`);
+                } catch (error) {
+                    log(`Error updating ${m.local.name}: ${error.message}`);
+                }
+            }
+            
+            log('All mismatches fixed! Refresh dashboards on all computers.');
+            setTimeout(compareData, 1000);
+        }
+        
+        // Initialize
+        showDeviceInfo();
+        setInterval(showDeviceInfo, 60000); // Update every minute
+    </script>
+</body>
+</html>

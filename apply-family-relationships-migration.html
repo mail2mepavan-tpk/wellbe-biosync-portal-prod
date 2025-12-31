@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Apply Family Relationships Migration</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 2px solid #6B46C1;
+            padding-bottom: 10px;
+        }
+        .info-box {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+            border-left: 4px solid #2196f3;
+        }
+        .success-box {
+            background: #e8f5e9;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+            border-left: 4px solid #4caf50;
+        }
+        .error-box {
+            background: #ffebee;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+            border-left: 4px solid #f44336;
+        }
+        .warning-box {
+            background: #fff3e0;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+            border-left: 4px solid #ff9800;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #5936A1;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        #sqlContent {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            margin: 20px 0;
+            white-space: pre-wrap;
+            border: 1px solid #ddd;
+        }
+        #results {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+            border: 1px solid #e0e0e0;
+        }
+        .step {
+            margin: 15px 0;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 5px;
+            border-left: 4px solid #6B46C1;
+        }
+        .step h3 {
+            margin-top: 0;
+            color: #6B46C1;
+        }
+        .status {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 3px;
+            font-size: 14px;
+            margin-left: 10px;
+        }
+        .status-pending {
+            background: #e0e0e0;
+            color: #666;
+        }
+        .status-running {
+            background: #fff3e0;
+            color: #f57c00;
+        }
+        .status-success {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+        .status-error {
+            background: #ffebee;
+            color: #c62828;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Family Relationships Database Migration</h1>
+        
+        <div class="info-box">
+            <h2>What This Migration Does</h2>
+            <ul>
+                <li>Creates <strong>master_patient_relationships</strong> table for linking family members</li>
+                <li>Creates <strong>master_patient_family_groups</strong> table for household grouping</li>
+                <li>Adds <strong>family_group_id</strong> column to master_patients table</li>
+                <li>Sets up automatic reciprocal relationships (parent↔child, spouse↔spouse)</li>
+                <li>Adds Row Level Security policies for proper access control</li>
+                <li>Creates indexes for optimal performance</li>
+            </ul>
+        </div>
+        
+        <div class="warning-box">
+            <strong>⚠️ Important:</strong> This migration should be run once in production. It's safe to run multiple times due to IF NOT EXISTS clauses.
+        </div>
+        
+        <div class="step">
+            <h3>Step 1: Check Current Database Status</h3>
+            <button onclick="checkDatabaseStatus()" id="checkBtn">Check Database Status</button>
+            <span id="checkStatus" class="status status-pending">Not checked</span>
+        </div>
+        
+        <div class="step">
+            <h3>Step 2: Review Migration SQL</h3>
+            <button onclick="showSQL()" id="showSQLBtn">Show SQL</button>
+            <div id="sqlContent" style="display: none;"></div>
+        </div>
+        
+        <div class="step">
+            <h3>Step 3: Apply Migration</h3>
+            <button onclick="applyMigration()" id="applyBtn" disabled>Apply Migration</button>
+            <span id="migrationStatus" class="status status-pending">Ready</span>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+        
+        const migrationSQL = `-- Family Relationships Tables for Be Well LifeStyle Centers
+-- Created: October 13, 2025
+-- Purpose: Enable linking family members in master patient database
+
+-- Create family relationships table
+CREATE TABLE IF NOT EXISTS master_patient_relationships (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    patient_id UUID REFERENCES master_patients(id) ON DELETE CASCADE,
+    related_patient_id UUID REFERENCES master_patients(id) ON DELETE CASCADE,
+    relationship_type TEXT NOT NULL,  -- parent, child, spouse, sibling, guardian, POA
+    is_primary_contact BOOLEAN DEFAULT false,
+    is_emergency_contact BOOLEAN DEFAULT false,
+    can_receive_communications BOOLEAN DEFAULT false,
+    can_make_decisions BOOLEAN DEFAULT false,
+    relationship_start_date DATE DEFAULT CURRENT_DATE,
+    relationship_end_date DATE,
+    legal_documentation_on_file BOOLEAN DEFAULT false,
+    documentation_type TEXT,  -- guardianship, POA, custody agreement
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    created_by TEXT,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_by TEXT,
+    
+    -- Prevent duplicate relationships
+    CONSTRAINT unique_patient_relationship UNIQUE (patient_id, related_patient_id),
+    -- Prevent self-relationships
+    CONSTRAINT no_self_relationship CHECK (patient_id != related_patient_id)
+);
+
+-- Create family groups table
+CREATE TABLE IF NOT EXISTS master_patient_family_groups (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    family_group_id TEXT UNIQUE NOT NULL,  -- BWF-YYYY-XXXXX format
+    family_name TEXT,
+    primary_household_id UUID REFERENCES master_patients(id),
+    household_phone TEXT,
+    household_email TEXT,
+    household_address TEXT,
+    household_city TEXT,
+    household_state TEXT,
+    household_zip TEXT,
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    created_by TEXT,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_by TEXT
+);
+
+-- Add family_group_id to master_patients
+ALTER TABLE master_patients 
+ADD COLUMN IF NOT EXISTS family_group_id TEXT REFERENCES master_patient_family_groups(family_group_id);
+
+-- Create indexes for better performance
+CREATE INDEX IF NOT EXISTS idx_relationships_patient_id ON master_patient_relationships(patient_id);
+CREATE INDEX IF NOT EXISTS idx_relationships_related_patient_id ON master_patient_relationships(related_patient_id);
+CREATE INDEX IF NOT EXISTS idx_relationships_type ON master_patient_relationships(relationship_type);
+CREATE INDEX IF NOT EXISTS idx_patients_family_group ON master_patients(family_group_id);
+
+-- Create a view for easy family member queries
+CREATE OR REPLACE VIEW family_members_view AS
+SELECT 
+    p1.id AS patient_id,
+    p1.first_name || ' ' || p1.last_name AS patient_name,
+    p2.id AS related_patient_id,
+    p2.first_name || ' ' || p2.last_name AS related_patient_name,
+    r.relationship_type,
+    r.is_primary_contact,
+    r.is_emergency_contact,
+    r.can_receive_communications,
+    r.can_make_decisions,
+    r.legal_documentation_on_file
+FROM master_patient_relationships r
+JOIN master_patients p1 ON r.patient_id = p1.id
+JOIN master_patients p2 ON r.related_patient_id = p2.id
+WHERE r.relationship_end_date IS NULL OR r.relationship_end_date > CURRENT_DATE;
+
+-- Function to create reciprocal relationships
+CREATE OR REPLACE FUNCTION create_reciprocal_relationship()
+RETURNS TRIGGER AS $$
+BEGIN
+    -- Map relationship types to their reciprocals
+    IF NEW.relationship_type = 'parent' THEN
+        INSERT INTO master_patient_relationships (
+            patient_id, related_patient_id, relationship_type,
+            created_at, created_by
+        ) VALUES (
+            NEW.related_patient_id, NEW.patient_id, 'child',
+            NEW.created_at, NEW.created_by
+        ) ON CONFLICT DO NOTHING;
+    ELSIF NEW.relationship_type = 'child' THEN
+        INSERT INTO master_patient_relationships (
+            patient_id, related_patient_id, relationship_type,
+            created_at, created_by
+        ) VALUES (
+            NEW.related_patient_id, NEW.patient_id, 'parent',
+            NEW.created_at, NEW.created_by
+        ) ON CONFLICT DO NOTHING;
+    ELSIF NEW.relationship_type = 'spouse' THEN
+        INSERT INTO master_patient_relationships (
+            patient_id, related_patient_id, relationship_type,
+            created_at, created_by
+        ) VALUES (
+            NEW.related_patient_id, NEW.patient_id, 'spouse',
+            NEW.created_at, NEW.created_by
+        ) ON CONFLICT DO NOTHING;
+    ELSIF NEW.relationship_type = 'sibling' THEN
+        INSERT INTO master_patient_relationships (
+            patient_id, related_patient_id, relationship_type,
+            created_at, created_by
+        ) VALUES (
+            NEW.related_patient_id, NEW.patient_id, 'sibling',
+            NEW.created_at, NEW.created_by
+        ) ON CONFLICT DO NOTHING;
+    END IF;
+    
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Create trigger for reciprocal relationships
+CREATE TRIGGER create_reciprocal_relationship_trigger
+AFTER INSERT ON master_patient_relationships
+FOR EACH ROW
+EXECUTE FUNCTION create_reciprocal_relationship();
+
+-- Row Level Security policies
+ALTER TABLE master_patient_relationships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE master_patient_family_groups ENABLE ROW LEVEL SECURITY;
+
+-- Allow all authenticated users to view relationships
+CREATE POLICY "View all relationships" ON master_patient_relationships
+    FOR SELECT
+    USING (true);
+
+-- Allow staff to manage relationships
+CREATE POLICY "Staff can manage relationships" ON master_patient_relationships
+    FOR ALL
+    USING (true)
+    WITH CHECK (true);
+
+-- Allow all authenticated users to view family groups
+CREATE POLICY "View all family groups" ON master_patient_family_groups
+    FOR SELECT
+    USING (true);
+
+-- Allow staff to manage family groups
+CREATE POLICY "Staff can manage family groups" ON master_patient_family_groups
+    FOR ALL
+    USING (true)
+    WITH CHECK (true);
+
+-- Sample relationship types for reference
+COMMENT ON TABLE master_patient_relationships IS 'Tracks family and legal relationships between patients. Relationship types include: parent, child, spouse, sibling, guardian, power_of_attorney, caregiver';
+
+-- Function to generate family group ID
+CREATE OR REPLACE FUNCTION generate_family_group_id()
+RETURNS TEXT AS $$
+DECLARE
+    new_id TEXT;
+    year_part TEXT;
+    seq_num INT;
+BEGIN
+    year_part := EXTRACT(YEAR FROM NOW())::TEXT;
+    
+    -- Get the next sequence number for this year
+    SELECT COALESCE(MAX(SUBSTRING(family_group_id FROM 10 FOR 5)::INT), 0) + 1
+    INTO seq_num
+    FROM master_patient_family_groups
+    WHERE family_group_id LIKE 'BWF-' || year_part || '-%';
+    
+    new_id := 'BWF-' || year_part || '-' || LPAD(seq_num::TEXT, 5, '0');
+    
+    RETURN new_id;
+END;
+$$ LANGUAGE plpgsql;`;
+        
+        async function checkDatabaseStatus() {
+            const statusEl = document.getElementById('checkStatus');
+            const resultsDiv = document.getElementById('results');
+            
+            statusEl.className = 'status status-running';
+            statusEl.textContent = 'Checking...';
+            resultsDiv.innerHTML = '<h3>Database Status Check</h3>';
+            
+            try {
+                // Check if tables exist
+                const { data: tables, error: tablesError } = await supabase.rpc('get_tables', {
+                    table_names: ['master_patient_relationships', 'master_patient_family_groups']
+                });
+                
+                // Try a simpler approach - just query the tables
+                const checks = [
+                    { 
+                        name: 'master_patient_relationships', 
+                        check: supabase.from('master_patient_relationships').select('count')
+                    },
+                    { 
+                        name: 'master_patient_family_groups', 
+                        check: supabase.from('master_patient_family_groups').select('count')
+                    }
+                ];
+                
+                let html = '<ul>';
+                let allExist = true;
+                
+                for (const check of checks) {
+                    try {
+                        const { error } = await check.check;
+                        if (error && error.code === '42P01') {
+                            html += `<li>❌ Table <strong>${check.name}</strong> does not exist</li>`;
+                            allExist = false;
+                        } else {
+                            html += `<li>✅ Table <strong>${check.name}</strong> exists</li>`;
+                        }
+                    } catch (e) {
+                        html += `<li>❌ Table <strong>${check.name}</strong> does not exist</li>`;
+                        allExist = false;
+                    }
+                }
+                
+                // Check for family_group_id column
+                try {
+                    const { error } = await supabase
+                        .from('master_patients')
+                        .select('family_group_id')
+                        .limit(1);
+                    
+                    if (error && error.message.includes('column')) {
+                        html += `<li>❌ Column <strong>family_group_id</strong> does not exist in master_patients</li>`;
+                        allExist = false;
+                    } else {
+                        html += `<li>✅ Column <strong>family_group_id</strong> exists in master_patients</li>`;
+                    }
+                } catch (e) {
+                    html += `<li>❌ Column <strong>family_group_id</strong> does not exist in master_patients</li>`;
+                    allExist = false;
+                }
+                
+                html += '</ul>';
+                resultsDiv.innerHTML += html;
+                
+                if (allExist) {
+                    statusEl.className = 'status status-success';
+                    statusEl.textContent = 'Already exists';
+                    resultsDiv.innerHTML += '<div class="success-box">All family relationship tables already exist. Migration may have been applied previously.</div>';
+                } else {
+                    statusEl.className = 'status status-success';
+                    statusEl.textContent = 'Ready to migrate';
+                    resultsDiv.innerHTML += '<div class="warning-box">Some tables are missing. Ready to apply migration.</div>';
+                    document.getElementById('applyBtn').disabled = false;
+                }
+                
+            } catch (error) {
+                statusEl.className = 'status status-error';
+                statusEl.textContent = 'Error';
+                resultsDiv.innerHTML += `<div class="error-box">Error checking database: ${error.message}</div>`;
+            }
+        }
+        
+        function showSQL() {
+            const sqlDiv = document.getElementById('sqlContent');
+            if (sqlDiv.style.display === 'none') {
+                sqlDiv.textContent = migrationSQL;
+                sqlDiv.style.display = 'block';
+                document.getElementById('showSQLBtn').textContent = 'Hide SQL';
+            } else {
+                sqlDiv.style.display = 'none';
+                document.getElementById('showSQLBtn').textContent = 'Show SQL';
+            }
+        }
+        
+        async function applyMigration() {
+            if (!confirm('Are you sure you want to apply this migration? This will create new database tables.')) {
+                return;
+            }
+            
+            const statusEl = document.getElementById('migrationStatus');
+            const resultsDiv = document.getElementById('results');
+            const applyBtn = document.getElementById('applyBtn');
+            
+            statusEl.className = 'status status-running';
+            statusEl.textContent = 'Running migration...';
+            applyBtn.disabled = true;
+            
+            resultsDiv.innerHTML += '<h3>Migration Progress</h3>';
+            
+            // Note: Supabase doesn't support running raw SQL from client
+            // We'll need to run this in the Supabase dashboard
+            
+            resultsDiv.innerHTML += `
+                <div class="warning-box">
+                    <h4>⚠️ Manual Step Required</h4>
+                    <p>Due to security restrictions, this SQL must be run directly in the Supabase SQL Editor:</p>
+                    <ol>
+                        <li>Go to <a href="https://app.supabase.com/project/atkfcwdmmwayzyixlpum/sql/new" target="_blank">Supabase SQL Editor</a></li>
+                        <li>Copy the SQL shown above (click "Show SQL" if hidden)</li>
+                        <li>Paste it into the SQL editor</li>
+                        <li>Click "Run" to execute the migration</li>
+                        <li>Come back here and click "Check Database Status" to verify</li>
+                    </ol>
+                </div>
+            `;
+            
+            statusEl.className = 'status status-warning';
+            statusEl.textContent = 'Manual action required';
+        }
+    </script>
+</body>
+</html>

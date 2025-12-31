@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Link Appointments to Patient</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 2rem; }
+        button { padding: 10px 20px; margin: 10px 5px; cursor: pointer; background: #3E5B3D; color: white; border: none; border-radius: 5px; }
+        .result { margin: 1rem 0; padding: 1rem; border: 1px solid #ddd; border-radius: 5px; }
+        .success { border-color: green; color: green; }
+        .error { border-color: red; color: red; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <h1>Link Appointments to Existing Patient</h1>
+    <p>Find and link appointments to Silvio's existing patient record</p>
+    
+    <button onclick="findUnlinkedAppointments()">Find Silvio's Unlinked Appointments</button>
+    <button onclick="linkAppointmentsToSilvio()">Link Them to Silvio's Record</button>
+    
+    <div id="results"></div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        async function findUnlinkedAppointments() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Looking for appointments that might belong to Silvio...</p>';
+            
+            try {
+                // Find appointments with Silvio's email or name
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .or('email.eq.sjc543@gmail.com,first_name.eq.Silvio,last_name.eq.Cozzetto')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                // Also get Silvio's patient record
+                const { data: patient, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('email', 'sjc543@gmail.com')
+                    .single();
+                
+                if (patientError && patientError.code !== 'PGRST116') {
+                    console.warn('Patient lookup error:', patientError);
+                }
+                
+                let html = `
+                    <div class="result">
+                        <h3>Found ${appointments.length} appointments that might be Silvio's:</h3>
+                `;
+                
+                if (patient) {
+                    html += `<p><strong>Silvio's Patient ID:</strong> ${patient.id}</p>`;
+                } else {
+                    html += `<p><strong>Silvio's Patient Record:</strong> Not found</p>`;
+                }
+                
+                appointments.forEach(apt => {
+                    const isLinked = patient && apt.patient_id === patient.id;
+                    html += `
+                        <div style="margin: 10px 0; padding: 10px; background: ${isLinked ? '#d4edda' : '#fff3cd'}; border: 1px solid ${isLinked ? '#c3e6cb' : '#ffeaa7'}; border-radius: 5px;">
+                            <strong>${apt.first_name} ${apt.last_name}</strong> - ${apt.service_name}<br>
+                            📅 ${apt.appointment_date} at ${apt.appointment_time}<br>
+                            📧 ${apt.email}<br>
+                            📱 ${apt.phone}<br>
+                            🆔 patient_id: ${apt.patient_id}<br>
+                            ✅ Status: ${apt.status}<br>
+                            📝 Created: ${new Date(apt.created_at).toLocaleString()}<br>
+                            ${isLinked ? '✅ <strong>Already linked to Silvio</strong>' : '⚠️ <strong>Needs linking</strong>'}
+                        </div>
+                    `;
+                });
+                
+                html += '</div>';
+                results.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Error</h3>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function linkAppointmentsToSilvio() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Linking appointments to Silvio\'s patient record...</p>';
+            
+            try {
+                // Get Silvio's patient record
+                const { data: patient, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('email', 'sjc543@gmail.com')
+                    .single();
+                
+                if (patientError) {
+                    throw new Error('Could not find Silvio\'s patient record: ' + patientError.message);
+                }
+                
+                // Find unlinked appointments
+                const { data: appointments, error: aptError } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .or('email.eq.sjc543@gmail.com,first_name.eq.Silvio,last_name.eq.Cozzetto')
+                    .neq('patient_id', patient.id);
+                
+                if (aptError) throw aptError;
+                
+                let linkedCount = 0;
+                let errors = [];
+                
+                for (const apt of appointments) {
+                    try {
+                        const { error: updateError } = await supabase
+                            .from('appointments')
+                            .update({ patient_id: patient.id })
+                            .eq('id', apt.id);
+                        
+                        if (updateError) {
+                            errors.push(`Failed to link appointment ${apt.id}: ${updateError.message}`);
+                        } else {
+                            linkedCount++;
+                        }
+                    } catch (err) {
+                        errors.push(`Error linking appointment ${apt.id}: ${err.message}`);
+                    }
+                }
+                
+                let html = `
+                    <div class="result success">
+                        <h3>✅ Linking Complete</h3>
+                        <p><strong>Successfully linked:</strong> ${linkedCount} appointments to Silvio's patient record (${patient.id})</p>
+                `;
+                
+                if (errors.length > 0) {
+                    html += `
+                        <p><strong>Errors:</strong></p>
+                        <ul>
+                            ${errors.map(err => `<li>${err}</li>`).join('')}
+                        </ul>
+                    `;
+                }
+                
+                html += `
+                        <p><em>Check the Master Patient Database - Silvio's appointments should now appear!</em></p>
+                    </div>
+                `;
+                
+                results.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Error</h3>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+    </script>
+</body>
+</html>

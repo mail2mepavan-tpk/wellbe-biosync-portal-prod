@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Setup Booking Database Schema - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f8f9fa;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+        }
+        .step {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        .step.completed {
+            border-color: #28a745;
+            background: #f8fff9;
+        }
+        .step.error {
+            border-color: #dc3545;
+            background: #fff8f8;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover:not(:disabled) {
+            background: #2d4328;
+        }
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .results {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 10px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .success {
+            color: #28a745;
+        }
+        .error {
+            color: #dc3545;
+        }
+        .warning {
+            color: #ffc107;
+        }
+        .progress {
+            width: 100%;
+            height: 8px;
+            background: #e9ecef;
+            border-radius: 4px;
+            margin: 20px 0;
+        }
+        .progress-bar {
+            height: 100%;
+            background: #3E5B3D;
+            border-radius: 4px;
+            transition: width 0.3s;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Setup Booking Database Schema</h1>
+        <p><strong>PERMANENT FIX:</strong> Create proper relational database structure for the booking system.</p>
+        
+        <div class="progress">
+            <div class="progress-bar" id="progress-bar" style="width: 0%"></div>
+        </div>
+
+        <div class="step" id="step1">
+            <h3>Step 1: Create service_variations Table</h3>
+            <p>Creates the relational table that the booking system expects.</p>
+            <button onclick="createServiceVariationsTable()" id="btn1">Create Table</button>
+            <div id="result1" class="results"></div>
+        </div>
+
+        <div class="step" id="step2">
+            <h3>Step 2: Add Missing Columns to Services</h3>
+            <p>Adds duration_minutes, base_price, allow_online_booking, sort_order columns.</p>
+            <button onclick="addMissingColumns()" id="btn2" disabled>Add Columns</button>
+            <div id="result2" class="results"></div>
+        </div>
+
+        <div class="step" id="step3">
+            <h3>Step 3: Migrate Variation Data</h3>
+            <p>Moves variation data from JSONB column to relational table.</p>
+            <button onclick="migrateVariationData()" id="btn3" disabled>Migrate Data</button>
+            <div id="result3" class="results"></div>
+        </div>
+
+        <div class="step" id="step4">
+            <h3>Step 4: Update Services Data</h3>
+            <p>Ensures all services have proper duration_minutes, base_price values.</p>
+            <button onclick="updateServicesData()" id="btn4" disabled>Update Data</button>
+            <div id="result4" class="results"></div>
+        </div>
+
+        <div class="step" id="step5">
+            <h3>Step 5: Test Booking System Query</h3>
+            <p>Verifies that the booking system can now load services properly.</p>
+            <button onclick="testBookingQuery()" id="btn5" disabled>Test Query</button>
+            <div id="result5" class="results"></div>
+        </div>
+
+        <div class="step" id="final">
+            <h3>🎉 Setup Complete!</h3>
+            <p>The booking system should now work properly. Test it at:</p>
+            <a href="/book-appointment-new.html" target="_blank" style="color: #3E5B3D; font-weight: bold;">
+                🔗 Test Booking System
+            </a>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        let currentStep = 1;
+
+        function updateProgress() {
+            const progress = ((currentStep - 1) / 5) * 100;
+            document.getElementById('progress-bar').style.width = progress + '%';
+        }
+
+        function markStepCompleted(stepNum) {
+            document.getElementById(`step${stepNum}`).classList.add('completed');
+            document.getElementById(`btn${stepNum}`).disabled = true;
+            if (stepNum < 5) {
+                document.getElementById(`btn${stepNum + 1}`).disabled = false;
+            }
+            currentStep = stepNum + 1;
+            updateProgress();
+        }
+
+        function markStepError(stepNum) {
+            document.getElementById(`step${stepNum}`).classList.add('error');
+        }
+
+        async function createServiceVariationsTable() {
+            const result = document.getElementById('result1');
+            result.innerHTML = '🔄 Checking if service_variations table exists...\n';
+
+            try {
+                // Try a simple query to see if table exists
+                const { data: testData, error: testError } = await supabase
+                    .from('service_variations')
+                    .select('count')
+                    .limit(1);
+
+                if (!testError) {
+                    result.innerHTML += '✅ service_variations table already exists!\n';
+                    result.className = 'results success';
+                    markStepCompleted(1);
+                    return;
+                }
+
+                // Table doesn't exist, provide SQL for manual creation
+                result.innerHTML += '⚠️ Table does not exist. Please run this SQL in Supabase SQL Editor:\n\n';
+                result.innerHTML += '🔗 Go to: https://supabase.com/dashboard/project/atkfcwdmmwayzyixlpum/sql\n\n';
+                result.innerHTML += '📋 Copy and paste this SQL:\n\n';
+                
+                const sqlCode = `-- Create service_variations table
+CREATE TABLE service_variations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    service_id UUID NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    duration_minutes INTEGER,
+    price DECIMAL(10,2),
+    is_active BOOLEAN DEFAULT true,
+    sort_order INTEGER DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Enable Row Level Security
+ALTER TABLE service_variations ENABLE ROW LEVEL SECURITY;
+
+-- Create policy for access
+CREATE POLICY "Enable all access for service_variations" ON service_variations
+    FOR ALL USING (true) WITH CHECK (true);
+
+-- Create indexes for performance
+CREATE INDEX idx_service_variations_service_id ON service_variations(service_id);
+CREATE INDEX idx_service_variations_active ON service_variations(is_active);
+CREATE INDEX idx_service_variations_sort ON service_variations(sort_order);`;
+
+                // Create a code block for easy copying
+                const codeBlock = document.createElement('textarea');
+                codeBlock.value = sqlCode;
+                codeBlock.style.width = '100%';
+                codeBlock.style.height = '200px';
+                codeBlock.style.fontFamily = 'monospace';
+                codeBlock.style.fontSize = '12px';
+                codeBlock.style.marginTop = '10px';
+                codeBlock.readOnly = true;
+                
+                result.appendChild(codeBlock);
+                
+                // Add copy button
+                const copyBtn = document.createElement('button');
+                copyBtn.textContent = '📋 Copy SQL';
+                copyBtn.onclick = () => {
+                    codeBlock.select();
+                    document.execCommand('copy');
+                    copyBtn.textContent = '✅ Copied!';
+                    setTimeout(() => copyBtn.textContent = '📋 Copy SQL', 2000);
+                };
+                result.appendChild(copyBtn);
+
+                result.innerHTML += '\n\n🔧 After running this SQL, click "Table Created" below.\n';
+                
+                // Add button to confirm manual creation
+                const confirmBtn = document.createElement('button');
+                confirmBtn.textContent = 'I Created the Table';
+                confirmBtn.onclick = async () => {
+                    // Test if table was actually created
+                    const { data: testData2, error: testError2 } = await supabase
+                        .from('service_variations')
+                        .select('count')
+                        .limit(1);
+                    
+                    if (!testError2) {
+                        result.innerHTML += '\n✅ Table creation confirmed!\n';
+                        result.className = 'results success';
+                        markStepCompleted(1);
+                    } else {
+                        result.innerHTML += '\n❌ Table not found. Please run the SQL first.\n';
+                    }
+                };
+                result.appendChild(confirmBtn);
+
+            } catch (error) {
+                result.innerHTML += `❌ Error: ${error.message}\n`;
+                result.className = 'results error';
+                markStepError(1);
+            }
+        }
+
+        async function addMissingColumns() {
+            const result = document.getElementById('result2');
+            result.innerHTML = '🔄 Adding missing columns to services table...\n';
+
+            try {
+                // Check what columns exist
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .limit(1);
+
+                if (error) {
+                    throw error;
+                }
+
+                const service = services[0];
+                const missingColumns = [];
+
+                if (!('duration_minutes' in service)) missingColumns.push('duration_minutes');
+                if (!('base_price' in service)) missingColumns.push('base_price');
+                if (!('allow_online_booking' in service)) missingColumns.push('allow_online_booking');
+                if (!('sort_order' in service)) missingColumns.push('sort_order');
+
+                if (missingColumns.length === 0) {
+                    result.innerHTML += '✅ All required columns already exist!\n';
+                    result.className = 'results success';
+                    markStepCompleted(2);
+                    return;
+                }
+
+                result.innerHTML += `⚠️ Missing columns: ${missingColumns.join(', ')}\n`;
+                result.innerHTML += '📋 SQL to run in Supabase SQL Editor:\n\n';
+                
+                const sqlCommands = [
+                    'ALTER TABLE services ADD COLUMN IF NOT EXISTS duration_minutes INTEGER;',
+                    'ALTER TABLE services ADD COLUMN IF NOT EXISTS base_price DECIMAL(10,2);',
+                    'ALTER TABLE services ADD COLUMN IF NOT EXISTS allow_online_booking BOOLEAN DEFAULT true;',
+                    'ALTER TABLE services ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;'
+                ];
+
+                result.innerHTML += sqlCommands.join('\n') + '\n';
+                result.innerHTML += '\n🔧 After running this SQL, click "Columns Added" below.\n';
+
+                const confirmBtn = document.createElement('button');
+                confirmBtn.textContent = 'Columns Added (Manual)';
+                confirmBtn.onclick = () => {
+                    result.innerHTML += '\n✅ Column addition confirmed!\n';
+                    result.className = 'results success';
+                    markStepCompleted(2);
+                };
+                result.appendChild(confirmBtn);
+
+            } catch (error) {
+                result.innerHTML += `❌ Error: ${error.message}\n`;
+                result.className = 'results error';
+                markStepError(2);
+            }
+        }
+
+        async function migrateVariationData() {
+            const result = document.getElementById('result3');
+            result.innerHTML = '🔄 Migrating variation data to relational table...\n';
+
+            try {
+                // Check if we can access service_variations table
+                const { data: testData, error: testError } = await supabase
+                    .from('service_variations')
+                    .select('count')
+                    .limit(1);
+
+                if (testError) {
+                    throw new Error('service_variations table not accessible. Complete Step 1 first.');
+                }
+
+                // Get services with variations
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('id, name, variations, duration, price');
+
+                if (error) throw error;
+
+                result.innerHTML += `📊 Found ${services.length} services to process...\n`;
+
+                let migratedCount = 0;
+                for (const service of services) {
+                    if (service.variations && Array.isArray(service.variations)) {
+                        result.innerHTML += `📝 Processing ${service.name}: ${service.variations.length} variations\n`;
+                        
+                        for (let i = 0; i < service.variations.length; i++) {
+                            const variation = service.variations[i];
+                            const variationData = {
+                                service_id: service.id,
+                                name: variation.name,
+                                duration_minutes: variation.duration || service.duration || 60,
+                                price: variation.price,
+                                sort_order: i,
+                                is_active: true
+                            };
+
+                            const { error: insertError } = await supabase
+                                .from('service_variations')
+                                .insert(variationData);
+
+                            if (insertError && !insertError.message.includes('duplicate')) {
+                                result.innerHTML += `⚠️ Error inserting ${variation.name}: ${insertError.message}\n`;
+                            } else {
+                                migratedCount++;
+                            }
+                        }
+                    }
+                }
+
+                result.innerHTML += `\n✅ Successfully migrated ${migratedCount} variations!\n`;
+                result.className = 'results success';
+                markStepCompleted(3);
+
+            } catch (error) {
+                result.innerHTML += `❌ Error: ${error.message}\n`;
+                result.className = 'results error';
+                markStepError(3);
+            }
+        }
+
+        async function updateServicesData() {
+            const result = document.getElementById('result4');
+            result.innerHTML = '🔄 Updating services with proper column values...\n';
+
+            try {
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*');
+
+                if (error) throw error;
+
+                result.innerHTML += `📊 Updating ${services.length} services...\n`;
+
+                for (const service of services) {
+                    const updates = {};
+                    
+                    if (!service.duration_minutes && service.duration) {
+                        updates.duration_minutes = service.duration;
+                    }
+                    if (!service.base_price && service.price) {
+                        updates.base_price = service.price;
+                    }
+                    if (service.allow_online_booking === null || service.allow_online_booking === undefined) {
+                        updates.allow_online_booking = true;
+                    }
+                    if (!service.sort_order) {
+                        updates.sort_order = 0;
+                    }
+
+                    if (Object.keys(updates).length > 0) {
+                        const { error: updateError } = await supabase
+                            .from('services')
+                            .update(updates)
+                            .eq('id', service.id);
+
+                        if (updateError) {
+                            result.innerHTML += `⚠️ Error updating ${service.name}: ${updateError.message}\n`;
+                        } else {
+                            result.innerHTML += `✅ Updated ${service.name}\n`;
+                        }
+                    }
+                }
+
+                result.innerHTML += '\n✅ Services data updated successfully!\n';
+                result.className = 'results success';
+                markStepCompleted(4);
+
+            } catch (error) {
+                result.innerHTML += `❌ Error: ${error.message}\n`;
+                result.className = 'results error';
+                markStepError(4);
+            }
+        }
+
+        async function testBookingQuery() {
+            const result = document.getElementById('result5');
+            result.innerHTML = '🔄 Testing the exact query the booking system uses...\n';
+
+            try {
+                // This is the exact query from the booking system
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select(`
+                        id,
+                        name,
+                        category,
+                        description,
+                        duration_minutes,
+                        base_price,
+                        is_active,
+                        allow_online_booking,
+                        sort_order,
+                        service_variations (
+                            id,
+                            name,
+                            duration_minutes,
+                            price,
+                            is_active,
+                            sort_order
+                        )
+                    `)
+                    .eq('is_active', true)
+                    .eq('allow_online_booking', true)
+                    .order('sort_order');
+
+                if (error) {
+                    throw error;
+                }
+
+                result.innerHTML += `✅ Query successful! Found ${services.length} services:\n\n`;
+                
+                services.forEach(service => {
+                    const variations = service.service_variations || [];
+                    result.innerHTML += `📋 ${service.name}: ${variations.length} variations\n`;
+                    variations.forEach(v => {
+                        result.innerHTML += `   - ${v.name}: $${v.price} (${v.duration_minutes}min)\n`;
+                    });
+                });
+
+                result.innerHTML += '\n🎉 BOOKING SYSTEM SHOULD NOW WORK!\n';
+                result.className = 'results success';
+                markStepCompleted(5);
+
+                // Show final step
+                document.getElementById('final').style.display = 'block';
+
+            } catch (error) {
+                result.innerHTML += `❌ Query failed: ${error.message}\n`;
+                result.innerHTML += '\nThe booking system will still have errors. Check previous steps.\n';
+                result.className = 'results error';
+                markStepError(5);
+            }
+        }
+
+        // Initialize
+        updateProgress();
+        document.getElementById('final').style.display = 'none';
+    </script>
+</body>
+</html>

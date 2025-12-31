@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Verify Cloud Setup</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .status { 
+            padding: 15px; 
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        button { 
+            padding: 10px 20px; 
+            font-size: 16px; 
+            margin: 10px 0;
+            cursor: pointer;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        pre { background: #f8f9fa; padding: 10px; overflow: auto; }
+    </style>
+</head>
+<body>
+    <h1>Cloud Setup Verification</h1>
+    
+    <div id="results"></div>
+    
+    <button onclick="runFullCheck()">Run Complete Verification</button>
+    <button onclick="testAddPatient()">Test Add Patient</button>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        let supabase;
+        
+        async function runFullCheck() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status info">Running verification...</div>';
+            
+            let html = '';
+            
+            try {
+                // 1. Initialize Supabase
+                const { createClient } = window.supabase;
+                supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+                html += '<div class="status success">✅ Step 1: Supabase client initialized</div>';
+                
+                // 2. Check if tables exist
+                const { data: tables, error: tableError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .limit(1);
+                
+                if (tableError && tableError.message.includes('relation') && tableError.message.includes('does not exist')) {
+                    html += '<div class="status error">❌ Step 2: Database tables NOT created - Please run the SQL setup first!</div>';
+                    html += '<div class="status info">Go to Supabase SQL Editor and run the setup script</div>';
+                } else if (tableError) {
+                    html += '<div class="status error">❌ Step 2: Database error: ' + tableError.message + '</div>';
+                } else {
+                    html += '<div class="status success">✅ Step 2: Database tables exist!</div>';
+                    
+                    // 3. Count records
+                    const { count, error: countError } = await supabase
+                        .from('patient_checkins')
+                        .select('*', { count: 'exact', head: true });
+                    
+                    if (!countError) {
+                        html += '<div class="status success">✅ Step 3: Database has ' + (count || 0) + ' patient records</div>';
+                    }
+                    
+                    // 4. Get today's check-ins
+                    const today = new Date().toISOString().split('T')[0];
+                    const { data: todayData, error: todayError } = await supabase
+                        .from('patient_checkins')
+                        .select('*')
+                        .eq('date_in', today);
+                    
+                    if (!todayError) {
+                        html += '<div class="status success">✅ Step 4: Found ' + (todayData?.length || 0) + ' check-ins for today</div>';
+                        
+                        if (todayData && todayData.length > 0) {
+                            html += '<div class="status info">Today\'s patients:<br>';
+                            todayData.forEach(p => {
+                                html += '• ' + p.name + ' (' + p.time_in + ') - ' + p.status + '<br>';
+                            });
+                            html += '</div>';
+                        }
+                    }
+                    
+                    // 5. Test write permission
+                    const testId = 'test_' + Date.now();
+                    const { error: insertError } = await supabase
+                        .from('patient_checkins')
+                        .insert({
+                            id: testId,
+                            name: 'Test Patient (Delete Me)',
+                            date_in: today,
+                            time_in: '00:00',
+                            status: 'test'
+                        });
+                    
+                    if (!insertError) {
+                        html += '<div class="status success">✅ Step 5: Write permissions working</div>';
+                        
+                        // Clean up test
+                        await supabase.from('patient_checkins').delete().eq('id', testId);
+                    } else {
+                        html += '<div class="status error">❌ Step 5: Cannot write to database: ' + insertError.message + '</div>';
+                    }
+                }
+                
+            } catch (error) {
+                html += '<div class="status error">❌ Error: ' + error.message + '</div>';
+            }
+            
+            html += '<br><div class="status info"><strong>Summary:</strong><br>';
+            html += '• If all steps show ✅, cloud sync is ready!<br>';
+            html += '• If tables don\'t exist, run the SQL setup in Supabase<br>';
+            html += '• Once ready, import data from the computer with patients</div>';
+            
+            results.innerHTML = html;
+        }
+        
+        async function testAddPatient() {
+            if (!supabase) {
+                alert('Run verification first!');
+                return;
+            }
+            
+            const testPatient = {
+                id: 'test_' + Date.now(),
+                name: 'Cloud Test Patient',
+                phone: '(555) 123-4567',
+                first_visit: 'NO',
+                reason: 'Chiropractic',
+                date_in: new Date().toISOString().split('T')[0],
+                time_in: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                status: 'waiting',
+                location: 'Birmingham',
+                source: 'Cloud Test'
+            };
+            
+            const { data, error } = await supabase
+                .from('patient_checkins')
+                .insert([testPatient])
+                .select();
+            
+            if (error) {
+                alert('Error adding patient: ' + error.message);
+            } else {
+                alert('Test patient added! Check both computers - should appear within 5 seconds.');
+            }
+        }
+        
+        // Auto-run on load
+        window.onload = () => {
+            runFullCheck();
+        };
+    </script>
+</body>
+</html>

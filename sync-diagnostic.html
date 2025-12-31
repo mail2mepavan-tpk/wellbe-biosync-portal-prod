@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sync Diagnostic Tool - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .diagnostic-section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .success { color: green; font-weight: bold; }
+        .error { color: red; font-weight: bold; }
+        .warning { color: orange; font-weight: bold; }
+        .info { color: blue; }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            background: #A47C5B;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #c59968;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            padding: 8px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #A47C5B;
+            color: white;
+        }
+        .live-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            background: #22c55e;
+            border-radius: 50%;
+            margin-right: 5px;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <h1>Patient Check-in Sync Diagnostic Tool</h1>
+    
+    <div class="diagnostic-section">
+        <h2>Quick Diagnostics</h2>
+        <button onclick="runAllTests()">Run All Tests</button>
+        <button onclick="clearAllData()">Clear All Data</button>
+        <button onclick="viewLiveData()">View Live Data</button>
+        <div id="quick-results"></div>
+    </div>
+    
+    <div class="diagnostic-section">
+        <h2>Current Status</h2>
+        <div id="current-status">
+            <p>Loading...</p>
+        </div>
+    </div>
+    
+    <div class="diagnostic-section">
+        <h2>Test Check-in</h2>
+        <label>Location: 
+            <select id="test-location">
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+        </label>
+        <input type="text" id="test-name" placeholder="Patient Name" style="margin: 0 10px;">
+        <button onclick="testCheckIn()">Test Check-in</button>
+        <div id="test-result"></div>
+    </div>
+    
+    <div class="diagnostic-section">
+        <h2>Live Database Monitor</h2>
+        <div id="live-monitor">
+            <p><span class="live-indicator"></span> Monitoring database changes...</p>
+            <table id="live-table">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Name</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                        <th>Source</th>
+                    </tr>
+                </thead>
+                <tbody id="live-tbody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <div class="diagnostic-section">
+        <h2>LocalStorage Data</h2>
+        <button onclick="refreshLocalStorage()">Refresh</button>
+        <pre id="localStorage-data"></pre>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function runAllTests() {
+            const results = document.getElementById('quick-results');
+            results.innerHTML = '<p class="info">Running tests...</p>';
+            
+            let html = '<h3>Test Results:</h3>';
+            
+            // Test 1: Supabase Connection
+            try {
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('count')
+                    .limit(1);
+                
+                if (error) throw error;
+                html += '<p class="success">✅ Supabase Connection: Working</p>';
+            } catch (error) {
+                html += `<p class="error">❌ Supabase Connection: ${error.message}</p>`;
+            }
+            
+            // Test 2: LocalStorage
+            const localData = localStorage.getItem('allCheckins');
+            if (localData) {
+                const checkins = JSON.parse(localData);
+                html += `<p class="success">✅ LocalStorage: ${checkins.length} check-ins found</p>`;
+            } else {
+                html += '<p class="warning">⚠️ LocalStorage: No check-ins found</p>';
+            }
+            
+            // Test 3: Today's Database Records
+            try {
+                const today = new Date().toISOString().split('T')[0];
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today);
+                
+                if (error) throw error;
+                html += `<p class="success">✅ Today's Database Records: ${data.length} found</p>`;
+            } catch (error) {
+                html += `<p class="error">❌ Database Query: ${error.message}</p>`;
+            }
+            
+            // Test 4: Check sync function
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase');
+                const result = await response.json();
+                if (result.success) {
+                    html += `<p class="success">✅ Sync Function: Working (${result.checkins.length} records)</p>`;
+                } else {
+                    html += '<p class="error">❌ Sync Function: Not working properly</p>';
+                }
+            } catch (error) {
+                html += `<p class="error">❌ Sync Function: ${error.message}</p>`;
+            }
+            
+            results.innerHTML = html;
+        }
+        
+        async function testCheckIn() {
+            const location = document.getElementById('test-location').value;
+            const name = document.getElementById('test-name').value || 'Test Patient ' + new Date().toLocaleTimeString();
+            const result = document.getElementById('test-result');
+            
+            result.innerHTML = '<p class="info">Creating test check-in...</p>';
+            
+            const checkinData = {
+                id: 'test_' + Date.now(),
+                name: name,
+                phone: '248-555-TEST',
+                firstVisit: 'NO',
+                reason: 'Diagnostic Test',
+                subReason: '',
+                dateIn: new Date().toISOString().split('T')[0],
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                source: 'Diagnostic Tool',
+                location: location,
+                status: 'waiting',
+                comment: 'Test check-in from diagnostic tool'
+            };
+            
+            try {
+                // Save to localStorage
+                const localCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                localCheckins.push(checkinData);
+                localStorage.setItem('allCheckins', JSON.stringify(localCheckins));
+                
+                // Save to Supabase via function
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(checkinData)
+                });
+                
+                const serverResult = await response.json();
+                
+                if (serverResult.success) {
+                    result.innerHTML = `<p class="success">✅ Test check-in created successfully!</p>
+                                       <p>Name: ${name}</p>
+                                       <p>Location: ${location}</p>
+                                       <p>ID: ${checkinData.id}</p>`;
+                } else {
+                    result.innerHTML = `<p class="error">❌ Server error: ${serverResult.error}</p>`;
+                }
+                
+                // Refresh displays
+                refreshLocalStorage();
+                await updateCurrentStatus();
+                
+            } catch (error) {
+                result.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function updateCurrentStatus() {
+            const status = document.getElementById('current-status');
+            const today = new Date().toISOString().split('T')[0];
+            
+            try {
+                // Get database stats
+                const { data: dbData, error: dbError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today);
+                
+                // Get localStorage stats
+                const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const todayLocal = localData.filter(c => c.dateIn === today);
+                
+                // Group by location
+                const byLocation = {};
+                (dbData || []).forEach(item => {
+                    const loc = item.location || 'Unknown';
+                    byLocation[loc] = (byLocation[loc] || 0) + 1;
+                });
+                
+                let html = `<p><strong>Today's Date:</strong> ${today}</p>`;
+                html += `<p><strong>Database Records:</strong> ${dbData ? dbData.length : 0} total</p>`;
+                html += `<p><strong>LocalStorage Records:</strong> ${todayLocal.length} today (${localData.length} total)</p>`;
+                html += '<p><strong>By Location:</strong></p><ul>';
+                
+                for (const [loc, count] of Object.entries(byLocation)) {
+                    html += `<li>${loc}: ${count} patients</li>`;
+                }
+                html += '</ul>';
+                
+                status.innerHTML = html;
+                
+            } catch (error) {
+                status.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        function refreshLocalStorage() {
+            const data = localStorage.getItem('allCheckins');
+            const display = document.getElementById('localStorage-data');
+            
+            if (data) {
+                try {
+                    const parsed = JSON.parse(data);
+                    display.textContent = JSON.stringify(parsed, null, 2);
+                } catch (e) {
+                    display.textContent = 'Error parsing localStorage data';
+                }
+            } else {
+                display.textContent = 'No allCheckins data in localStorage';
+            }
+        }
+        
+        async function viewLiveData() {
+            window.open('/check-todays-patients.html', '_blank');
+        }
+        
+        async function clearAllData() {
+            if (confirm('This will clear all localStorage data. Are you sure?')) {
+                localStorage.clear();
+                alert('LocalStorage cleared. Refresh the page to see changes.');
+                location.reload();
+            }
+        }
+        
+        // Set up real-time monitoring
+        let subscription = null;
+        
+        async function startRealtimeMonitoring() {
+            const today = new Date().toISOString().split('T')[0];
+            
+            // Initial load
+            const { data } = await supabase
+                .from('patient_checkins')
+                .select('*')
+                .eq('date_in', today)
+                .order('time_in', { ascending: false })
+                .limit(10);
+            
+            updateLiveTable(data || []);
+            
+            // Subscribe to changes
+            subscription = supabase
+                .channel('patient-checkins')
+                .on('postgres_changes', 
+                    { event: '*', schema: 'public', table: 'patient_checkins' }, 
+                    payload => {
+                        console.log('Database change:', payload);
+                        addLiveEvent(payload);
+                    }
+                )
+                .subscribe();
+        }
+        
+        function updateLiveTable(checkins) {
+            const tbody = document.getElementById('live-tbody');
+            tbody.innerHTML = '';
+            
+            checkins.forEach(checkin => {
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td>${checkin.time_in || 'N/A'}</td>
+                    <td>${checkin.name}</td>
+                    <td>${checkin.location || 'N/A'}</td>
+                    <td>${checkin.status}</td>
+                    <td>${checkin.source || 'N/A'}</td>
+                `;
+            });
+        }
+        
+        function addLiveEvent(payload) {
+            const tbody = document.getElementById('live-tbody');
+            const row = tbody.insertRow(0);
+            
+            if (payload.eventType === 'INSERT') {
+                const checkin = payload.new;
+                row.style.background = '#d4edda';
+                row.innerHTML = `
+                    <td>${checkin.time_in || 'N/A'}</td>
+                    <td>${checkin.name} <span class="success">(NEW)</span></td>
+                    <td>${checkin.location || 'N/A'}</td>
+                    <td>${checkin.status}</td>
+                    <td>${checkin.source || 'N/A'}</td>
+                `;
+            }
+            
+            // Keep only last 10 rows
+            while (tbody.rows.length > 10) {
+                tbody.deleteRow(tbody.rows.length - 1);
+            }
+        }
+        
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', async () => {
+            await updateCurrentStatus();
+            refreshLocalStorage();
+            await startRealtimeMonitoring();
+            
+            // Auto-refresh every 5 seconds
+            setInterval(async () => {
+                await updateCurrentStatus();
+                refreshLocalStorage();
+            }, 5000);
+        });
+    </script>
+</body>
+</html>

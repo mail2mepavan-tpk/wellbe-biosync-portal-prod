@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Process BioSync Job</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; max-width: 800px; margin: 0 auto; }
+        button { background: #667eea; color: white; padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; margin: 5px; }
+        button:hover { background: #5a67d8; }
+        #status { margin: 20px 0; padding: 15px; background: #f0f0f0; border-radius: 5px; }
+        .success { color: green; }
+        .error { color: red; }
+        .processing { color: orange; }
+    </style>
+</head>
+<body>
+    <h1>Process Amanda's BioSync Job</h1>
+    
+    <div id="status">
+        <p>Job ID: 7f47c2ee-9071-4cd7-9584-06491e11aab7</p>
+        <p>Status: QUEUED (not processing)</p>
+    </div>
+    
+    <button onclick="processDirectly()">Process PDF Directly (Skip Queue)</button>
+    <button onclick="checkStatus()">Check Current Status</button>
+    
+    <div id="results"></div>
+    
+    <script>
+        async function processDirectly() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p class="processing">Processing PDF directly...</p>';
+            
+            try {
+                // Call the sync version directly
+                const response = await fetch('/.netlify/functions/biosync-generate-comprehensive-analysis', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        report_id: '1b19c0d1-785c-4c84-b92a-355f75fdddb3',
+                        force: true
+                    })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    results.innerHTML = '<p class="success">✓ Analysis generated successfully!</p>';
+                    if (data.documents_analyzed) {
+                        results.innerHTML += `<p>Documents analyzed: ${data.documents_analyzed}</p>`;
+                    }
+                    results.innerHTML += '<p>Refresh Amanda\'s report page to see the new analysis.</p>';
+                } else {
+                    const error = await response.text();
+                    results.innerHTML = `<p class="error">Error: ${response.status} - ${error}</p>`;
+                }
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkStatus() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Checking job status...</p>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-ai-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        job_id: '7f47c2ee-9071-4cd7-9584-06491e11aab7'
+                    })
+                });
+                
+                const data = await response.json();
+                if (data.job) {
+                    results.innerHTML = `
+                        <p><strong>Job Status:</strong> ${data.job.status}</p>
+                        <p><strong>Created:</strong> ${new Date(data.job.created_at).toLocaleString()}</p>
+                        ${data.job.error_detail ? '<p class="error">Error: ' + data.job.error_detail + '</p>' : ''}
+                        ${data.job.documents_analyzed ? '<p>Documents: ' + data.job.documents_analyzed + '</p>' : ''}
+                    `;
+                }
+                
+                if (data.report?.clinical_analysis) {
+                    results.innerHTML += '<p class="success">Report has AI analysis!</p>';
+                }
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error checking status: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

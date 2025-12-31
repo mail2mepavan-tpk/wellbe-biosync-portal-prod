@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Notes Connection V2</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test {
+            background: white;
+            padding: 20px;
+            margin: 10px 0;
+            border-radius: 8px;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .note {
+            background: #fffacd;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Testing All Database Configurations</h1>
+    <div id="results"></div>
+
+    <script>
+        async function testAllDatabases() {
+            const results = document.getElementById('results');
+            
+            // All possible configurations
+            const configs = [
+                {
+                    name: 'Mobile App Config (ecobmlezbqjbmsmhjwgi)',
+                    url: 'https://ecobmlezbqjbmsmhjwgi.supabase.co',
+                    key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjb2JtbGV6YnFqYm1zbWhqd2dpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjE4NDQyNTAsImV4cCI6MjAzNzQyMDI1MH0.cEBqPURjQXjJqQUZP6tFKTYTRVSPGIBNfLt8WgA8PUw',
+                    table: 'admin_notes'
+                },
+                {
+                    name: 'Main Database (atkfcwdmmwayzyixlpum)',
+                    url: 'https://atkfcwdmmwayzyixlpum.supabase.co',
+                    key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI',
+                    table: 'notes'
+                }
+            ];
+            
+            for (const config of configs) {
+                results.innerHTML += `<div class="test"><h2>Testing ${config.name}</h2></div>`;
+                
+                try {
+                    // Test with Supabase client
+                    const { createClient } = window.supabase;
+                    const supabase = createClient(config.url, config.key);
+                    
+                    // Test connection
+                    results.innerHTML += '<div>Testing connection...</div>';
+                    const { data: testData, error: testError } = await supabase
+                        .from(config.table)
+                        .select('count')
+                        .limit(1);
+                    
+                    if (testError) {
+                        results.innerHTML += `<div class="error">❌ Connection test failed: ${testError.message}</div>`;
+                        results.innerHTML += `<pre>${JSON.stringify(testError, null, 2)}</pre>`;
+                    } else {
+                        results.innerHTML += '<div class="success">✅ Connection successful!</div>';
+                    }
+                    
+                    // Try to fetch notes
+                    results.innerHTML += '<div>Fetching notes for user_id = default-user...</div>';
+                    const { data, error } = await supabase
+                        .from(config.table)
+                        .select('*')
+                        .eq('user_id', 'default-user')
+                        .order('created_at', { ascending: false });
+                    
+                    if (error) {
+                        results.innerHTML += `<div class="error">❌ Error fetching notes: ${error.message}</div>`;
+                        
+                        // If table doesn't exist, try admin_notes
+                        if (error.message.includes('does not exist') && config.table === 'notes') {
+                            results.innerHTML += '<div>Trying admin_notes table...</div>';
+                            const { data: adminData, error: adminError } = await supabase
+                                .from('admin_notes')
+                                .select('*')
+                                .eq('user_id', 'default-user')
+                                .order('created_at', { ascending: false });
+                            
+                            if (!adminError && adminData) {
+                                results.innerHTML += `<div class="success">✅ Found ${adminData.length} notes in admin_notes table!</div>`;
+                                adminData.slice(0, 3).forEach(note => {
+                                    results.innerHTML += `<div class="note">
+                                        <strong>${note.title || 'Untitled'}</strong><br>
+                                        ${note.content ? note.content.substring(0, 100) + '...' : 'No content'}
+                                    </div>`;
+                                });
+                            }
+                        }
+                    } else {
+                        results.innerHTML += `<div class="success">✅ Found ${data.length} notes!</div>`;
+                        
+                        if (data.length > 0) {
+                            data.slice(0, 3).forEach(note => {
+                                results.innerHTML += `<div class="note">
+                                    <strong>${note.title || 'Untitled'}</strong><br>
+                                    ${note.content ? note.content.substring(0, 100) + '...' : 'No content'}
+                                </div>`;
+                            });
+                        }
+                    }
+                    
+                    // Also check for other user IDs
+                    results.innerHTML += '<div>Checking for all user IDs in this table...</div>';
+                    const { data: allUsers, error: allError } = await supabase
+                        .from(config.table)
+                        .select('user_id')
+                        .order('created_at', { ascending: false })
+                        .limit(20);
+                    
+                    if (!allError && allUsers) {
+                        const uniqueUsers = [...new Set(allUsers.map(u => u.user_id))];
+                        results.innerHTML += `<div>Found notes for users: ${uniqueUsers.join(', ')}</div>`;
+                    }
+                    
+                } catch (error) {
+                    results.innerHTML += `<div class="error">❌ Exception: ${error.message}</div>`;
+                    results.innerHTML += `<pre>${error.stack}</pre>`;
+                }
+                
+                results.innerHTML += '<hr>';
+            }
+            
+            // Also test if we can access the mobile app directly
+            results.innerHTML += '<div class="test"><h2>Testing Mobile App Direct Access</h2></div>';
+            try {
+                const mobileResponse = await fetch('https://bewell-staff-mobile.netlify.app/');
+                results.innerHTML += `<div class="success">✅ Mobile app is accessible (status: ${mobileResponse.status})</div>`;
+            } catch (e) {
+                results.innerHTML += `<div class="error">❌ Cannot access mobile app: ${e.message}</div>`;
+            }
+        }
+        
+        testAllDatabases();
+    </script>
+</body>
+</html>

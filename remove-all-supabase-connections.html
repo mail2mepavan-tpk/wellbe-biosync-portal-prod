@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Remove ALL Supabase Connections</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #1a1a1a;
+            color: #fff;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: #2a2a2a;
+            padding: 30px;
+            border-radius: 10px;
+        }
+        h1 { color: #ff6b6b; }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #333;
+            border-radius: 8px;
+        }
+        button {
+            background: #ff6b6b;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px;
+        }
+        button:hover { background: #ff5252; }
+        .code {
+            background: #1a1a1a;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            overflow-x: auto;
+        }
+        .success { color: #4CAF50; }
+        .error { color: #ff6b6b; }
+        .warning { color: #FFC107; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔥 Remove ALL Supabase Connections</h1>
+        
+        <div class="section">
+            <h2>The REAL Problem Found:</h2>
+            <ul>
+                <li>Your delete function STILL syncs to cloud (lines 4895-4914)</li>
+                <li>Another browser/device with old code is pushing data back</li>
+                <li>Multiple systems are making independent Supabase connections</li>
+                <li>Activity logger, auth, notifications - all connecting separately</li>
+            </ul>
+        </div>
+        
+        <div class="section">
+            <h2>What This Fix Does:</h2>
+            <ol>
+                <li>Blocks ALL Supabase connections at the network level</li>
+                <li>Replaces the delete function with local-only version</li>
+                <li>Disables activity logging to Supabase</li>
+                <li>Prevents auth system from checking cloud</li>
+                <li>Stops all notification systems</li>
+            </ol>
+        </div>
+        
+        <button onclick="blockAllSupabase()">🛑 BLOCK ALL SUPABASE</button>
+        <button onclick="testConnections()">🔍 Test Connections</button>
+        
+        <div id="output" class="section" style="display:none;">
+            <h3>Output:</h3>
+            <div class="code" id="outputContent"></div>
+        </div>
+    </div>
+
+    <script>
+        function log(message, type = '') {
+            const output = document.getElementById('outputContent');
+            const className = type ? `class="${type}"` : '';
+            output.innerHTML += `<div ${className}>${message}</div>`;
+            document.getElementById('output').style.display = 'block';
+        }
+
+        function blockAllSupabase() {
+            log('Starting complete Supabase block...', 'warning');
+            
+            // 1. Override fetch to block Supabase
+            const originalFetch = window.fetch;
+            let blockedCount = 0;
+            
+            window.fetch = function(...args) {
+                const url = args[0];
+                if (typeof url === 'string' && (
+                    url.includes('supabase.co') || 
+                    url.includes('atkfcwdmmwayzyixlpum') ||
+                    url.includes('netlify/functions/checkin-sync') ||
+                    url.includes('netlify/functions/checkin-deleted')
+                )) {
+                    blockedCount++;
+                    log(`🚫 BLOCKED Supabase call #${blockedCount}: ${url}`, 'error');
+                    return Promise.reject(new Error('Supabase blocked'));
+                }
+                return originalFetch.apply(this, args);
+            };
+            log('✅ Fetch interceptor installed', 'success');
+            
+            // 2. Override XMLHttpRequest
+            const XHR = XMLHttpRequest.prototype;
+            const originalOpen = XHR.open;
+            const originalSend = XHR.send;
+            
+            XHR.open = function(method, url) {
+                this._url = url;
+                this._method = method;
+                return originalOpen.apply(this, arguments);
+            };
+            
+            XHR.send = function() {
+                if (this._url && (
+                    this._url.includes('supabase.co') || 
+                    this._url.includes('atkfcwdmmwayzyixlpum')
+                )) {
+                    log(`🚫 BLOCKED XHR: ${this._method} ${this._url}`, 'error');
+                    return;
+                }
+                return originalSend.apply(this, arguments);
+            };
+            log('✅ XHR interceptor installed', 'success');
+            
+            // 3. Replace delete function with local-only
+            window.deletePatient = function(patientId) {
+                log(`Deleting patient ${patientId} locally ONLY`, 'warning');
+                
+                const confirmDelete = confirm('Delete this patient? (Local only - no sync)');
+                if (!confirmDelete) return;
+                
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const index = allCheckins.findIndex(c => String(c.id) === String(patientId));
+                
+                if (index !== -1) {
+                    const patient = allCheckins[index];
+                    allCheckins.splice(index, 1);
+                    localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                    
+                    const deletedToday = JSON.parse(localStorage.getItem('deletedToday') || '[]');
+                    deletedToday.push({
+                        id: String(patientId),
+                        name: patient.name,
+                        deletedAt: new Date().toISOString()
+                    });
+                    localStorage.setItem('deletedToday', JSON.stringify(deletedToday));
+                    
+                    log(`✅ Patient deleted locally: ${patient.name}`, 'success');
+                    
+                    if (typeof loadCheckins === 'function') {
+                        loadCheckins();
+                    }
+                    
+                    alert('Patient deleted (local only - no cloud sync)');
+                }
+            };
+            log('✅ Delete function replaced with local-only version', 'success');
+            
+            // 4. Disable all known sync objects
+            const syncObjects = [
+                'enhancedFrontDeskSync',
+                'dropboxSync', 
+                'checkinCloudSync',
+                'supabase',
+                'BeWellConfig.api.supabase'
+            ];
+            
+            syncObjects.forEach(path => {
+                try {
+                    const parts = path.split('.');
+                    let obj = window;
+                    for (let i = 0; i < parts.length - 1; i++) {
+                        if (obj[parts[i]]) obj = obj[parts[i]];
+                        else return;
+                    }
+                    obj[parts[parts.length - 1]] = null;
+                    log(`✅ Disabled ${path}`, 'success');
+                } catch (e) {}
+            });
+            
+            // 5. Set all flags
+            const flags = [
+                'LOCAL_ONLY_MODE',
+                'DISABLE_CLOUD_SYNC',
+                'DISABLE_ALL_SUPABASE',
+                'NO_ACTIVITY_LOGGING',
+                'NO_AUTH_CHECKS',
+                'NO_NOTIFICATIONS'
+            ];
+            
+            flags.forEach(flag => {
+                localStorage.setItem(flag, 'true');
+            });
+            log(`✅ Set ${flags.length} blocking flags`, 'success');
+            
+            // 6. Monitor for 10 seconds
+            log('', '');
+            log('⏱️ Monitoring for blocked connections for 10 seconds...', 'warning');
+            
+            setTimeout(() => {
+                log('', '');
+                log(`🎯 Complete! Blocked ${blockedCount} Supabase attempts`, 'success');
+                log('', '');
+                log('NEXT STEPS:', 'warning');
+                log('1. Refresh the Front Desk Dashboard', 'warning');
+                log('2. Delete a test patient', 'warning');
+                log('3. Wait 5 minutes', 'warning');
+                log('4. If patient returns, another device is syncing', 'warning');
+            }, 10000);
+        }
+        
+        function testConnections() {
+            log('Testing for active Supabase connections...', 'warning');
+            
+            // Check localStorage flags
+            const flags = ['LOCAL_ONLY_MODE', 'DISABLE_CLOUD_SYNC', 'cloudSyncDisabled'];
+            flags.forEach(flag => {
+                const value = localStorage.getItem(flag);
+                log(`${flag}: ${value || 'NOT SET'}`, value === 'true' ? 'success' : 'error');
+            });
+            
+            // Check for sync objects
+            log('', '');
+            log('Checking for sync objects:', 'warning');
+            const objects = ['enhancedFrontDeskSync', 'dropboxSync', 'supabase'];
+            objects.forEach(obj => {
+                const exists = window[obj] !== undefined && window[obj] !== null;
+                log(`window.${obj}: ${exists ? '❌ EXISTS' : '✅ NULL'}`, exists ? 'error' : 'success');
+            });
+            
+            // Try a test fetch
+            log('', '');
+            log('Testing Supabase connection...', 'warning');
+            fetch('https://atkfcwdmmwayzyixlpum.supabase.co/rest/v1/test')
+                .then(() => log('❌ Supabase connection ACTIVE', 'error'))
+                .catch(() => log('✅ Supabase connection BLOCKED', 'success'));
+        }
+    </script>
+</body>
+</html>

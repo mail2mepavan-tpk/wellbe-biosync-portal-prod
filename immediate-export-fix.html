@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Immediate Export Fix</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .btn {
+            padding: 15px 30px;
+            margin: 10px;
+            background: #28a745;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 18px;
+        }
+        .btn:hover {
+            opacity: 0.9;
+        }
+        .status {
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚨 Immediate Export Fix</h1>
+        
+        <div id="status"></div>
+        
+        <button class="btn" onclick="fixExportNow()">
+            Fix Export & Open Daily Entry
+        </button>
+        
+        <div id="result"></div>
+    </div>
+
+    <script>
+        function getToday() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+        
+        function checkStatus() {
+            const today = getToday();
+            const exportData = localStorage.getItem(`accounting_export_${today}`);
+            const finalData = localStorage.getItem(`accounting_final_${today}`);
+            
+            let html = '<h2>Current Status:</h2>';
+            html += '<p>Export data: ' + (exportData ? '✅ Found' : '❌ Missing') + '</p>';
+            html += '<p>Final data: ' + (finalData ? '✅ Found' : '❌ Missing') + '</p>';
+            
+            document.getElementById('status').innerHTML = html;
+        }
+        
+        function fixExportNow() {
+            const today = getToday();
+            const exportKey = `accounting_export_${today}`;
+            const finalKey = `accounting_final_${today}`;
+            
+            // Get export data
+            const exportDataStr = localStorage.getItem(exportKey);
+            
+            if (!exportDataStr) {
+                alert('No export data found! Please go to Export Review first.');
+                return;
+            }
+            
+            try {
+                const exportData = JSON.parse(exportDataStr);
+                
+                // Calculate totals
+                let totalRevenue = 0;
+                let totalTips = 0;
+                let practitionerTotals = {};
+                let serviceBreakdown = {};
+                let paymentMethodTotals = { Cash: 0, Card: 0 };
+                
+                if (exportData.checkins) {
+                    exportData.checkins.forEach(patient => {
+                        if (patient.services) {
+                            patient.services.forEach(service => {
+                                const price = parseFloat(service.price || 0);
+                                const tip = parseFloat(service.tip || 0);
+                                
+                                totalRevenue += price;
+                                totalTips += tip;
+                                
+                                // Practitioner totals
+                                const practitioner = service.practitioner || 'Unassigned';
+                                if (!practitionerTotals[practitioner]) {
+                                    practitionerTotals[practitioner] = 0;
+                                }
+                                practitionerTotals[practitioner] += price + tip;
+                                
+                                // Service breakdown
+                                const serviceName = service.name || 'Unknown';
+                                if (!serviceBreakdown[serviceName]) {
+                                    serviceBreakdown[serviceName] = 0;
+                                }
+                                serviceBreakdown[serviceName] += price;
+                                
+                                // Payment method
+                                const method = patient.paymentMethod || 'Cash';
+                                if (!paymentMethodTotals[method]) {
+                                    paymentMethodTotals[method] = 0;
+                                }
+                                paymentMethodTotals[method] += price + tip;
+                            });
+                        }
+                    });
+                }
+                
+                // Create final data in the format Daily Entry expects
+                const finalData = {
+                    ...exportData,
+                    totalRevenue: totalRevenue,
+                    totalTips: totalTips,
+                    grandTotal: totalRevenue + totalTips,
+                    practitionerTotals: practitionerTotals,
+                    serviceBreakdown: serviceBreakdown,
+                    paymentMethodTotals: paymentMethodTotals,
+                    additionalRevenue: {
+                        cafeSales: 0,
+                        retailSales: 0
+                    },
+                    exportedBy: 'Fix Tool',
+                    exportTime: new Date().toISOString()
+                };
+                
+                // Save to final key
+                localStorage.setItem(finalKey, JSON.stringify(finalData));
+                
+                // Also save archive
+                localStorage.setItem(`accounting_archive_${today}`, JSON.stringify({
+                    ...finalData,
+                    archivedAt: new Date().toISOString()
+                }));
+                
+                // Show success
+                document.getElementById('result').innerHTML = `
+                    <div class="status success">
+                        <h3>✅ Export Fixed!</h3>
+                        <p>Total Revenue: $${totalRevenue.toFixed(2)}</p>
+                        <p>Total Tips: $${totalTips.toFixed(2)}</p>
+                        <p>Grand Total: $${(totalRevenue + totalTips).toFixed(2)}</p>
+                        <p>Opening Daily Entry now...</p>
+                    </div>
+                `;
+                
+                // Open Daily Entry
+                setTimeout(() => {
+                    window.open('/accounting/daily-entry.html', '_blank');
+                }, 1000);
+                
+            } catch (e) {
+                document.getElementById('result').innerHTML = `
+                    <div class="status error">
+                        <h3>❌ Error!</h3>
+                        <p>${e.message}</p>
+                    </div>
+                `;
+            }
+        }
+        
+        // Check status on load
+        checkStatus();
+    </script>
+</body>
+</html>

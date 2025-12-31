@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stripe Reader Test - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #3e5b3d;
+            margin-bottom: 30px;
+        }
+        .status {
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+            font-weight: 500;
+        }
+        .status.info { background: #d1ecf1; color: #0c5460; }
+        .status.success { background: #d4edda; color: #155724; }
+        .status.error { background: #f8d7da; color: #721c24; }
+        .btn {
+            padding: 12px 24px;
+            margin: 10px 5px;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .btn-primary {
+            background: #3e5b3d;
+            color: white;
+        }
+        .btn-primary:hover {
+            background: #2d4a2c;
+        }
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+        select {
+            padding: 10px;
+            font-size: 16px;
+            margin: 10px 0;
+            width: 100%;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .reader-info {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        #log {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+            max-height: 300px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        .log-entry {
+            margin: 5px 0;
+            padding: 5px 0;
+            border-bottom: 1px solid #e0e0e0;
+        }
+        .log-entry.error { color: #dc3545; }
+        .log-entry.success { color: #28a745; }
+        .log-entry.info { color: #17a2b8; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Stripe Reader Connection Test</h1>
+        
+        <div class="status info" id="status">
+            Initializing Stripe Terminal...
+        </div>
+
+        <div>
+            <label>Select Location:</label>
+            <select id="locationSelect">
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+        </div>
+
+        <div id="readerInfo" class="reader-info" style="display: none;">
+            <h3>Connected Reader</h3>
+            <div id="readerDetails"></div>
+        </div>
+
+        <div style="margin-top: 20px;">
+            <button class="btn btn-primary" onclick="discoverReaders()" id="discoverBtn">
+                Discover Readers
+            </button>
+            <button class="btn btn-primary" onclick="testPayment()" id="paymentBtn" style="display: none;">
+                Test $1.00 Payment
+            </button>
+            <button class="btn btn-secondary" onclick="disconnect()" id="disconnectBtn" style="display: none;">
+                Disconnect
+            </button>
+        </div>
+
+        <div id="log">
+            <strong>Activity Log:</strong>
+        </div>
+    </div>
+
+    <script src="https://js.stripe.com/v3/"></script>
+    <script src="https://js.stripe.com/terminal/v1/"></script>
+    <script>
+        let stripe = null;
+        let terminal = null;
+        let connectedReader = null;
+        
+        // Get Stripe public key
+        async function getStripeKey() {
+            try {
+                const response = await fetch('/.netlify/functions/get-stripe-public-key');
+                const data = await response.json();
+                return data.publicKey;
+            } catch (error) {
+                log('Failed to get Stripe key: ' + error.message, 'error');
+                return null;
+            }
+        }
+
+        // Initialize
+        async function init() {
+            log('Initializing Stripe Terminal...', 'info');
+            
+            const stripeKey = await getStripeKey();
+            if (!stripeKey) {
+                updateStatus('Failed to initialize - missing Stripe key', 'error');
+                return;
+            }
+
+            stripe = Stripe(stripeKey);
+            terminal = stripe.terminal.create({
+                onFetchConnectionToken: fetchConnectionToken,
+                onUnexpectedReaderDisconnect: unexpectedDisconnect,
+            });
+
+            log('Stripe Terminal initialized successfully', 'success');
+            updateStatus('Ready to discover readers', 'success');
+        }
+
+        // Fetch connection token
+        async function fetchConnectionToken() {
+            const location = document.getElementById('locationSelect').value;
+            log(`Fetching connection token for ${location}...`, 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ location })
+                });
+                
+                const data = await response.json();
+                log('Connection token received', 'success');
+                return data.secret;
+            } catch (error) {
+                log('Failed to fetch connection token: ' + error.message, 'error');
+                throw error;
+            }
+        }
+
+        // Discover readers
+        async function discoverReaders() {
+            const btn = document.getElementById('discoverBtn');
+            btn.disabled = true;
+            btn.textContent = 'Discovering...';
+            
+            updateStatus('Discovering readers...', 'info');
+            log('Starting reader discovery...', 'info');
+            
+            try {
+                const discoverResult = await terminal.discoverReaders({
+                    simulated: false,
+                    location: document.getElementById('locationSelect').value
+                });
+                
+                if (discoverResult.error) {
+                    throw new Error(discoverResult.error.message);
+                }
+                
+                const readers = discoverResult.discoveredReaders;
+                log(`Found ${readers.length} reader(s)`, 'info');
+                
+                if (readers.length === 0) {
+                    updateStatus('No readers found. Make sure your reader is powered on and registered.', 'error');
+                    btn.disabled = false;
+                    btn.textContent = 'Discover Readers';
+                    return;
+                }
+                
+                // Connect to first reader
+                const reader = readers[0];
+                log(`Connecting to reader: ${reader.label} (${reader.id})`, 'info');
+                updateStatus(`Connecting to ${reader.label}...`, 'info');
+                
+                const connectResult = await terminal.connectReader(reader);
+                
+                if (connectResult.error) {
+                    throw new Error(connectResult.error.message);
+                }
+                
+                connectedReader = connectResult.reader;
+                log(`Connected to reader: ${connectedReader.label}`, 'success');
+                updateStatus(`Connected to ${connectedReader.label}`, 'success');
+                showReaderInfo(connectedReader);
+                
+                document.getElementById('paymentBtn').style.display = 'inline-block';
+                document.getElementById('disconnectBtn').style.display = 'inline-block';
+                btn.style.display = 'none';
+                
+            } catch (error) {
+                log('Discovery/connection failed: ' + error.message, 'error');
+                updateStatus('Failed: ' + error.message, 'error');
+                btn.disabled = false;
+                btn.textContent = 'Discover Readers';
+            }
+        }
+
+        // Test payment
+        async function testPayment() {
+            if (!connectedReader) {
+                log('No reader connected', 'error');
+                return;
+            }
+            
+            const btn = document.getElementById('paymentBtn');
+            btn.disabled = true;
+            btn.textContent = 'Processing...';
+            
+            try {
+                log('Creating payment intent...', 'info');
+                updateStatus('Creating payment...', 'info');
+                
+                // Create payment intent
+                const response = await fetch('/.netlify/functions/create-payment-intent', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        amount: 100, // $1.00 in cents
+                        currency: 'usd',
+                        payment_method_types: ['card_present'],
+                        capture_method: 'automatic',
+                        metadata: {
+                            type: 'reader_test',
+                            location: document.getElementById('locationSelect').value
+                        }
+                    })
+                });
+                
+                const { clientSecret, error } = await response.json();
+                if (error) throw new Error(error);
+                
+                log('Collecting payment method...', 'info');
+                updateStatus('Present card to reader...', 'info');
+                
+                // Collect payment method
+                const result = await terminal.collectPaymentMethod(clientSecret);
+                
+                if (result.error) {
+                    throw new Error(result.error.message);
+                }
+                
+                log('Processing payment...', 'info');
+                updateStatus('Processing payment...', 'info');
+                
+                // Process payment
+                const processResult = await terminal.processPayment(result.paymentIntent);
+                
+                if (processResult.error) {
+                    throw new Error(processResult.error.message);
+                }
+                
+                if (processResult.paymentIntent.status === 'succeeded') {
+                    log('Payment successful!', 'success');
+                    updateStatus('Payment successful! ($1.00 charged)', 'success');
+                } else {
+                    log('Payment status: ' + processResult.paymentIntent.status, 'info');
+                    updateStatus('Payment ' + processResult.paymentIntent.status, 'info');
+                }
+                
+            } catch (error) {
+                log('Payment failed: ' + error.message, 'error');
+                updateStatus('Payment failed: ' + error.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Test $1.00 Payment';
+            }
+        }
+
+        // Disconnect reader
+        async function disconnect() {
+            if (!connectedReader) return;
+            
+            log('Disconnecting reader...', 'info');
+            await terminal.disconnectReader();
+            
+            connectedReader = null;
+            document.getElementById('readerInfo').style.display = 'none';
+            document.getElementById('paymentBtn').style.display = 'none';
+            document.getElementById('disconnectBtn').style.display = 'none';
+            document.getElementById('discoverBtn').style.display = 'inline-block';
+            document.getElementById('discoverBtn').disabled = false;
+            document.getElementById('discoverBtn').textContent = 'Discover Readers';
+            
+            updateStatus('Disconnected', 'info');
+            log('Reader disconnected', 'success');
+        }
+
+        // Handle unexpected disconnect
+        function unexpectedDisconnect() {
+            log('Reader disconnected unexpectedly', 'error');
+            updateStatus('Reader disconnected unexpectedly', 'error');
+            disconnect();
+        }
+
+        // Show reader info
+        function showReaderInfo(reader) {
+            const info = document.getElementById('readerInfo');
+            const details = document.getElementById('readerDetails');
+            
+            details.innerHTML = `
+                <p><strong>Label:</strong> ${reader.label || 'Unknown'}</p>
+                <p><strong>ID:</strong> ${reader.id}</p>
+                <p><strong>Type:</strong> ${reader.device_type}</p>
+                <p><strong>Status:</strong> ${reader.status}</p>
+                <p><strong>Serial:</strong> ${reader.serial_number || 'N/A'}</p>
+                <p><strong>Battery:</strong> ${reader.battery_level ? reader.battery_level + '%' : 'N/A'}</p>
+            `;
+            
+            info.style.display = 'block';
+        }
+
+        // Update status message
+        function updateStatus(message, type) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = 'status ' + type;
+        }
+
+        // Log activity
+        function log(message, type = 'info') {
+            const logDiv = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry ' + type;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Direct Assignment Test</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #1e1e1e;
+            color: #fff;
+        }
+        .success { color: #58ff58; }
+        .error { color: #ff5858; }
+        .info { color: #58a6ff; }
+    </style>
+</head>
+<body>
+    <h1>Direct Assignment Test</h1>
+    <div id="output"></div>
+
+    <script>
+        const supabaseUrl = 'https://rkoqgdveaztoozpuchep.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJrb3FnZHZlYXp0b296cHVjaGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzE4OTcxODMsImV4cCI6MjA0NzQ3MzE4M30.0TW-mj5t-dMLinFxx5mjL6O9_d5BU3lNVJyOHhtv52o5Q';
+        const supabase = supabase.createClient(supabaseUrl, supabaseKey);
+
+        const output = document.getElementById('output');
+        
+        function log(msg, type = 'info') {
+            output.innerHTML += `<div class="${type}">${msg}</div>`;
+        }
+
+        async function test() {
+            log('Starting direct assignment test...');
+
+            // Step 1: Get Acai Bowl
+            const { data: acaiItem, error: e1 } = await supabase
+                .from('cafe_items')
+                .select('id, name')
+                .like('name', '%Acai%')
+                .single();
+
+            if (e1) {
+                log(`Error finding Acai item: ${e1.message}`, 'error');
+                return;
+            }
+
+            log(`Found item: ${acaiItem.name} (ID: ${acaiItem.id})`, 'success');
+
+            // Step 2: Check raw assignments with is_active filter
+            const { data: activeAssignments, error: e2 } = await supabase
+                .from('cafe_item_modifier_groups')
+                .select('*')
+                .eq('item_id', acaiItem.id)
+                .eq('is_active', true);
+
+            if (e2) {
+                log(`Error checking active assignments: ${e2.message}`, 'error');
+            } else {
+                log(`Active assignments (is_active=true): ${activeAssignments?.length || 0}`, 
+                    activeAssignments?.length > 0 ? 'success' : 'error');
+                if (activeAssignments?.length > 0) {
+                    log(`Active IDs: ${activeAssignments.map(a => a.modifier_group_id).join(', ')}`);
+                }
+            }
+
+            // Step 3: Check ALL assignments (no is_active filter)
+            const { data: allAssignments, error: e3 } = await supabase
+                .from('cafe_item_modifier_groups')
+                .select('*')
+                .eq('item_id', acaiItem.id);
+
+            if (!e3) {
+                log(`ALL assignments (no filter): ${allAssignments?.length || 0}`, 
+                    allAssignments?.length > 0 ? 'success' : 'info');
+                
+                if (allAssignments?.length > 0) {
+                    log('\nAssignment details:');
+                    allAssignments.forEach(a => {
+                        log(`- Group ID: ${a.modifier_group_id}, is_active: ${a.is_active}, sort: ${a.sort_order || 'null'}`);
+                    });
+                }
+            }
+
+            // Step 4: Try the exact query the API uses
+            const itemIds = [acaiItem.id];
+            log('\n--- Testing API Query ---');
+            
+            try {
+                const { data: linkData, error: linkError } = await supabase
+                    .from('cafe_item_modifier_groups')
+                    .select('*')
+                    .in('item_id', itemIds)
+                    .eq('is_active', true);
+                
+                if (linkError) {
+                    log(`API query error: ${linkError.message}`, 'error');
+                } else {
+                    log(`API query results: ${linkData?.length || 0} records`, 
+                        linkData?.length > 0 ? 'success' : 'error');
+                    
+                    if (linkData && linkData.length > 0) {
+                        const filtered = linkData.filter(link => link.item_id === acaiItem.id);
+                        log(`Filtered for Acai: ${filtered.length} records`);
+                        log(`Group IDs: ${filtered.map(f => f.modifier_group_id).join(', ')}`);
+                    }
+                }
+            } catch (err) {
+                log(`API query exception: ${err.message}`, 'error');
+            }
+
+            // Step 5: Check if the is_active column exists
+            const { data: columns, error: e4 } = await supabase
+                .from('cafe_item_modifier_groups')
+                .select('*')
+                .limit(0);
+
+            log('\n--- Schema Check ---');
+            if (!e4 && columns !== null) {
+                log('Table exists and is accessible', 'success');
+                
+                // Try a simple query
+                const { data: simpleTest, error: e5 } = await supabase
+                    .from('cafe_item_modifier_groups')
+                    .select('item_id, modifier_group_id, is_active')
+                    .eq('item_id', acaiItem.id);
+                    
+                if (e5) {
+                    log(`Column test error: ${e5.message}`, 'error');
+                    log('The is_active column might not exist!', 'error');
+                } else {
+                    log(`Simple query success: ${simpleTest?.length || 0} rows`, 'success');
+                }
+            }
+        }
+
+        test();
+    </script>
+</body>
+</html>

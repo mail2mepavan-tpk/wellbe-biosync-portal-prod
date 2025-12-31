@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check-in Sync Monitor - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #0f1419;
+            color: white;
+            padding: 20px;
+            margin: 0;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            color: #A47C5B;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+        
+        .status-active {
+            background: #22c55e;
+        }
+        
+        .status-inactive {
+            background: #ef4444;
+        }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .panel {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(164, 124, 91, 0.3);
+            border-radius: 8px;
+            padding: 20px;
+        }
+        
+        .panel h2 {
+            color: #A47C5B;
+            margin-top: 0;
+        }
+        
+        .event-log {
+            max-height: 400px;
+            overflow-y: auto;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 10px;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+        }
+        
+        .event {
+            padding: 5px;
+            margin-bottom: 5px;
+            border-radius: 3px;
+        }
+        
+        .event-add {
+            background: rgba(34, 197, 94, 0.2);
+            border-left: 3px solid #22c55e;
+        }
+        
+        .event-update {
+            background: rgba(59, 130, 246, 0.2);
+            border-left: 3px solid #3b82f6;
+        }
+        
+        .event-delete {
+            background: rgba(239, 68, 68, 0.2);
+            border-left: 3px solid #ef4444;
+        }
+        
+        .event-sync {
+            background: rgba(245, 158, 11, 0.2);
+            border-left: 3px solid #f59e0b;
+        }
+        
+        .timestamp {
+            color: #9ca3af;
+            font-size: 0.8rem;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .stat-box {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 15px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        
+        .stat-value {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #A47C5B;
+        }
+        
+        .stat-label {
+            font-size: 0.9rem;
+            color: #9ca3af;
+        }
+        
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        
+        button:hover {
+            background: #8B6342;
+        }
+        
+        .location-filter {
+            display: inline-flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .location-btn {
+            padding: 8px 16px;
+            border: 1px solid rgba(164, 124, 91, 0.5);
+            background: transparent;
+            color: #A47C5B;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        
+        .location-btn.active {
+            background: #A47C5B;
+            color: white;
+        }
+        
+        .patient-preview {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 10px;
+            border-radius: 6px;
+            margin-top: 10px;
+        }
+        
+        .sync-issue {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid #ef4444;
+            padding: 10px;
+            border-radius: 6px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>
+            <span id="statusIndicator" class="status-indicator status-inactive"></span>
+            Be Well Check-in Sync Monitor
+        </h1>
+        
+        <div class="location-filter">
+            <button class="location-btn active" onclick="setLocationFilter('all')">All Locations</button>
+            <button class="location-btn" onclick="setLocationFilter('Birmingham')">Birmingham</button>
+            <button class="location-btn" onclick="setLocationFilter('Berkley')">Berkley</button>
+            <button class="location-btn" onclick="setLocationFilter('UWM')">UWM</button>
+        </div>
+        
+        <div class="stats-grid">
+            <div class="stat-box">
+                <div class="stat-value" id="totalEvents">0</div>
+                <div class="stat-label">Total Events</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-value" id="checkinsToday">0</div>
+                <div class="stat-label">Check-ins Today</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-value" id="lastSync">Never</div>
+                <div class="stat-label">Last Sync</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-value" id="syncErrors">0</div>
+                <div class="stat-label">Sync Errors</div>
+            </div>
+        </div>
+        
+        <div class="grid">
+            <div class="panel">
+                <h2>📥 Live Storage Events</h2>
+                <button onclick="clearEventLog()">Clear Log</button>
+                <button onclick="pauseMonitoring()" id="pauseBtn">Pause</button>
+                <div class="event-log" id="eventLog">
+                    <div class="event event-sync">
+                        <span class="timestamp">Starting monitor...</span>
+                        Waiting for storage events...
+                    </div>
+                </div>
+            </div>
+            
+            <div class="panel">
+                <h2>🔍 Recent Check-ins</h2>
+                <button onclick="refreshCheckins()">Refresh</button>
+                <button onclick="testSync()">Test Sync</button>
+                <div id="recentCheckins">
+                    <div class="patient-preview">Loading...</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="panel">
+            <h2>⚠️ Sync Issues</h2>
+            <div id="syncIssues">
+                <p style="color: #9ca3af;">No sync issues detected</p>
+            </div>
+        </div>
+        
+        <div class="panel">
+            <h2>🛠️ Debug Tools</h2>
+            <button onclick="simulateCheckin()">Simulate Check-in</button>
+            <button onclick="analyzeSyncHealth()">Analyze Sync Health</button>
+            <button onclick="forceCloudSync()">Force Cloud Sync</button>
+            <button onclick="showBroadcastKeys()">Show Broadcast Keys</button>
+        </div>
+    </div>
+    
+    <script>
+        let monitoring = true;
+        let eventCount = 0;
+        let syncErrors = 0;
+        let locationFilter = 'all';
+        let lastEventTime = null;
+        
+        // Monitor localStorage changes
+        window.addEventListener('storage', function(e) {
+            if (!monitoring) return;
+            
+            const now = new Date();
+            const timestamp = now.toLocaleTimeString();
+            eventCount++;
+            
+            // Update status indicator
+            document.getElementById('statusIndicator').className = 'status-indicator status-active';
+            setTimeout(() => {
+                document.getElementById('statusIndicator').className = 'status-indicator status-inactive';
+            }, 1000);
+            
+            // Log event
+            let eventType = 'update';
+            let eventClass = 'event-update';
+            let eventData = '';
+            
+            if (e.key && e.key.startsWith('broadcast_')) {
+                eventType = 'sync';
+                eventClass = 'event-sync';
+                try {
+                    const data = JSON.parse(e.newValue);
+                    eventData = ` - ${data.type} from ${data.source || 'unknown'}`;
+                } catch (err) {
+                    eventData = ' - broadcast event';
+                }
+            } else if (e.key === 'allCheckins') {
+                try {
+                    const oldData = e.oldValue ? JSON.parse(e.oldValue) : [];
+                    const newData = e.newValue ? JSON.parse(e.newValue) : [];
+                    
+                    if (newData.length > oldData.length) {
+                        eventType = 'add';
+                        eventClass = 'event-add';
+                        const added = newData.length - oldData.length;
+                        eventData = ` - ${added} patient(s) added`;
+                    } else if (newData.length < oldData.length) {
+                        eventType = 'delete';
+                        eventClass = 'event-delete';
+                        const removed = oldData.length - newData.length;
+                        eventData = ` - ${removed} patient(s) removed`;
+                    } else {
+                        eventData = ' - patient data updated';
+                    }
+                } catch (err) {
+                    eventData = ' - data parse error';
+                    syncErrors++;
+                }
+            } else if (e.key === 'deletedToday') {
+                eventType = 'delete';
+                eventClass = 'event-delete';
+                eventData = ' - patient marked as deleted';
+            }
+            
+            const eventLog = document.getElementById('eventLog');
+            const eventDiv = document.createElement('div');
+            eventDiv.className = `event ${eventClass}`;
+            eventDiv.innerHTML = `
+                <span class="timestamp">${timestamp}</span>
+                ${e.key || 'unknown'}${eventData}
+            `;
+            
+            eventLog.insertBefore(eventDiv, eventLog.firstChild);
+            
+            // Keep only last 100 events
+            while (eventLog.children.length > 100) {
+                eventLog.removeChild(eventLog.lastChild);
+            }
+            
+            // Update stats
+            updateStats();
+            
+            // Refresh checkins if relevant
+            if (e.key === 'allCheckins' || e.key === 'latest_checkin') {
+                refreshCheckins();
+            }
+            
+            lastEventTime = now;
+        });
+        
+        function updateStats() {
+            document.getElementById('totalEvents').textContent = eventCount;
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            const todayCheckins = allCheckins.filter(c => (c.dateIn || c.date_in) === today);
+            document.getElementById('checkinsToday').textContent = todayCheckins.length;
+            
+            if (lastEventTime) {
+                const secondsAgo = Math.floor((new Date() - lastEventTime) / 1000);
+                if (secondsAgo < 60) {
+                    document.getElementById('lastSync').textContent = `${secondsAgo}s ago`;
+                } else {
+                    document.getElementById('lastSync').textContent = `${Math.floor(secondsAgo / 60)}m ago`;
+                }
+            }
+            
+            document.getElementById('syncErrors').textContent = syncErrors;
+        }
+        
+        function refreshCheckins() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            let todayCheckins = allCheckins.filter(c => (c.dateIn || c.date_in) === today);
+            
+            // Apply location filter
+            if (locationFilter !== 'all') {
+                todayCheckins = todayCheckins.filter(c => c.location === locationFilter);
+            }
+            
+            // Sort by time (most recent first)
+            todayCheckins.sort((a, b) => {
+                const timeA = new Date(`${today} ${a.timeIn || a.time_in}`);
+                const timeB = new Date(`${today} ${b.timeIn || b.time_in}`);
+                return timeB - timeA;
+            });
+            
+            const container = document.getElementById('recentCheckins');
+            container.innerHTML = '';
+            
+            if (todayCheckins.length === 0) {
+                container.innerHTML = '<div class="patient-preview">No check-ins today</div>';
+                return;
+            }
+            
+            // Show last 5 check-ins
+            todayCheckins.slice(0, 5).forEach(checkin => {
+                const div = document.createElement('div');
+                div.className = 'patient-preview';
+                div.innerHTML = `
+                    <strong>${checkin.name || checkin.patient_name}</strong> - ${checkin.phone}<br>
+                    ${checkin.timeIn || checkin.time_in} | ${checkin.location} | ${checkin.status}<br>
+                    Service: ${checkin.reason} ${checkin.subReason ? '+ ' + checkin.subReason : ''}<br>
+                    <small>ID: ${checkin.id}</small>
+                `;
+                container.appendChild(div);
+            });
+            
+            // Check for sync issues
+            checkSyncIssues(todayCheckins);
+        }
+        
+        function checkSyncIssues(checkins) {
+            const issues = [];
+            const locationCounts = {};
+            
+            checkins.forEach(checkin => {
+                // Check for missing location
+                if (!checkin.location || checkin.location === 'undefined') {
+                    issues.push(`Missing location: ${checkin.name || checkin.patient_name}`);
+                }
+                
+                // Check for invalid location
+                const validLocations = ['Birmingham', 'Berkley', 'UWM'];
+                if (checkin.location && !validLocations.includes(checkin.location)) {
+                    issues.push(`Invalid location "${checkin.location}": ${checkin.name || checkin.patient_name}`);
+                }
+                
+                // Count by location
+                const loc = checkin.location || 'Unknown';
+                locationCounts[loc] = (locationCounts[loc] || 0) + 1;
+            });
+            
+            const issuesContainer = document.getElementById('syncIssues');
+            if (issues.length > 0) {
+                issuesContainer.innerHTML = issues.map(issue => 
+                    `<div class="sync-issue">⚠️ ${issue}</div>`
+                ).join('');
+            } else {
+                issuesContainer.innerHTML = '<p style="color: #22c55e;">✅ All check-ins have valid locations</p>';
+            }
+            
+            // Add location summary
+            issuesContainer.innerHTML += '<h4 style="margin-top: 20px;">Location Summary:</h4>';
+            Object.entries(locationCounts).forEach(([loc, count]) => {
+                issuesContainer.innerHTML += `<div>${loc}: ${count} patients</div>`;
+            });
+        }
+        
+        function setLocationFilter(location) {
+            locationFilter = location;
+            document.querySelectorAll('.location-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            refreshCheckins();
+        }
+        
+        function clearEventLog() {
+            document.getElementById('eventLog').innerHTML = '';
+            eventCount = 0;
+            updateStats();
+        }
+        
+        function pauseMonitoring() {
+            monitoring = !monitoring;
+            document.getElementById('pauseBtn').textContent = monitoring ? 'Pause' : 'Resume';
+        }
+        
+        function simulateCheckin() {
+            const testCheckin = {
+                id: Date.now().toString(),
+                name: 'TEST PATIENT',
+                phone: '248-555-' + Math.floor(Math.random() * 10000).toString().padStart(4, '0'),
+                location: ['Birmingham', 'Berkley', 'UWM'][Math.floor(Math.random() * 3)],
+                dateIn: new Date().toLocaleDateString('en-CA'),
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+                status: 'waiting',
+                reason: 'Test Service',
+                firstVisit: 'NO'
+            };
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(testCheckin);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            // Broadcast
+            const broadcastKey = `broadcast_${Date.now()}_test`;
+            localStorage.setItem(broadcastKey, JSON.stringify({
+                type: 'checkin_add',
+                data: testCheckin,
+                timestamp: new Date().toISOString(),
+                source: 'sync_monitor_test'
+            }));
+            
+            setTimeout(() => localStorage.removeItem(broadcastKey), 5000);
+        }
+        
+        function analyzeSyncHealth() {
+            const report = [];
+            
+            // Check localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            report.push(`Total check-ins in storage: ${allCheckins.length}`);
+            
+            // Check for duplicates
+            const idSet = new Set();
+            const duplicates = [];
+            allCheckins.forEach(c => {
+                if (idSet.has(c.id)) {
+                    duplicates.push(c.id);
+                }
+                idSet.add(c.id);
+            });
+            report.push(`Duplicate IDs found: ${duplicates.length}`);
+            
+            // Check broadcast keys
+            const broadcastKeys = [];
+            for (let key in localStorage) {
+                if (key.startsWith('broadcast_')) {
+                    broadcastKeys.push(key);
+                }
+            }
+            report.push(`Active broadcast keys: ${broadcastKeys.length}`);
+            
+            // Check deleted list
+            const deletedToday = JSON.parse(localStorage.getItem('deletedToday') || '[]');
+            report.push(`Patients in deleted list: ${deletedToday.length}`);
+            
+            alert('Sync Health Report:\n\n' + report.join('\n'));
+        }
+        
+        function showBroadcastKeys() {
+            const keys = [];
+            for (let key in localStorage) {
+                if (key.startsWith('broadcast_')) {
+                    try {
+                        const data = JSON.parse(localStorage.getItem(key));
+                        keys.push({
+                            key: key,
+                            type: data.type,
+                            timestamp: data.timestamp,
+                            location: data.location
+                        });
+                    } catch (e) {
+                        keys.push({ key: key, error: 'Parse error' });
+                    }
+                }
+            }
+            
+            console.table(keys);
+            alert(`Found ${keys.length} broadcast keys. Check console for details.`);
+        }
+        
+        function forceCloudSync() {
+            // Trigger cloud sync attempt
+            fetch('/.netlify/functions/checkin-sync-supabase')
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        alert('Cloud sync successful!');
+                    } else {
+                        alert('Cloud sync failed: ' + (data.error || 'Unknown error'));
+                    }
+                })
+                .catch(err => {
+                    alert('Cloud sync error: ' + err.message);
+                });
+        }
+        
+        // Auto-update stats every 5 seconds
+        setInterval(updateStats, 5000);
+        
+        // Initial load
+        updateStats();
+        refreshCheckins();
+    </script>
+</body>
+</html>

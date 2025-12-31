@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Appointment Status System</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test-container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .test-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 6px;
+        }
+        .test-section h2 {
+            color: #6B46C1;
+            margin-bottom: 15px;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+            font-size: 14px;
+        }
+        button:hover {
+            background: #5a3ab3;
+        }
+        .success {
+            color: #22c55e;
+            margin-top: 10px;
+        }
+        .error {
+            color: #ef4444;
+            margin-top: 10px;
+        }
+        .appointment-preview {
+            background: white;
+            padding: 15px;
+            border-radius: 4px;
+            border: 1px solid #e5e7eb;
+            margin-top: 15px;
+        }
+        .appointment-slot {
+            background: #6B46C1;
+            color: white;
+            padding: 8px 12px;
+            border-radius: 4px;
+            display: inline-block;
+            cursor: pointer;
+            position: relative;
+            margin: 5px;
+        }
+        .appointment-slot[data-status="no_show"] { background: #ef4444; }
+        .appointment-slot[data-status="cancelled"] { background: #f97316; }
+        .appointment-slot[data-status="completed"] { background: #6b7280; }
+        
+        .status-icon {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            width: 16px;
+            height: 16px;
+            background: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>Test Appointment Status System</h1>
+        
+        <div class="test-section">
+            <h2>1. Create Test Appointment</h2>
+            <p>First, let's create a test appointment to work with:</p>
+            <button onclick="createTestAppointment()">Create Test Appointment</button>
+            <div id="createResult"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>2. Test Status Modal</h2>
+            <p>Click on the appointment below to open the status update modal:</p>
+            <div id="appointmentPreview"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>3. Check Accounting Integration</h2>
+            <p>After marking an appointment as "No Show" or "Late Cancel", check the accounting queue:</p>
+            <button onclick="checkAccountingQueue()">Check Accounting Queue</button>
+            <div id="accountingResult"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>4. Calendar View</h2>
+            <p>Go to the calendar to see the enhanced time slots and appointment status indicators:</p>
+            <button onclick="window.location.href='/staff/patient-calendar.html'">Open Calendar</button>
+        </div>
+    </div>
+    
+    <script src="js/appointment-status-manager.js"></script>
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+        
+        let testAppointmentId = null;
+        
+        async function createTestAppointment() {
+            const resultDiv = document.getElementById('createResult');
+            
+            try {
+                const now = new Date();
+                const startTime = new Date(now.getTime() + 60 * 60 * 1000); // 1 hour from now
+                const endTime = new Date(startTime.getTime() + 30 * 60 * 1000); // 30 minutes duration
+                
+                const appointmentData = {
+                    patient_id: 'test-patient-' + Date.now(),
+                    start_time: startTime.toISOString(),
+                    end_time: endTime.toISOString(),
+                    service_name: 'Chiropractic',
+                    service_key: 'chiropractic',
+                    provider: 'Test Provider',
+                    location: 'Birmingham',
+                    status: 'scheduled',
+                    meta: {
+                        patient_name: 'Test Patient',
+                        provider_id: 'test-provider-1',
+                        created_by: 'test-user'
+                    }
+                };
+                
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .insert(appointmentData)
+                    .select()
+                    .single();
+                
+                if (error) throw error;
+                
+                testAppointmentId = data.id;
+                resultDiv.innerHTML = '<p class="success">✓ Test appointment created successfully!</p>';
+                
+                // Show appointment preview
+                showAppointmentPreview(data);
+                
+            } catch (error) {
+                console.error('Error creating appointment:', error);
+                resultDiv.innerHTML = `<p class="error">✗ Error: ${error.message}</p>`;
+            }
+        }
+        
+        function showAppointmentPreview(appointment) {
+            const previewDiv = document.getElementById('appointmentPreview');
+            previewDiv.innerHTML = `
+                <div class="appointment-preview">
+                    <div class="appointment-slot" 
+                         data-status="${appointment.status}"
+                         onclick="window.showAppointmentStatusModal('${appointment.id}', '${appointment.status}')">
+                        <div class="appointment-patient">${appointment.meta.patient_name}</div>
+                        <div class="appointment-service">${appointment.service_name}</div>
+                        ${appointment.status !== 'scheduled' ? 
+                            `<div class="status-icon" style="background: ${window.APPOINTMENT_STATUSES[appointment.status].color};">
+                                <i class="fas ${window.APPOINTMENT_STATUSES[appointment.status].icon}" style="color: white; font-size: 10px;"></i>
+                            </div>` : ''}
+                    </div>
+                    <p style="margin-top: 10px; color: #666;">Click the appointment above to update its status</p>
+                </div>
+            `;
+        }
+        
+        function checkAccountingQueue() {
+            const resultDiv = document.getElementById('accountingResult');
+            const todayKey = `checkins_${new Date().toISOString().split('T')[0]}`;
+            const checkins = JSON.parse(localStorage.getItem(todayKey) || '[]');
+            
+            const feeCheckins = checkins.filter(c => c.auto_generated && c.appointment_id);
+            
+            if (feeCheckins.length > 0) {
+                let html = '<h3>Fee Records in Accounting Queue:</h3>';
+                feeCheckins.forEach(checkin => {
+                    html += `
+                        <div style="margin: 10px 0; padding: 10px; background: #f5f5f5; border-radius: 4px;">
+                            <strong>${checkin.patient_name}</strong><br>
+                            Service: ${checkin.services.join(', ')}<br>
+                            Comment: ${checkin.comment}<br>
+                            Time: ${checkin.check_in_time}
+                        </div>
+                    `;
+                });
+                resultDiv.innerHTML = html;
+            } else {
+                resultDiv.innerHTML = '<p>No fee records found in accounting queue. Mark an appointment as "No Show" or "Late Cancel" to generate a fee.</p>';
+            }
+        }
+        
+        // Clean up test appointment on page unload
+        window.addEventListener('beforeunload', async () => {
+            if (testAppointmentId) {
+                await supabase
+                    .from('appointments')
+                    .delete()
+                    .eq('id', testAppointmentId);
+            }
+        });
+    </script>
+</body>
+</html>

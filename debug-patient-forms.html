@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Debug Patient Forms Loading</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .console-log {
+            background: #1e1e1e;
+            color: #fff;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            overflow-x: auto;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .log-entry {
+            margin: 2px 0;
+        }
+        .success { color: #4ade80; }
+        .error { color: #ef4444; }
+        .info { color: #3b82f6; }
+        .warning { color: #fbbf24; }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Debug Patient Forms Loading</h1>
+        <p>This tool will help diagnose why patient forms aren't loading in the Master Patient Database.</p>
+        
+        <button onclick="injectDebugCode()">Inject Debug Code</button>
+        <button onclick="clearConsole()">Clear Console</button>
+        
+        <h3>Instructions:</h3>
+        <ol>
+            <li>Open the Master Patient Database in another tab</li>
+            <li>Click "Inject Debug Code" button above</li>
+            <li>Copy the code shown below</li>
+            <li>Open browser console (F12) in Master Patient Database tab</li>
+            <li>Paste the code and press Enter</li>
+            <li>Try opening a patient modal</li>
+            <li>Watch the console output to see what's happening</li>
+        </ol>
+    </div>
+    
+    <div class="container">
+        <h3>Debug Code to Copy:</h3>
+        <div id="debugCode" class="console-log"></div>
+    </div>
+    
+    <div class="container">
+        <h3>Console Output:</h3>
+        <div id="consoleOutput" class="console-log">
+            <div class="log-entry info">Waiting for debug output...</div>
+        </div>
+    </div>
+
+    <script>
+        const debugCode = `
+// Enhanced Debug Code for Patient Forms Loading
+(function() {
+    console.log('%c[FORMS DEBUG] Injecting debug code...', 'color: #4ade80; font-weight: bold');
+    
+    // Store original console.log
+    const originalConsoleLog = console.log;
+    const originalConsoleError = console.error;
+    
+    // Track all console logs related to forms
+    const formLogs = [];
+    
+    // Override console methods to capture forms-related logs
+    console.log = function(...args) {
+        originalConsoleLog.apply(console, args);
+        const message = args.map(arg => typeof arg === 'object' ? JSON.stringify(arg, null, 2) : arg).join(' ');
+        
+        if (message.includes('forms') || message.includes('Forms') || message.includes('patient-forms') || message.includes('loadPatientForms')) {
+            formLogs.push({ type: 'log', message, time: new Date().toISOString() });
+            window.postMessage({ type: 'FORMS_DEBUG_LOG', data: { type: 'log', message } }, '*');
+        }
+    };
+    
+    console.error = function(...args) {
+        originalConsoleError.apply(console, args);
+        const message = args.map(arg => typeof arg === 'object' ? JSON.stringify(arg, null, 2) : arg).join(' ');
+        
+        if (message.includes('forms') || message.includes('Forms') || message.includes('patient-forms')) {
+            formLogs.push({ type: 'error', message, time: new Date().toISOString() });
+            window.postMessage({ type: 'FORMS_DEBUG_LOG', data: { type: 'error', message } }, '*');
+        }
+    };
+    
+    // Override loadPatientForms to add extensive logging
+    if (window.loadPatientForms) {
+        const originalLoadPatientForms = window.loadPatientForms;
+        window.loadPatientForms = async function(patientId, retryCount = 0) {
+            console.log('%c[FORMS DEBUG] loadPatientForms called', 'color: #3b82f6; font-weight: bold', {
+                patientId,
+                retryCount,
+                timestamp: new Date().toISOString()
+            });
+            
+            // Check container immediately
+            const container = document.getElementById(\`patient-forms-\${patientId}\`);
+            console.log('[FORMS DEBUG] Container check:', {
+                found: !!container,
+                innerHTML: container ? container.innerHTML : 'N/A'
+            });
+            
+            // Track the API call
+            const startTime = Date.now();
+            
+            try {
+                // Log before API call
+                console.log('[FORMS DEBUG] About to call forms API...');
+                
+                // Call original function
+                const result = await originalLoadPatientForms.call(this, patientId, retryCount);
+                
+                // Log after completion
+                const endTime = Date.now();
+                console.log('[FORMS DEBUG] loadPatientForms completed', {
+                    duration: \`\${endTime - startTime}ms\`,
+                    containerAfter: document.getElementById(\`patient-forms-\${patientId}\`)?.innerHTML
+                });
+                
+                return result;
+            } catch (error) {
+                console.error('[FORMS DEBUG] loadPatientForms error:', error);
+                throw error;
+            }
+        };
+    } else {
+        console.error('[FORMS DEBUG] loadPatientForms function not found!');
+    }
+    
+    // Monitor API calls
+    const originalFetch = window.fetch;
+    window.fetch = async function(...args) {
+        const url = args[0];
+        
+        if (url && url.includes('patient-forms-list-unified')) {
+            console.log('%c[FORMS DEBUG] API Call to patient-forms-list-unified', 'color: #fbbf24; font-weight: bold', {
+                url,
+                method: args[1]?.method || 'GET',
+                body: args[1]?.body ? JSON.parse(args[1].body) : null
+            });
+            
+            try {
+                const response = await originalFetch.apply(this, args);
+                const clonedResponse = response.clone();
+                
+                // Log response details
+                clonedResponse.json().then(data => {
+                    console.log('[FORMS DEBUG] API Response:', {
+                        status: response.status,
+                        ok: response.ok,
+                        dataLength: data.forms ? data.forms.length : 0,
+                        data: data
+                    });
+                }).catch(err => {
+                    console.error('[FORMS DEBUG] Error parsing API response:', err);
+                });
+                
+                return response;
+            } catch (error) {
+                console.error('[FORMS DEBUG] API Fetch error:', error);
+                throw error;
+            }
+        }
+        
+        return originalFetch.apply(this, args);
+    };
+    
+    // Monitor DOM changes in patient forms containers
+    const observer = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+            if (mutation.target.id && mutation.target.id.includes('patient-forms-')) {
+                console.log('[FORMS DEBUG] DOM Change in forms container:', {
+                    containerId: mutation.target.id,
+                    type: mutation.type,
+                    addedNodes: mutation.addedNodes.length,
+                    removedNodes: mutation.removedNodes.length,
+                    newContent: mutation.target.innerHTML.substring(0, 100) + '...'
+                });
+            }
+        });
+    });
+    
+    // Start observing when modal opens
+    const originalViewPatient = window.viewPatient;
+    if (originalViewPatient) {
+        window.viewPatient = function(patientId) {
+            console.log('%c[FORMS DEBUG] viewPatient called', 'color: #22c55e; font-weight: bold', { patientId });
+            
+            // Call original
+            const result = originalViewPatient.apply(this, arguments);
+            
+            // Start observing after a delay
+            setTimeout(() => {
+                const container = document.getElementById(\`patient-forms-\${patientId}\`);
+                if (container) {
+                    observer.observe(container, {
+                        childList: true,
+                        subtree: true,
+                        characterData: true
+                    });
+                    console.log('[FORMS DEBUG] Started observing forms container');
+                }
+            }, 500);
+            
+            return result;
+        };
+    }
+    
+    console.log('%c[FORMS DEBUG] Debug code injected successfully!', 'color: #4ade80; font-weight: bold');
+    console.log('[FORMS DEBUG] Available functions:', {
+        loadPatientForms: typeof window.loadPatientForms,
+        viewPatient: typeof window.viewPatient,
+        loadSectionData: typeof window.loadSectionData
+    });
+})();
+`;
+
+        function injectDebugCode() {
+            document.getElementById('debugCode').textContent = debugCode;
+            addLogEntry('Debug code ready to copy!', 'success');
+        }
+        
+        function clearConsole() {
+            document.getElementById('consoleOutput').innerHTML = '<div class="log-entry info">Console cleared. Waiting for new output...</div>';
+        }
+        
+        function addLogEntry(message, type = 'info') {
+            const output = document.getElementById('consoleOutput');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            output.appendChild(entry);
+            output.scrollTop = output.scrollHeight;
+        }
+        
+        // Listen for messages from the debug code
+        window.addEventListener('message', (event) => {
+            if (event.data.type === 'FORMS_DEBUG_LOG') {
+                const { type, message } = event.data.data;
+                addLogEntry(message, type);
+            }
+        });
+        
+        // Initialize
+        injectDebugCode();
+    </script>
+</body>
+</html>

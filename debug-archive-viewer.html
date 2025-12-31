@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Archive Viewer</title>
+</head>
+<body>
+    <h1>Archive Viewer Debug Tool</h1>
+    <button onclick="checkArchives()">Check All Archives</button>
+    <button onclick="checkSpecificDate()">Check Specific Date</button>
+    <button onclick="checkAllKeys()">Show All localStorage Keys</button>
+    <button onclick="testLoadArchive()">Test Load Archive Function</button>
+    
+    <div id="output" style="margin-top: 20px; padding: 20px; background: #f0f0f0; white-space: pre-wrap; font-family: monospace;"></div>
+    
+    <script>
+        function log(message) {
+            const output = document.getElementById('output');
+            output.innerHTML += message + '\n';
+        }
+        
+        function checkArchives() {
+            log('=== Checking All Archives ===');
+            const keys = Object.keys(localStorage);
+            const archiveKeys = keys.filter(k => 
+                k.includes('archive') || 
+                k.includes('accounting') || 
+                k.includes('daily_report')
+            ).sort();
+            
+            log(`Found ${archiveKeys.length} archive-related keys:\n`);
+            
+            archiveKeys.forEach(key => {
+                try {
+                    const data = localStorage.getItem(key);
+                    const parsed = JSON.parse(data);
+                    let count = 0;
+                    
+                    if (Array.isArray(parsed)) {
+                        count = parsed.length;
+                    } else if (parsed.checkins) {
+                        count = parsed.checkins.length;
+                    } else if (parsed.patients) {
+                        count = parsed.patients.length;
+                    } else if (parsed.locations) {
+                        // Count patients in all locations
+                        for (const loc of Object.values(parsed.locations)) {
+                            if (loc.patients) count += loc.patients.length;
+                        }
+                    }
+                    
+                    log(`${key}: ${count} records`);
+                    
+                    // Show structure for accounting_archive keys
+                    if (key.startsWith('accounting_archive_')) {
+                        log(`  Structure: ${JSON.stringify(Object.keys(parsed), null, 2)}`);
+                        if (parsed.checkins) {
+                            log(`  checkins length: ${parsed.checkins.length}`);
+                        }
+                        if (parsed.locations) {
+                            log(`  locations: ${Object.keys(parsed.locations).join(', ')}`);
+                        }
+                    }
+                } catch (e) {
+                    log(`${key}: Error parsing - ${e.message}`);
+                }
+            });
+        }
+        
+        function checkSpecificDate() {
+            const date = prompt('Enter date (YYYY-MM-DD):', '2025-08-05');
+            if (!date) return;
+            
+            log(`\n=== Checking archives for ${date} ===`);
+            
+            const keysToCheck = [
+                `accounting_archive_${date}`,
+                `archive_${date}`,
+                `daily_report_${date}`,
+                `accounting_export_${date}`,
+                `accounting_final_${date}`
+            ];
+            
+            keysToCheck.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        log(`\n${key} exists:`);
+                        log(`  Type: ${Array.isArray(parsed) ? 'Array' : 'Object'}`);
+                        log(`  Keys: ${Object.keys(parsed).join(', ')}`);
+                        
+                        // Show first record as sample
+                        let firstRecord = null;
+                        if (Array.isArray(parsed) && parsed.length > 0) {
+                            firstRecord = parsed[0];
+                        } else if (parsed.checkins && parsed.checkins.length > 0) {
+                            firstRecord = parsed.checkins[0];
+                        } else if (parsed.patients && parsed.patients.length > 0) {
+                            firstRecord = parsed.patients[0];
+                        }
+                        
+                        if (firstRecord) {
+                            log(`  Sample record keys: ${Object.keys(firstRecord).join(', ')}`);
+                        }
+                    } catch (e) {
+                        log(`${key}: Error - ${e.message}`);
+                    }
+                } else {
+                    log(`${key}: Not found`);
+                }
+            });
+        }
+        
+        function checkAllKeys() {
+            log('\n=== All localStorage Keys ===');
+            const keys = Object.keys(localStorage).sort();
+            log(`Total keys: ${keys.length}\n`);
+            keys.forEach(key => log(key));
+        }
+        
+        function testLoadArchive() {
+            const date = '2025-08-05';
+            log(`\n=== Testing loadArchive for ${date} ===`);
+            
+            // Simulate what loadArchive does
+            const selectedLocation = 'all';
+            let combinedData = [];
+            const foundIn = [];
+            
+            // Check accounting_archive first
+            const accountingArchiveKey = `accounting_archive_${date}`;
+            const accountingArchiveData = localStorage.getItem(accountingArchiveKey);
+            log(`\nChecking ${accountingArchiveKey}...`);
+            
+            if (accountingArchiveData) {
+                try {
+                    const parsed = JSON.parse(accountingArchiveData);
+                    log(`  Found data, type: ${typeof parsed}`);
+                    log(`  Keys: ${Object.keys(parsed).join(', ')}`);
+                    
+                    if (parsed.checkins && parsed.checkins.length > 0) {
+                        log(`  ✓ Has checkins array with ${parsed.checkins.length} records`);
+                        foundIn.push('accounting archive');
+                        combinedData = parsed.checkins;
+                    } else {
+                        log(`  ✗ No checkins array found`);
+                    }
+                    
+                    // Show full structure
+                    log(`\n  Full structure:`);
+                    log(JSON.stringify(parsed, null, 2).substring(0, 500) + '...');
+                } catch (e) {
+                    log(`  Error parsing: ${e.message}`);
+                }
+            } else {
+                log(`  Not found in localStorage`);
+            }
+            
+            log(`\nTotal records found: ${combinedData.length}`);
+            log(`Found in: ${foundIn.join(', ') || 'none'}`);
+        }
+    </script>
+</body>
+</html>

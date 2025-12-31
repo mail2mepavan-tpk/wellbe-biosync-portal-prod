@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Stripe Café Configuration</title>
+    <script src="https://js.stripe.com/v3/"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 3px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Stripe Café Configuration Test</h1>
+    
+    <div class="test-section">
+        <h2>1. Frontend Configuration</h2>
+        <p><strong>Public Key:</strong> <span id="public-key"></span></p>
+        <p><strong>Stripe Loaded:</strong> <span id="stripe-status"></span></p>
+    </div>
+
+    <div class="test-section">
+        <h2>2. Create Test Payment Intent</h2>
+        <button onclick="testPaymentIntent()">Create $1.00 Test Payment</button>
+        <div id="payment-intent-result"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>3. Test Payment Elements</h2>
+        <button onclick="testPaymentElements()">Test Payment Elements</button>
+        <div id="elements-result"></div>
+        <div id="payment-element"></div>
+    </div>
+
+    <script>
+        // Using The Kitchen by Be Well Stripe account
+        const PUBLIC_KEY = 'pk_live_51NvOYc2ZhfpoiuSEel120wxNIa3LRcZKlrqK2O3cYti4EDukruYJNvV1b04Ik7dl5AaXWXidsaRy8LE5cS4xqr6U00VLwTUJO3';
+        let stripe;
+        let clientSecret;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('public-key').textContent = PUBLIC_KEY;
+            
+            try {
+                stripe = Stripe(PUBLIC_KEY);
+                document.getElementById('stripe-status').innerHTML = '<span class="success">✓ Loaded</span>';
+            } catch (e) {
+                document.getElementById('stripe-status').innerHTML = '<span class="error">✗ ' + e.message + '</span>';
+            }
+        });
+
+        async function testPaymentIntent() {
+            const resultDiv = document.getElementById('payment-intent-result');
+            resultDiv.innerHTML = '<p>Creating payment intent...</p>';
+
+            try {
+                // First create a test order
+                const orderResponse = await fetch('/.netlify/functions/cafe-pos-order-create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        location: 'UWM',
+                        items: [{
+                            item_id: 'test-item',
+                            quantity: 1
+                        }],
+                        customer: {
+                            name: 'Test Customer'
+                        },
+                        channel: 'test'
+                    })
+                });
+
+                const orderResult = await orderResponse.json();
+                
+                if (!orderResponse.ok) {
+                    throw new Error(orderResult.error || 'Failed to create order');
+                }
+
+                // Then create payment intent
+                const response = await fetch('/.netlify/functions/cafe-pos-payment-intent', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        order_id: orderResult.order?.id || 'test-order',
+                        amount_cents: 100,
+                        customer_name: 'Test Customer',
+                        metadata: {
+                            test: 'true'
+                        }
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (response.ok && data.success) {
+                    clientSecret = data.payment.client_secret;
+                    resultDiv.innerHTML = `
+                        <p class="success">✓ Payment intent created successfully!</p>
+                        <pre>${JSON.stringify(data.payment, null, 2)}</pre>
+                        <p><strong>Client Secret:</strong> ${clientSecret}</p>
+                    `;
+                } else {
+                    throw new Error(data.error || 'Failed to create payment intent');
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <p class="error">✗ Error: ${error.message}</p>
+                    <p>This suggests STRIPE_SECRET_KEY_CAFE might not be from the same account as the public key.</p>
+                `;
+            }
+        }
+
+        async function testPaymentElements() {
+            const resultDiv = document.getElementById('elements-result');
+            
+            if (!clientSecret) {
+                resultDiv.innerHTML = '<p class="error">Please create a payment intent first!</p>';
+                return;
+            }
+
+            resultDiv.innerHTML = '<p>Testing payment elements...</p>';
+
+            try {
+                const elements = stripe.elements({
+                    clientSecret: clientSecret
+                });
+
+                const paymentElement = elements.create('payment');
+                paymentElement.mount('#payment-element');
+
+                resultDiv.innerHTML = '<p class="success">✓ Payment elements loaded successfully!</p>';
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <p class="error">✗ Error: ${error.message}</p>
+                    <p>This confirms the payment intent was created with a different Stripe account.</p>
+                `;
+            }
+        }
+    </script>
+</body>
+</html>

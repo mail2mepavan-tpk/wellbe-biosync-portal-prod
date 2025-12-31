@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Notes Feature - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            margin-bottom: 20px;
+        }
+        .success {
+            color: #28a745;
+            font-weight: bold;
+            padding: 10px;
+            background: #d4edda;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .error {
+            color: #dc3545;
+            font-weight: bold;
+            padding: 10px;
+            background: #f8d7da;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .info {
+            color: #0c5460;
+            padding: 10px;
+            background: #d1ecf1;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .btn {
+            background: #6B46C1;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        .btn:hover {
+            background: #5936A1;
+        }
+        .patient-list {
+            margin: 20px 0;
+            max-height: 300px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .patient-item {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            cursor: pointer;
+        }
+        .patient-item:hover {
+            background: #f8f9fa;
+        }
+        .patient-item.selected {
+            background: #e9ecef;
+            font-weight: bold;
+        }
+        textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-family: inherit;
+            margin: 10px 0;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧪 Test Notes Feature</h1>
+        
+        <div id="status"></div>
+
+        <div>
+            <h3>Step 1: Select a Patient</h3>
+            <button class="btn" onclick="loadPatients()">Load Patients</button>
+            <div id="patientList" class="patient-list" style="display: none;"></div>
+        </div>
+
+        <div id="noteSection" style="display: none;">
+            <h3>Step 2: Add a Note</h3>
+            <p>Selected Patient: <strong id="selectedPatient"></strong></p>
+            <p>Current Notes:</p>
+            <pre id="currentNotes">No notes yet</pre>
+            <textarea id="newNote" rows="3" placeholder="Enter a new note..."></textarea>
+            <button class="btn" onclick="addNote()">Add Note</button>
+        </div>
+
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = window.supabase;
+        const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+        let selectedPatientId = null;
+
+        // Check initial status
+        window.onload = async function() {
+            const statusDiv = document.getElementById('status');
+            try {
+                // Quick check for notes column
+                const { error } = await supabase
+                    .from('master_patients')
+                    .select('notes')
+                    .limit(1);
+                
+                if (!error || !error.message.includes('column')) {
+                    statusDiv.innerHTML = '<div class="success">✅ Database is ready! Notes column exists.</div>';
+                } else {
+                    statusDiv.innerHTML = '<div class="error">❌ Notes column is missing: ' + error.message + '</div>';
+                }
+            } catch (e) {
+                statusDiv.innerHTML = '<div class="error">❌ Database connection error: ' + e.message + '</div>';
+            }
+        };
+
+        async function loadPatients() {
+            const listDiv = document.getElementById('patientList');
+            const resultsDiv = document.getElementById('results');
+            
+            listDiv.innerHTML = '<p>Loading patients...</p>';
+            listDiv.style.display = 'block';
+
+            try {
+                const { data: patients, error } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email, notes')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+
+                if (error) {
+                    resultsDiv.innerHTML = `<div class="error">Error loading patients: ${error.message}</div>`;
+                    return;
+                }
+
+                if (!patients || patients.length === 0) {
+                    listDiv.innerHTML = '<div class="info">No patients found in the database.</div>';
+                    return;
+                }
+
+                listDiv.innerHTML = '<div class="info">Click on a patient to test notes:</div>';
+                patients.forEach(patient => {
+                    const item = document.createElement('div');
+                    item.className = 'patient-item';
+                    item.innerHTML = `
+                        <strong>${patient.first_name} ${patient.last_name}</strong><br>
+                        <small>${patient.email}</small><br>
+                        <small>Notes: ${patient.notes ? 'Yes' : 'No'}</small>
+                    `;
+                    item.onclick = () => selectPatient(patient);
+                    listDiv.appendChild(item);
+                });
+
+                resultsDiv.innerHTML = `<div class="success">Loaded ${patients.length} patients</div>`;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        function selectPatient(patient) {
+            selectedPatientId = patient.id;
+            
+            // Update UI
+            document.querySelectorAll('.patient-item').forEach(item => {
+                item.classList.remove('selected');
+            });
+            event.currentTarget.classList.add('selected');
+
+            // Show note section
+            document.getElementById('noteSection').style.display = 'block';
+            document.getElementById('selectedPatient').textContent = 
+                `${patient.first_name} ${patient.last_name}`;
+            document.getElementById('currentNotes').textContent = 
+                patient.notes || 'No notes yet';
+            document.getElementById('newNote').value = '';
+        }
+
+        async function addNote() {
+            if (!selectedPatientId) {
+                alert('Please select a patient first');
+                return;
+            }
+
+            const newNote = document.getElementById('newNote').value.trim();
+            if (!newNote) {
+                alert('Please enter a note');
+                return;
+            }
+
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="info">Adding note...</div>';
+
+            try {
+                // Get current patient data
+                const { data: patients, error: fetchError } = await supabase
+                    .from('master_patients')
+                    .select('notes')
+                    .eq('id', selectedPatientId)
+                    .single();
+
+                if (fetchError) {
+                    throw fetchError;
+                }
+
+                // Format new note with timestamp
+                const timestamp = new Date().toLocaleString();
+                const formattedNote = `[${timestamp}] Test User: ${newNote}`;
+                const updatedNotes = patients.notes 
+                    ? `${formattedNote}\n${patients.notes}` 
+                    : formattedNote;
+
+                // Update notes
+                const { error: updateError } = await supabase
+                    .from('master_patients')
+                    .update({ notes: updatedNotes })
+                    .eq('id', selectedPatientId);
+
+                if (updateError) {
+                    throw updateError;
+                }
+
+                // Update UI
+                document.getElementById('currentNotes').textContent = updatedNotes;
+                document.getElementById('newNote').value = '';
+                resultsDiv.innerHTML = '<div class="success">✅ Note added successfully!</div>';
+
+                // Test audit log (optional)
+                try {
+                    await supabase
+                        .from('patient_audit_logs')
+                        .insert({
+                            user: 'test-user',
+                            action: 'add-note',
+                            patientId: selectedPatientId,
+                            details: { note: formattedNote },
+                            ip: 'test',
+                            userAgent: navigator.userAgent,
+                            sessionId: 'test-session'
+                        });
+                    resultsDiv.innerHTML += '<div class="success">✅ Audit log created!</div>';
+                } catch (auditError) {
+                    console.log('Audit log error (non-critical):', auditError);
+                }
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">❌ Error: ${error.message}</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

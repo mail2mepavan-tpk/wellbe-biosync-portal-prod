@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Auth Sync</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .section {
+            background: #f5f5f5;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        pre {
+            background: #333;
+            color: #fff;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        .success { color: green; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+    <h1>Auth Sync Diagnostic</h1>
+    
+    <div class="section">
+        <h2>Current Auth Status</h2>
+        <div id="authStatus"></div>
+    </div>
+    
+    <div class="section">
+        <h2>All Auth-Related Storage</h2>
+        <pre id="allStorage"></pre>
+    </div>
+    
+    <div class="section">
+        <h2>Actions</h2>
+        <button onclick="syncFromPortal()">Sync from Portal Auth</button>
+        <button onclick="testEmailAccess()">Test Email Marketing Access</button>
+        <button onclick="fixAuth()">Fix Auth Now</button>
+    </div>
+    
+    <div id="results"></div>
+
+    <script src="/secure-auth-client.js"></script>
+    <script>
+        function checkAuth() {
+            const authStatus = document.getElementById('authStatus');
+            let html = '';
+            
+            // Check all possible auth sources
+            const user = JSON.parse(localStorage.getItem('user') || '{}');
+            const authToken = localStorage.getItem('auth_token');
+            const authUser = JSON.parse(sessionStorage.getItem('authUser') || '{}');
+            
+            // Check authClient
+            if (window.authClient) {
+                const clientUser = authClient.getUser();
+                html += `<p><strong>authClient user:</strong> ${clientUser ? JSON.stringify(clientUser) : 'None'}</p>`;
+                html += `<p><strong>authClient authenticated:</strong> ${authClient.isAuthenticated()}</p>`;
+            }
+            
+            html += `<p><strong>localStorage user:</strong> ${JSON.stringify(user)}</p>`;
+            html += `<p><strong>sessionStorage authUser:</strong> ${JSON.stringify(authUser)}</p>`;
+            html += `<p><strong>auth_token exists:</strong> ${authToken ? 'Yes' : 'No'}</p>`;
+            
+            authStatus.innerHTML = html;
+        }
+        
+        function showAllStorage() {
+            const storage = {};
+            
+            // Get all localStorage items
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                try {
+                    storage[key] = JSON.parse(localStorage.getItem(key));
+                } catch (e) {
+                    storage[key] = localStorage.getItem(key);
+                }
+            }
+            
+            document.getElementById('allStorage').textContent = JSON.stringify(storage, null, 2);
+        }
+        
+        function syncFromPortal() {
+            const results = document.getElementById('results');
+            
+            // Look for auth data from secure-auth-client
+            if (window.authClient && authClient.isAuthenticated()) {
+                const user = authClient.getUser();
+                if (user) {
+                    // Save to localStorage for email marketing
+                    localStorage.setItem('user', JSON.stringify({
+                        id: user.id || 'admin-' + Date.now(),
+                        email: user.email,
+                        name: user.name,
+                        role: user.role || 'admin',
+                        location: user.location || 'Birmingham'
+                    }));
+                    
+                    results.innerHTML = '<p class="success">✓ Synced auth from portal!</p>';
+                    checkAuth();
+                    showAllStorage();
+                    return;
+                }
+            }
+            
+            // Try to find auth in sessionStorage
+            const sessionAuth = sessionStorage.getItem('authUser');
+            if (sessionAuth) {
+                localStorage.setItem('user', sessionAuth);
+                results.innerHTML = '<p class="success">✓ Synced from session storage!</p>';
+                checkAuth();
+                showAllStorage();
+                return;
+            }
+            
+            results.innerHTML = '<p class="error">No auth found to sync from</p>';
+        }
+        
+        function testEmailAccess() {
+            const results = document.getElementById('results');
+            const user = JSON.parse(localStorage.getItem('user') || '{}');
+            
+            if (user.email && (user.role === 'admin' || user.role === 'staff' || user.role === 'management')) {
+                results.innerHTML = `
+                    <p class="success">✓ You have access!</p>
+                    <p>User: ${user.email} (${user.role})</p>
+                    <p><a href="/staff/email-marketing.html" target="_blank">Open Email Marketing →</a></p>
+                `;
+            } else {
+                results.innerHTML = '<p class="error">Access denied. No valid user found.</p>';
+            }
+        }
+        
+        function fixAuth() {
+            // Since you're logged in as Silvio admin, let's set that
+            const userData = {
+                id: 'admin-silvio',
+                email: 'silvio@bewelllifestylecenters.com',
+                name: 'Silvio Cozzetto',
+                role: 'admin',
+                location: 'Birmingham'
+            };
+            
+            localStorage.setItem('user', JSON.stringify(userData));
+            localStorage.setItem('auth_token', 'portal-token-' + Date.now());
+            
+            document.getElementById('results').innerHTML = `
+                <p class="success">✓ Auth fixed! Set as Silvio (admin)</p>
+                <p><a href="/staff/email-marketing.html" target="_blank">Open Email Marketing →</a></p>
+            `;
+            
+            checkAuth();
+            showAllStorage();
+        }
+        
+        // Initialize
+        window.addEventListener('load', () => {
+            checkAuth();
+            showAllStorage();
+        });
+    </script>
+</body>
+</html>

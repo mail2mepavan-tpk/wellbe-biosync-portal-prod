@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug TT AI Analysis</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/config.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h2 {
+            color: #333;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+        }
+        .pre-wrap {
+            white-space: pre-wrap;
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            overflow-x: auto;
+        }
+        .ai-content {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .doc-item {
+            background: #f5f5f5;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .error {
+            color: #d32f2f;
+            background: #ffebee;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .success {
+            color: #2e7d32;
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>Debug TT AI Analysis & Documents</h1>
+    
+    <div class="section">
+        <h2>Check Specific Intake</h2>
+        <input type="text" id="intakeId" placeholder="Enter Intake ID" style="width: 400px; padding: 8px;">
+        <button onclick="checkIntake()">Check Intake</button>
+        <button onclick="checkLatest()">Check Latest Intake</button>
+    </div>
+    
+    <div id="results"></div>
+
+    <script>
+        const supabase = createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+        
+        async function checkLatest() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Loading latest intake...</p>';
+            
+            try {
+                // Get latest intake
+                const { data: intakes, error } = await supabase
+                    .from('tt_intakes')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(1);
+                    
+                if (error) throw error;
+                
+                if (intakes && intakes.length > 0) {
+                    displayIntakeData(intakes[0]);
+                } else {
+                    resultsDiv.innerHTML = '<div class="error">No intakes found</div>';
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function checkIntake() {
+            const intakeId = document.getElementById('intakeId').value;
+            if (!intakeId) {
+                alert('Please enter an intake ID');
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Loading intake data...</p>';
+            
+            try {
+                // Get specific intake
+                const { data: intake, error } = await supabase
+                    .from('tt_intakes')
+                    .select('*')
+                    .eq('id', intakeId)
+                    .single();
+                    
+                if (error) throw error;
+                
+                if (intake) {
+                    displayIntakeData(intake);
+                } else {
+                    resultsDiv.innerHTML = '<div class="error">Intake not found</div>';
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function displayIntakeData(intake) {
+            const resultsDiv = document.getElementById('results');
+            let html = '';
+            
+            // Basic info
+            html += `
+                <div class="section">
+                    <h2>Intake Information</h2>
+                    <p><strong>ID:</strong> ${intake.id}</p>
+                    <p><strong>Patient ID:</strong> ${intake.patient_id}</p>
+                    <p><strong>Created:</strong> ${new Date(intake.created_at).toLocaleString()}</p>
+                    <p><strong>Has AI Analysis:</strong> ${intake.form_data?._ai_analysis ? 'YES' : 'NO'}</p>
+                    <p><strong>AI Generated At:</strong> ${intake.form_data?._ai_generated_at || 'Not generated'}</p>
+                </div>
+            `;
+            
+            // AI Analysis
+            if (intake.form_data?._ai_analysis) {
+                html += `
+                    <div class="section">
+                        <h2>AI Analysis Content</h2>
+                        <div class="ai-content">
+                            ${intake.form_data._ai_analysis}
+                        </div>
+                        <h3>Raw AI Analysis (for debugging)</h3>
+                        <div class="pre-wrap">${escapeHtml(intake.form_data._ai_analysis)}</div>
+                    </div>
+                `;
+            } else {
+                html += `
+                    <div class="section">
+                        <h2>AI Analysis</h2>
+                        <div class="error">No AI analysis found for this intake</div>
+                        <button onclick="generateAI('${intake.id}', '${intake.patient_id}')">Generate AI Analysis Now</button>
+                    </div>
+                `;
+            }
+            
+            // Get documents
+            try {
+                const { data: documents, error } = await supabase
+                    .from('tt_documents')
+                    .select('*')
+                    .eq('patient_id', intake.patient_id)
+                    .eq('is_active', true)
+                    .order('uploaded_at', { ascending: false });
+                
+                html += `
+                    <div class="section">
+                        <h2>Uploaded Documents (${documents?.length || 0})</h2>
+                `;
+                
+                if (documents && documents.length > 0) {
+                    documents.forEach(doc => {
+                        html += `
+                            <div class="doc-item">
+                                <div>
+                                    <strong>${doc.file_name}</strong><br>
+                                    Type: ${doc.upload_type || 'General'} | 
+                                    Uploaded: ${new Date(doc.uploaded_at).toLocaleDateString()}
+                                </div>
+                                <a href="${doc.file_url}" target="_blank">View</a>
+                            </div>
+                        `;
+                    });
+                } else {
+                    html += '<div class="error">No documents found for this patient</div>';
+                }
+                
+                html += '</div>';
+                
+            } catch (error) {
+                html += `<div class="section"><h2>Documents</h2><div class="error">Error loading documents: ${error.message}</div></div>`;
+            }
+            
+            // Form data
+            html += `
+                <div class="section">
+                    <h2>Full Form Data</h2>
+                    <div class="pre-wrap">${JSON.stringify(intake.form_data, null, 2)}</div>
+                </div>
+            `;
+            
+            resultsDiv.innerHTML = html;
+        }
+        
+        async function generateAI(intakeId, patientId) {
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = 'Generating...';
+            
+            try {
+                // Get form data
+                const { data: intake, error: intakeError } = await supabase
+                    .from('tt_intakes')
+                    .select('form_data')
+                    .eq('id', intakeId)
+                    .single();
+                
+                if (intakeError) throw intakeError;
+                
+                const response = await fetch('/.netlify/functions/tt-generate-ai-report-v6', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        intakeId: intakeId,
+                        patientId: patientId,
+                        formData: intake.form_data
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    alert('AI analysis generated successfully!');
+                    checkIntake(); // Reload the data
+                } else {
+                    alert('Error: ' + (result.error || 'Failed to generate'));
+                }
+            } catch (error) {
+                alert('Error: ' + error.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Generate AI Analysis Now';
+            }
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>

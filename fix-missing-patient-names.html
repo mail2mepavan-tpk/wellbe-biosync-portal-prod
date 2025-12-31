@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Missing Patient Names in Forms</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #333;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        .warning {
+            color: orange;
+            font-weight: bold;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .fix-row {
+            background: #f8f8f8;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+            border-left: 4px solid #A47C5B;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .progress {
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>Fix Missing Patient Names in Forms</h1>
+    
+    <div class="section">
+        <h2>⚠️ Warning</h2>
+        <p>This tool will update the patient_forms table to add missing patient_name fields where they can be determined from the linked master_patients record.</p>
+        <p><strong>Always make a backup before running database updates!</strong></p>
+        
+        <button onclick="analyzeFormsToFix()">1. Analyze Forms to Fix</button>
+        <button onclick="previewFixes()" id="previewBtn" disabled>2. Preview Fixes</button>
+        <button onclick="applyFixes()" id="applyBtn" disabled>3. Apply Fixes</button>
+    </div>
+
+    <div id="results"></div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+
+        let formsToFix = [];
+
+        async function analyzeFormsToFix() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="section"><h2>Analyzing forms...</h2></div>';
+
+            try {
+                // Get all forms without patient_name or with patient_name as NULL
+                const { data: forms, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select(`
+                        id,
+                        patient_id,
+                        form_type,
+                        form_data,
+                        patient_name,
+                        submitted_at
+                    `)
+                    .or('patient_name.is.null,patient_name.eq.');
+
+                if (error) throw error;
+
+                // Get patient details for all these forms
+                const patientIds = [...new Set(forms.map(f => f.patient_id))];
+                const { data: patients, error: pError } = await supabaseClient
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email')
+                    .in('id', patientIds);
+
+                if (pError) throw pError;
+
+                // Create a map for quick lookup
+                const patientMap = {};
+                patients.forEach(p => {
+                    patientMap[p.id] = p;
+                });
+
+                // Analyze each form
+                formsToFix = [];
+                let html = `<div class="section">`;
+                html += `<h2>Analysis Results</h2>`;
+                html += `<p>Forms without patient_name field: <strong>${forms.length}</strong></p>`;
+
+                forms.forEach(form => {
+                    const patient = patientMap[form.patient_id];
+                    if (patient) {
+                        const patientName = `${patient.first_name} ${patient.last_name}`.trim();
+                        
+                        // Also check if we can extract email from form_data
+                        let formEmail = '';
+                        if (form.form_data) {
+                            formEmail = form.form_data.email || form.form_data.Email || '';
+                        }
+
+                        formsToFix.push({
+                            form_id: form.id,
+                            patient_id: form.patient_id,
+                            form_type: form.form_type,
+                            current_patient_name: form.patient_name,
+                            new_patient_name: patientName,
+                            patient_email: patient.email,
+                            form_email: formEmail,
+                            submitted_at: form.submitted_at
+                        });
+                    }
+                });
+
+                html += `<p>Forms that can be fixed: <strong class="success">${formsToFix.length}</strong></p>`;
+                
+                // Group by form type
+                const byType = {};
+                formsToFix.forEach(f => {
+                    byType[f.form_type] = (byType[f.form_type] || 0) + 1;
+                });
+
+                html += `<h3>By Form Type:</h3>`;
+                html += `<ul>`;
+                Object.entries(byType).forEach(([type, count]) => {
+                    html += `<li>${type}: ${count} forms</li>`;
+                });
+                html += `</ul>`;
+
+                if (formsToFix.length > 0) {
+                    document.getElementById('previewBtn').disabled = false;
+                    html += `<p class="success">Ready to preview fixes. Click "Preview Fixes" to see what will be updated.</p>`;
+                } else {
+                    html += `<p class="warning">No forms need fixing!</p>`;
+                }
+
+                html += `</div>`;
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="section error">
+                    <h2>Error</h2>
+                    <p>${error.message}</p>
+                </div>`;
+            }
+        }
+
+        function previewFixes() {
+            const resultsDiv = document.getElementById('results');
+            
+            let html = `<div class="section">`;
+            html += `<h2>Preview of Changes</h2>`;
+            html += `<p>The following ${formsToFix.length} forms will be updated:</p>`;
+
+            // Show first 20 as examples
+            const preview = formsToFix.slice(0, 20);
+            preview.forEach(fix => {
+                html += `<div class="fix-row">
+                    <strong>Form ID:</strong> ${fix.form_id}<br>
+                    <strong>Form Type:</strong> ${fix.form_type}<br>
+                    <strong>Current patient_name:</strong> ${fix.current_patient_name || 'NULL'}<br>
+                    <strong>New patient_name:</strong> <span class="success">${fix.new_patient_name}</span><br>
+                    <strong>Submitted:</strong> ${new Date(fix.submitted_at).toLocaleDateString()}
+                </div>`;
+            });
+
+            if (formsToFix.length > 20) {
+                html += `<p>... and ${formsToFix.length - 20} more forms</p>`;
+            }
+
+            html += `<p class="warning">⚠️ This will update ${formsToFix.length} records in the patient_forms table.</p>`;
+            html += `<p>Click "Apply Fixes" to proceed with the update.</p>`;
+            
+            document.getElementById('applyBtn').disabled = false;
+
+            html += `</div>`;
+            resultsDiv.innerHTML = html;
+        }
+
+        async function applyFixes() {
+            const resultsDiv = document.getElementById('results');
+            document.getElementById('applyBtn').disabled = true;
+            
+            let html = `<div class="section">`;
+            html += `<h2>Applying Fixes...</h2>`;
+            html += `<div class="progress">Processing ${formsToFix.length} forms...</div>`;
+            resultsDiv.innerHTML = html;
+
+            let successCount = 0;
+            let errorCount = 0;
+            const errors = [];
+
+            // Process in batches of 10
+            const batchSize = 10;
+            for (let i = 0; i < formsToFix.length; i += batchSize) {
+                const batch = formsToFix.slice(i, i + batchSize);
+                
+                for (const fix of batch) {
+                    try {
+                        const { error } = await supabaseClient
+                            .from('patient_forms')
+                            .update({ 
+                                patient_name: fix.new_patient_name,
+                                // Also ensure email is in form_data if missing
+                                form_data: {
+                                    ...((await supabaseClient
+                                        .from('patient_forms')
+                                        .select('form_data')
+                                        .eq('id', fix.form_id)
+                                        .single()).data?.form_data || {}),
+                                    email: fix.patient_email
+                                }
+                            })
+                            .eq('id', fix.form_id);
+
+                        if (error) {
+                            errorCount++;
+                            errors.push({ fix, error: error.message });
+                        } else {
+                            successCount++;
+                        }
+                    } catch (err) {
+                        errorCount++;
+                        errors.push({ fix, error: err.message });
+                    }
+                }
+
+                // Update progress
+                const progress = Math.round(((i + batch.length) / formsToFix.length) * 100);
+                document.querySelector('.progress').innerHTML = `
+                    Processing... ${progress}% complete<br>
+                    Success: ${successCount} | Errors: ${errorCount}
+                `;
+            }
+
+            // Final results
+            html = `<div class="section">`;
+            html += `<h2>Update Complete</h2>`;
+            html += `<p class="success">Successfully updated: ${successCount} forms</p>`;
+            
+            if (errorCount > 0) {
+                html += `<p class="error">Failed to update: ${errorCount} forms</p>`;
+                html += `<h3>Errors:</h3>`;
+                html += `<pre>${JSON.stringify(errors, null, 2)}</pre>`;
+            }
+
+            html += `<h3>Next Steps:</h3>`;
+            html += `<ol>
+                <li>Go to <a href="/staff/patient-intake-forms.html" target="_blank">Patient Intake Forms</a></li>
+                <li>Search for patients like "Megan Blackwell" to verify they now appear</li>
+                <li>The chiropractic forms should now be visible!</li>
+            </ol>`;
+
+            html += `</div>`;
+            resultsDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

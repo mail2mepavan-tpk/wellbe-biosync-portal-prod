@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Export Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #dc3545; }
+        .data-block {
+            background: #f8f9fa;
+            padding: 15px;
+            margin: 15px 0;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 400px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .key-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: #e9ecef;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .key-item:hover {
+            background: #dee2e6;
+        }
+        .btn {
+            padding: 10px 20px;
+            margin: 5px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .btn:hover { opacity: 0.9; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Export Data</h1>
+        <p>Click on any key to view its contents:</p>
+        
+        <div id="keys"></div>
+        <div id="dataView"></div>
+        
+        <hr>
+        <h2>Quick Actions:</h2>
+        <button class="btn" onclick="findAllAccountingData()">Find All Accounting Data</button>
+        <button class="btn" onclick="checkExportData()">Check Today's Export</button>
+        <button class="btn" onclick="fixExportData()">Fix Export Data</button>
+    </div>
+
+    <script>
+        function listKeys() {
+            const keysDiv = document.getElementById('keys');
+            const accountingKeys = [];
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.includes('accounting')) {
+                    accountingKeys.push(key);
+                }
+            }
+            
+            accountingKeys.sort();
+            
+            let html = '<h3>Accounting Keys in localStorage:</h3>';
+            accountingKeys.forEach(key => {
+                const size = localStorage.getItem(key).length;
+                html += `<div class="key-item" onclick="viewKey('${key}')">${key} (${size} chars)</div>`;
+            });
+            
+            keysDiv.innerHTML = html;
+        }
+        
+        function viewKey(key) {
+            const data = localStorage.getItem(key);
+            const dataView = document.getElementById('dataView');
+            
+            let content = `<h3>Contents of: ${key}</h3>`;
+            
+            try {
+                const parsed = JSON.parse(data);
+                content += '<div class="data-block">' + JSON.stringify(parsed, null, 2) + '</div>';
+                
+                // Show summary
+                content += '<h4>Summary:</h4><ul>';
+                if (parsed.date) content += `<li>Date: ${parsed.date}</li>`;
+                if (parsed.location || parsed.location_name) content += `<li>Location: ${parsed.location || parsed.location_name}</li>`;
+                if (parsed.checkins) content += `<li>Checkins: ${parsed.checkins.length}</li>`;
+                if (parsed.patients) content += `<li>Patients: ${parsed.patients.length}</li>`;
+                if (parsed.rows) content += `<li>Rows: ${parsed.rows.length}</li>`;
+                content += '</ul>';
+            } catch (e) {
+                content += '<div class="data-block">Raw data (not JSON):\n' + data + '</div>';
+            }
+            
+            dataView.innerHTML = content;
+        }
+        
+        function findAllAccountingData() {
+            const dataView = document.getElementById('dataView');
+            const today = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" })).toLocaleDateString('en-CA');
+            
+            let html = '<h3>All Accounting Data:</h3>';
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && (key.includes('accounting') || key.includes('export') || key.includes('final'))) {
+                    const data = localStorage.getItem(key);
+                    try {
+                        const parsed = JSON.parse(data);
+                        if (parsed.date === today || key.includes(today)) {
+                            html += `<div class="key-item">${key}`;
+                            if (parsed.checkins) html += ` - ${parsed.checkins.length} checkins`;
+                            if (parsed.patients) html += ` - ${parsed.patients.length} patients`;
+                            if (parsed.rows) html += ` - ${parsed.rows.length} rows`;
+                            html += '</div>';
+                        }
+                    } catch (e) {}
+                }
+            }
+            
+            dataView.innerHTML = html;
+        }
+        
+        function checkExportData() {
+            const today = '2025-09-05';
+            const exportKey = `accounting_export_${today}`;
+            const data = localStorage.getItem(exportKey);
+            
+            if (!data) {
+                alert('No export data found for ' + today);
+                return;
+            }
+            
+            viewKey(exportKey);
+        }
+        
+        function fixExportData() {
+            const today = '2025-09-05';
+            const exportKey = `accounting_export_${today}`;
+            const exportData = localStorage.getItem(exportKey);
+            
+            if (!exportData) {
+                alert('No export data to fix!');
+                return;
+            }
+            
+            try {
+                const parsed = JSON.parse(exportData);
+                
+                // Ensure correct structure
+                if (!parsed.checkins && (parsed.patients || parsed.rows)) {
+                    parsed.checkins = parsed.patients || parsed.rows;
+                    delete parsed.patients;
+                    delete parsed.rows;
+                }
+                
+                // Ensure location is set
+                if (!parsed.location_name) {
+                    parsed.location_name = parsed.location || 'Berkley';
+                }
+                
+                // Save fixed data
+                localStorage.setItem(exportKey, JSON.stringify(parsed));
+                
+                // Also save as final
+                localStorage.setItem(`accounting_final_${today}`, JSON.stringify(parsed));
+                localStorage.setItem(`accounting_final_${today}_Berkley`, JSON.stringify(parsed));
+                
+                alert('✅ Export data fixed and saved to final keys!');
+                listKeys();
+            } catch (e) {
+                alert('Error fixing data: ' + e.message);
+            }
+        }
+        
+        // Load on start
+        listKeys();
+    </script>
+</body>
+</html>

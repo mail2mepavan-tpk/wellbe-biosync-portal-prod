@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Recent Check-ins - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/config.js"></script>
+    <script src="js/bewell-config.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            background: #f5f6fa;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .success { 
+            color: #059669; 
+            background: #ecfdf5; 
+            padding: 12px; 
+            border-radius: 6px; 
+            border: 1px solid #a7f3d0;
+            margin: 10px 0;
+        }
+        .error { 
+            color: #ef4444; 
+            background: #fef2f2; 
+            padding: 12px; 
+            border-radius: 6px; 
+            border: 1px solid #fecaca;
+            margin: 10px 0;
+        }
+        .info { 
+            color: #0369a1; 
+            background: #f0f9ff; 
+            padding: 12px; 
+            border-radius: 6px; 
+            border: 1px solid #7dd3fc;
+            margin: 10px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #e5e7eb;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f9fafb;
+            font-weight: 600;
+        }
+        .btn {
+            background: #6366f1;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 8px;
+        }
+        .linked { background: #f0fdf4; }
+        .unlinked { background: #fef2f2; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Check Recent Check-ins</h1>
+        <p>This tool shows the most recent check-ins and their patient linking status.</p>
+
+        <button class="btn" onclick="checkRecentCheckins()">🔄 Check Recent Check-ins</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        let supabase = null;
+
+        function initializeSupabase() {
+            try {
+                if (window.supabase && window.BEWELL_CONFIG) {
+                    supabase = window.supabase.createClient(
+                        window.BEWELL_CONFIG.SUPABASE_URL, 
+                        window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                    );
+                    return true;
+                } else if (typeof createClient !== 'undefined' && window.SUPABASE_URL) {
+                    supabase = createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                    return true;
+                } else {
+                    console.error('Supabase not available');
+                    return false;
+                }
+            } catch (error) {
+                console.error('Failed to initialize Supabase:', error);
+                return false;
+            }
+        }
+
+        async function checkRecentCheckins() {
+            if (!supabase) {
+                document.getElementById('results').innerHTML = '<div class="error">Supabase not initialized</div>';
+                return;
+            }
+
+            document.getElementById('results').innerHTML = '<div class="info">Loading recent check-ins...</div>';
+
+            try {
+                // Get all check-ins from today and yesterday
+                const today = new Date().toISOString().split('T')[0];
+                const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+
+                const { data: checkins, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .gte('created_at', yesterday + 'T00:00:00')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+
+                if (error) throw error;
+
+                const totalCheckins = checkins.length;
+                const linkedCheckins = checkins.filter(c => c.master_patient_id).length;
+                const unlinkedCheckins = totalCheckins - linkedCheckins;
+
+                let html = `
+                    <div class="success">
+                        <h3>📊 Check-in Summary (Last 24 Hours)</h3>
+                        <p><strong>Total Check-ins:</strong> ${totalCheckins}</p>
+                        <p><strong>Linked to Patients:</strong> ${linkedCheckins}</p>
+                        <p><strong>Unlinked:</strong> ${unlinkedCheckins}</p>
+                        <p><strong>Link Rate:</strong> ${totalCheckins > 0 ? ((linkedCheckins/totalCheckins)*100).toFixed(1) : 0}%</p>
+                    </div>
+                `;
+
+                if (checkins.length > 0) {
+                    html += `
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Name</th>
+                                    <th>Phone</th>
+                                    <th>Location</th>
+                                    <th>Service #1</th>
+                                    <th>Service #2</th>
+                                    <th>Linked?</th>
+                                    <th>Master Patient ID</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                    `;
+
+                    checkins.forEach(checkin => {
+                        const time = new Date(checkin.created_at).toLocaleString();
+                        const isLinked = !!checkin.master_patient_id;
+                        const rowClass = isLinked ? 'linked' : 'unlinked';
+                        
+                        html += `
+                            <tr class="${rowClass}">
+                                <td>${time}</td>
+                                <td><strong>${checkin.name || checkin.patient_name || 'N/A'}</strong></td>
+                                <td>${checkin.phone || 'N/A'}</td>
+                                <td>${checkin.location || 'N/A'}</td>
+                                <td>${checkin.reason || checkin.service_1 || '-'}</td>
+                                <td>${checkin.sub_reason || checkin.service_2 || '-'}</td>
+                                <td>${isLinked ? '✅ YES' : '❌ NO'}</td>
+                                <td>${checkin.master_patient_id || 'NULL'}</td>
+                            </tr>
+                        `;
+                    });
+
+                    html += '</tbody></table>';
+                } else {
+                    html += '<div class="info">No check-ins found in the last 24 hours.</div>';
+                }
+
+                if (unlinkedCheckins > 0) {
+                    html += `
+                        <div class="error">
+                            <h3>🚨 Issue Detected</h3>
+                            <p><strong>${unlinkedCheckins} check-ins are unlinked</strong> - they won't appear in Master Patient Database</p>
+                            <p><strong>Next Steps:</strong></p>
+                            <ol>
+                                <li>Clear kiosk browser cache using <a href="/force-kiosk-refresh.html" target="_blank">Force Kiosk Refresh</a></li>
+                                <li>Test a new check-in and watch for patient lookup alerts</li>
+                                <li>Use <a href="/fix-checkin-patient-linking.html" target="_blank">Fix Check-in Linking Tool</a> to repair existing unlinked check-ins</li>
+                            </ol>
+                        </div>
+                    `;
+                }
+
+                document.getElementById('results').innerHTML = html;
+
+            } catch (error) {
+                console.error('Error checking recent check-ins:', error);
+                document.getElementById('results').innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        // Initialize on load
+        window.addEventListener('load', () => {
+            if (initializeSupabase()) {
+                console.log('Check Recent Check-ins tool loaded');
+                // Auto-run check on page load
+                checkRecentCheckins();
+            } else {
+                document.getElementById('results').innerHTML = '<div class="error">Failed to initialize Supabase</div>';
+            }
+        });
+    </script>
+</body>
+</html>

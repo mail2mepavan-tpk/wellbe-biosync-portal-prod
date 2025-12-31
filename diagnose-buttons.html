@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Diagnose Button Issues</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1000px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #dee2e6;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            font-size: 14px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            color: white;
+        }
+        .btn-test { background: #007bff; }
+        .btn-test:hover { background: #0056b3; }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning { color: #ffc107; font-weight: bold; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .log-entry {
+            padding: 5px;
+            margin: 2px 0;
+            border-radius: 3px;
+        }
+        .log-success { background: #d4edda; color: #155724; }
+        .log-error { background: #f8d7da; color: #721c24; }
+        .log-info { background: #d1ecf1; color: #0c5460; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Diagnose Front Desk Button Issues</h1>
+        
+        <div class="test-section">
+            <h2>1. Browser Information</h2>
+            <div id="browserInfo"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>2. Function Availability Test</h2>
+            <button class="btn-test" onclick="testFunctions()">Test All Functions</button>
+            <div id="functionTest"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>3. LocalStorage Test</h2>
+            <button class="btn-test" onclick="testLocalStorage()">Test LocalStorage</button>
+            <div id="storageTest"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>4. Direct Function Calls</h2>
+            <button class="btn-test" onclick="testSendToAccounting()">Call sendToAccounting()</button>
+            <button class="btn-test" onclick="testPrintReport()">Call printReport()</button>
+            <div id="functionCalls"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>5. Console Output</h2>
+            <div id="consoleLog" style="max-height: 300px; overflow-y: auto;"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>6. Quick Fix Attempts</h2>
+            <button class="btn-test" onclick="injectFunctions()">Inject Missing Functions</button>
+            <button class="btn-test" onclick="clearCache()">Clear Cache & Reload</button>
+        </div>
+    </div>
+    
+    <script>
+        // Override console.log to capture output
+        const originalLog = console.log;
+        const originalError = console.error;
+        const logContainer = document.getElementById('consoleLog');
+        
+        console.log = function(...args) {
+            originalLog.apply(console, args);
+            addLog('info', args.join(' '));
+        };
+        
+        console.error = function(...args) {
+            originalError.apply(console, args);
+            addLog('error', args.join(' '));
+        };
+        
+        function addLog(type, message) {
+            const entry = document.createElement('div');
+            entry.className = `log-entry log-${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logContainer.appendChild(entry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+        
+        // Test browser info
+        function checkBrowser() {
+            const info = {
+                userAgent: navigator.userAgent,
+                platform: navigator.platform,
+                language: navigator.language,
+                cookieEnabled: navigator.cookieEnabled,
+                onLine: navigator.onLine,
+                localStorage: typeof(Storage) !== "undefined",
+                popupsAllowed: null
+            };
+            
+            document.getElementById('browserInfo').innerHTML = `
+                <pre>${JSON.stringify(info, null, 2)}</pre>
+            `;
+        }
+        
+        // Test if functions exist
+        function testFunctions() {
+            const results = document.getElementById('functionTest');
+            let html = '<h3>Function Availability:</h3><ul>';
+            
+            const functionsToTest = [
+                'sendToAccounting',
+                'printReport',
+                'loadCheckins',
+                'clearTodayPatients',
+                'openAddPatientModal',
+                'recallFromCloud'
+            ];
+            
+            functionsToTest.forEach(funcName => {
+                const exists = typeof window[funcName] === 'function';
+                html += `<li>${funcName}: <span class="${exists ? 'success' : 'error'}">${exists ? '✓ EXISTS' : '✗ MISSING'}</span></li>`;
+                console.log(`Function ${funcName}: ${exists ? 'exists' : 'missing'}`);
+            });
+            
+            html += '</ul>';
+            results.innerHTML = html;
+        }
+        
+        // Test localStorage
+        function testLocalStorage() {
+            const results = document.getElementById('storageTest');
+            let html = '<h3>LocalStorage Data:</h3>';
+            
+            try {
+                const today = new Date().toLocaleDateString('en-CA');
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const todayCheckins = allCheckins.filter(c => c.dateIn === today);
+                
+                html += `<p>Total Checkins: ${allCheckins.length}</p>`;
+                html += `<p>Today's Checkins: ${todayCheckins.length}</p>`;
+                html += `<p>Today's Date: ${today}</p>`;
+                
+                // Check for export data
+                const exportData = localStorage.getItem(`accounting_export_${today}`);
+                html += `<p>Export Data Exists: ${exportData ? 'YES' : 'NO'}</p>`;
+                
+                // Show patient statuses
+                const statuses = {};
+                todayCheckins.forEach(c => {
+                    statuses[c.status] = (statuses[c.status] || 0) + 1;
+                });
+                html += '<p>Patient Statuses:</p><ul>';
+                Object.entries(statuses).forEach(([status, count]) => {
+                    html += `<li>${status}: ${count}</li>`;
+                });
+                html += '</ul>';
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error accessing localStorage: ${error.message}</p>`;
+                console.error('localStorage error:', error);
+            }
+        }
+        
+        // Test sendToAccounting
+        function testSendToAccounting() {
+            console.log('Testing sendToAccounting...');
+            const results = document.getElementById('functionCalls');
+            
+            try {
+                if (typeof sendToAccounting === 'function') {
+                    results.innerHTML += '<p class="success">✓ sendToAccounting function exists, calling it...</p>';
+                    sendToAccounting();
+                } else {
+                    results.innerHTML += '<p class="error">✗ sendToAccounting function not found!</p>';
+                    
+                    // Try to find it in parent window
+                    if (window.parent && window.parent.sendToAccounting) {
+                        results.innerHTML += '<p class="warning">Found in parent window, trying to call...</p>';
+                        window.parent.sendToAccounting();
+                    }
+                }
+            } catch (error) {
+                results.innerHTML += `<p class="error">Error calling sendToAccounting: ${error.message}</p>`;
+                console.error('sendToAccounting error:', error);
+            }
+        }
+        
+        // Test printReport
+        function testPrintReport() {
+            console.log('Testing printReport...');
+            const results = document.getElementById('functionCalls');
+            
+            try {
+                if (typeof printReport === 'function') {
+                    results.innerHTML += '<p class="success">✓ printReport function exists, calling it...</p>';
+                    printReport();
+                } else {
+                    results.innerHTML += '<p class="error">✗ printReport function not found!</p>';
+                    
+                    // Try to create a minimal version
+                    results.innerHTML += '<p class="warning">Creating minimal printReport function...</p>';
+                    window.printReport = function() {
+                        const reportWindow = window.open('/accounting/daily-report.html', '_blank');
+                        if (!reportWindow) {
+                            alert('Popup blocked! Please allow popups for this site.');
+                        }
+                    };
+                    window.printReport();
+                }
+            } catch (error) {
+                results.innerHTML += `<p class="error">Error calling printReport: ${error.message}</p>`;
+                console.error('printReport error:', error);
+            }
+        }
+        
+        // Inject missing functions
+        function injectFunctions() {
+            console.log('Attempting to inject missing functions...');
+            
+            // Inject sendToAccounting
+            if (typeof window.sendToAccounting !== 'function') {
+                window.sendToAccounting = function() {
+                    console.log('Injected sendToAccounting called');
+                    const today = new Date().toLocaleDateString('en-CA');
+                    const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                    const todayCheckins = allCheckins.filter(c => c.dateIn === today);
+                    
+                    if (todayCheckins.length === 0) {
+                        alert('No patients to export for today');
+                        return;
+                    }
+                    
+                    const activePatients = todayCheckins.filter(c => c.status === 'active' || c.status === 'waiting');
+                    if (activePatients.length > 0) {
+                        alert(`Cannot export - ${activePatients.length} patients are still active/waiting`);
+                        return;
+                    }
+                    
+                    const exportData = {
+                        date: today,
+                        location_id: '1',
+                        location_name: 'Birmingham',
+                        checkins: todayCheckins
+                    };
+                    
+                    localStorage.setItem(`accounting_export_${today}`, JSON.stringify(exportData));
+                    window.location.href = '/accounting/export-review.html?autoImport=1';
+                };
+                console.log('✓ Injected sendToAccounting');
+            }
+            
+            // Inject printReport
+            if (typeof window.printReport !== 'function') {
+                window.printReport = function() {
+                    console.log('Injected printReport called');
+                    const today = new Date().toLocaleDateString('en-CA');
+                    const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                    const todayCheckins = allCheckins.filter(c => c.dateIn === today);
+                    
+                    const notCompleted = todayCheckins.filter(c => c.status !== 'completed');
+                    if (notCompleted.length > 0) {
+                        alert(`Cannot print - ${notCompleted.length} patients not completed`);
+                        return;
+                    }
+                    
+                    const reportWindow = window.open('/accounting/daily-report.html', '_blank');
+                    if (!reportWindow) {
+                        alert('Popup blocked! Please allow popups.');
+                    }
+                };
+                console.log('✓ Injected printReport');
+            }
+            
+            alert('Functions injected! Try the buttons again.');
+        }
+        
+        // Clear cache
+        function clearCache() {
+            if (confirm('This will clear cache and reload the page. Continue?')) {
+                // Clear service worker caches if any
+                if ('caches' in window) {
+                    caches.keys().then(names => {
+                        names.forEach(name => {
+                            caches.delete(name);
+                        });
+                    });
+                }
+                
+                // Force reload without cache
+                window.location.reload(true);
+            }
+        }
+        
+        // Run initial checks
+        checkBrowser();
+        testFunctions();
+        testLocalStorage();
+    </script>
+</body>
+</html>

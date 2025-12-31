@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unified Database Viewer - All Locations</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .header {
+            background: #28a745;
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .controls {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .stats {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+        .stat-card {
+            text-align: center;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #28a745;
+        }
+        .stat-label {
+            font-size: 14px;
+            color: #666;
+        }
+        table {
+            width: 100%;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        th {
+            background: #343a40;
+            color: white;
+            padding: 12px;
+            text-align: left;
+            font-weight: normal;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #eee;
+        }
+        tr:hover {
+            background: #f8f9fa;
+        }
+        .location-birmingham { 
+            background: #e3f2fd; 
+            color: #1976d2; 
+            padding: 2px 8px; 
+            border-radius: 12px; 
+            font-size: 12px;
+        }
+        .location-uwm { 
+            background: #fff3e0; 
+            color: #f57c00; 
+            padding: 2px 8px; 
+            border-radius: 12px; 
+            font-size: 12px;
+        }
+        .location-berkley { 
+            background: #f3e5f5; 
+            color: #7b1fa2; 
+            padding: 2px 8px; 
+            border-radius: 12px; 
+            font-size: 12px;
+        }
+        .status-waiting { color: #dc3545; }
+        .status-active { color: #ffc107; }
+        .status-completed { color: #28a745; }
+        .error { 
+            background: #f8d7da; 
+            color: #721c24; 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin: 10px 0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🏥 Unified Database Viewer</h1>
+        <p>All Be Well Locations - Real-Time Patient Check-ins</p>
+        <p id="currentTime"></p>
+    </div>
+
+    <div class="controls">
+        <button onclick="loadAllData()">🔄 Refresh All</button>
+        <button onclick="loadLocalStorage()">💾 LocalStorage Only</button>
+        <button onclick="loadSupabase()">☁️ Supabase Only</button>
+        <select id="dateFilter" onchange="loadAllData()">
+            <option value="today">Today</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="all">All Dates</option>
+        </select>
+        <select id="locationFilter" onchange="loadAllData()">
+            <option value="all">All Locations</option>
+            <option value="Birmingham">Birmingham</option>
+            <option value="UWM">UWM</option>
+            <option value="Berkley">Berkley</option>
+        </select>
+        <label>
+            <input type="checkbox" id="autoRefresh" onchange="toggleAutoRefresh()">
+            Auto-refresh (5s)
+        </label>
+    </div>
+
+    <div id="alerts"></div>
+
+    <div class="stats" id="stats">
+        <div class="stat-card">
+            <div class="stat-value" id="totalCount">0</div>
+            <div class="stat-label">Total Check-ins</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="birminghamCount">0</div>
+            <div class="stat-label">Birmingham</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="uwmCount">0</div>
+            <div class="stat-label">UWM</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="berkleyCount">0</div>
+            <div class="stat-label">Berkley</div>
+        </div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>Patient Name</th>
+                <th>Location</th>
+                <th>Date</th>
+                <th>Status</th>
+                <th>Services</th>
+                <th>Source</th>
+                <th>ID</th>
+            </tr>
+        </thead>
+        <tbody id="dataTable"></tbody>
+    </table>
+
+    <script>
+        let refreshInterval;
+        const today = new Date().toISOString().split('T')[0];
+        const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+        
+        function updateTime() {
+            const now = new Date();
+            const estTime = now.toLocaleString('en-US', { 
+                timeZone: 'America/New_York',
+                dateStyle: 'full',
+                timeStyle: 'medium'
+            });
+            const localTime = now.toLocaleString('en-US', { 
+                dateStyle: 'full',
+                timeStyle: 'medium'
+            });
+            
+            document.getElementById('currentTime').innerHTML = 
+                `EST Time: ${estTime}<br>Local Time: ${localTime}<br>Today's Date: ${today} (YYYY-MM-DD)`;
+        }
+        
+        function showAlert(message, type = 'info') {
+            const alerts = document.getElementById('alerts');
+            const alert = document.createElement('div');
+            alert.className = type === 'error' ? 'error' : 'success';
+            alert.textContent = message;
+            alerts.appendChild(alert);
+            setTimeout(() => alert.remove(), 5000);
+        }
+        
+        async function loadLocalStorage() {
+            const tbody = document.getElementById('dataTable');
+            tbody.innerHTML = '<tr><td colspan="8">Loading from localStorage...</td></tr>';
+            
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const dateFilter = document.getElementById('dateFilter').value;
+                const locationFilter = document.getElementById('locationFilter').value;
+                
+                let filtered = allCheckins;
+                
+                // Date filter
+                if (dateFilter === 'today') {
+                    filtered = filtered.filter(c => 
+                        c.dateIn === today || c.date_in === today
+                    );
+                } else if (dateFilter === 'yesterday') {
+                    filtered = filtered.filter(c => 
+                        c.dateIn === yesterday || c.date_in === yesterday
+                    );
+                }
+                
+                // Location filter
+                if (locationFilter !== 'all') {
+                    filtered = filtered.filter(c => c.location === locationFilter);
+                }
+                
+                // Sort by time (newest first)
+                filtered.sort((a, b) => {
+                    const timeA = new Date(`${a.dateIn || a.date_in} ${a.timeIn || a.check_in_time}`);
+                    const timeB = new Date(`${b.dateIn || b.date_in} ${b.timeIn || b.check_in_time}`);
+                    return timeB - timeA;
+                });
+                
+                displayData(filtered, 'LocalStorage');
+                updateStats(filtered);
+                showAlert(`Loaded ${filtered.length} check-ins from localStorage`, 'success');
+                
+            } catch (error) {
+                showAlert(`Error loading localStorage: ${error.message}`, 'error');
+            }
+        }
+        
+        async function loadSupabase() {
+            const tbody = document.getElementById('dataTable');
+            tbody.innerHTML = '<tr><td colspan="8">Loading from Supabase...</td></tr>';
+            
+            try {
+                const dateFilter = document.getElementById('dateFilter').value;
+                const locationFilter = document.getElementById('locationFilter').value;
+                
+                let url = '/.netlify/functions/checkin-sync-supabase?';
+                if (dateFilter === 'today') {
+                    url += `date_in=${today}&`;
+                } else if (dateFilter === 'yesterday') {
+                    url += `date_in=${yesterday}&`;
+                }
+                url += `location=${locationFilter === 'all' ? 'Birmingham' : locationFilter}`;
+                
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                if (data.success) {
+                    displayData(data.checkins, 'Supabase');
+                    updateStats(data.checkins);
+                    showAlert(`Loaded ${data.checkins.length} check-ins from Supabase`, 'success');
+                } else {
+                    showAlert(`Supabase error: ${data.error}`, 'error');
+                }
+                
+            } catch (error) {
+                showAlert(`Error loading Supabase: ${error.message}`, 'error');
+            }
+        }
+        
+        async function loadAllData() {
+            // For unified view, we'll use localStorage as it contains all locations
+            loadLocalStorage();
+        }
+        
+        function displayData(checkins, source) {
+            const tbody = document.getElementById('dataTable');
+            tbody.innerHTML = '';
+            
+            if (checkins.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8">No check-ins found</td></tr>';
+                return;
+            }
+            
+            checkins.forEach(checkin => {
+                const row = tbody.insertRow();
+                const time = checkin.timeIn || checkin.check_in_time || 'N/A';
+                const name = checkin.name || checkin.patient_name || 'Unknown';
+                const date = checkin.dateIn || checkin.date_in || 'N/A';
+                const location = checkin.location || 'Unknown';
+                const services = checkin.services ? checkin.services.join(', ') : (checkin.reason || 'N/A');
+                
+                row.innerHTML = `
+                    <td>${time}</td>
+                    <td>${name}</td>
+                    <td><span class="location-${location.toLowerCase()}">${location}</span></td>
+                    <td>${date}</td>
+                    <td><span class="status-${checkin.status}">${checkin.status || 'N/A'}</span></td>
+                    <td>${services}</td>
+                    <td>${source}</td>
+                    <td style="font-size: 10px; color: #999;">${checkin.id}</td>
+                `;
+            });
+        }
+        
+        function updateStats(checkins) {
+            const stats = {
+                total: checkins.length,
+                birmingham: checkins.filter(c => c.location === 'Birmingham').length,
+                uwm: checkins.filter(c => c.location === 'UWM').length,
+                berkley: checkins.filter(c => c.location === 'Berkley').length
+            };
+            
+            document.getElementById('totalCount').textContent = stats.total;
+            document.getElementById('birminghamCount').textContent = stats.birmingham;
+            document.getElementById('uwmCount').textContent = stats.uwm;
+            document.getElementById('berkleyCount').textContent = stats.berkley;
+            
+            // Check for location case issues
+            const wrongCase = checkins.filter(c => 
+                c.location && !['Birmingham', 'UWM', 'Berkley'].includes(c.location)
+            );
+            
+            if (wrongCase.length > 0) {
+                const variations = [...new Set(wrongCase.map(c => c.location))];
+                showAlert(`⚠️ Found ${wrongCase.length} check-ins with incorrect location case: ${variations.join(', ')}`, 'error');
+            }
+        }
+        
+        function toggleAutoRefresh() {
+            if (document.getElementById('autoRefresh').checked) {
+                refreshInterval = setInterval(loadAllData, 5000);
+                showAlert('Auto-refresh enabled', 'success');
+            } else {
+                clearInterval(refreshInterval);
+                showAlert('Auto-refresh disabled', 'success');
+            }
+        }
+        
+        // Initialize
+        window.onload = () => {
+            updateTime();
+            setInterval(updateTime, 1000);
+            loadAllData();
+        };
+    </script>
+</body>
+</html>

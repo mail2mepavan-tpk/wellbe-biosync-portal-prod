@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Booking and Check Results</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 2rem; }
+        button { padding: 10px 20px; margin: 10px 5px; cursor: pointer; background: #3E5B3D; color: white; border: none; border-radius: 5px; }
+        .result { margin: 1rem 0; padding: 1rem; border: 1px solid #ddd; border-radius: 5px; }
+        .success { border-color: green; color: green; }
+        .error { border-color: red; color: red; }
+        .appointment { border: 1px solid #ddd; margin: 1rem 0; padding: 1rem; border-radius: 5px; background: #f9f9f9; }
+        .recent { background: #e8f5e8; border-color: #4CAF50; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <h1>Complete Booking System Test</h1>
+    <p>This tool will test the booking system and immediately show if the appointment appears in the database.</p>
+    
+    <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 20px;">
+        <h3>Test Workflow:</h3>
+        <ol>
+            <li>Create a test appointment using the fixed booking logic</li>
+            <li>Check if it appears in the appointments database</li>
+            <li>Verify it shows up in staff systems</li>
+        </ol>
+    </div>
+    
+    <button onclick="createTestAppointment()">1. Create Test Appointment</button>
+    <button onclick="checkAllAppointments()">2. Check All Appointments</button>
+    <button onclick="checkOctober30Appointment()">3. Check for October 30th Appointment</button>
+    
+    <div id="results"></div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        function generateUUID() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                const r = Math.random() * 16 | 0;
+                const v = c == 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+
+        function convertToStartEndTime(appointmentData) {
+            try {
+                const dateStr = appointmentData.appointment_date;
+                const timeStr = appointmentData.appointment_time;
+                const appointmentDateTime = new Date(dateStr + ' ' + timeStr);
+                
+                if (isNaN(appointmentDateTime.getTime())) {
+                    throw new Error('Invalid date/time format');
+                }
+                
+                const durationMatch = appointmentData.service_duration?.match(/(\d+)/);
+                const durationMinutes = durationMatch ? parseInt(durationMatch[1]) : 60; // Default 60 min
+                const endDateTime = new Date(appointmentDateTime.getTime() + (durationMinutes * 60000));
+                
+                appointmentData.start_time = appointmentDateTime.toISOString();
+                appointmentData.end_time = endDateTime.toISOString();
+                
+            } catch (error) {
+                console.error('Date conversion error:', error);
+                const now = new Date();
+                appointmentData.start_time = now.toISOString();
+                appointmentData.end_time = new Date(now.getTime() + 3600000).toISOString();
+            }
+        }
+
+        async function createTestAppointment() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Creating test appointment...</p>';
+            
+            try {
+                // Create the same format as the user's booking
+                const appointmentData = {
+                    service_name: 'Massage - Relaxation',
+                    service_key: 'massage',
+                    service_price: 12000,
+                    service_duration: '60 minutes',
+                    appointment_date: 'Thursday, October 30, 2025',
+                    appointment_time: '11:00 AM',
+                    first_name: 'Silvio',
+                    last_name: 'Test',
+                    email: 'sjc543@gmail.com',
+                    phone: '248-555-0123',
+                    location: 'Birmingham',
+                    first_visit: 'No',
+                    notes: 'Test appointment - October 30th Recreation',
+                    status: 'scheduled',
+                    created_at: new Date().toISOString(),
+                    patient_id: generateUUID()
+                };
+                
+                console.log('Before conversion:', appointmentData);
+                convertToStartEndTime(appointmentData);
+                console.log('After conversion:', appointmentData);
+                
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .insert([appointmentData])
+                    .select();
+                
+                if (error) {
+                    results.innerHTML = `
+                        <div class="result error">
+                            <h3>❌ Test Appointment Creation Failed</h3>
+                            <p><strong>Error:</strong> ${error.message}</p>
+                            <pre>${JSON.stringify(error, null, 2)}</pre>
+                        </div>
+                    `;
+                } else {
+                    results.innerHTML = `
+                        <div class="result success">
+                            <h3>✅ Test Appointment Created Successfully!</h3>
+                            <p><strong>Appointment ID:</strong> ${data[0].id}</p>
+                            <p><strong>Patient ID:</strong> ${data[0].patient_id}</p>
+                            <p><strong>Service:</strong> ${data[0].service_name}</p>
+                            <p><strong>Date:</strong> ${data[0].appointment_date}</p>
+                            <p><strong>Time:</strong> ${data[0].appointment_time}</p>
+                            <p><strong>Start Time (DB):</strong> ${data[0].start_time}</p>
+                            <p><strong>End Time (DB):</strong> ${data[0].end_time}</p>
+                            <p><em>✅ This appointment should now appear in Patient Calendar and Appointment Approvals!</em></p>
+                        </div>
+                    `;
+                }
+                
+            } catch (err) {
+                results.innerHTML = `
+                    <div class="result error">
+                        <h3>❌ Critical Error</h3>
+                        <p><strong>Error:</strong> ${err.message}</p>
+                        <pre>${JSON.stringify(err, null, 2)}</pre>
+                    </div>
+                `;
+            }
+        }
+
+        async function checkAllAppointments() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Loading all appointments...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                if (error) throw error;
+
+                let html = `<h2>Found ${data.length} total appointments in database</h2>`;
+                
+                data.forEach((apt, index) => {
+                    const isRecent = new Date(apt.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000);
+                    const isOctober30 = apt.appointment_date?.includes('October 30') || apt.start_time?.includes('2025-10-30');
+                    
+                    html += `
+                        <div class="appointment ${isRecent ? 'recent' : ''}">
+                            <h3>${isRecent ? '🔥 ' : ''}${isOctober30 ? '🎯 ' : ''}Appointment #${index + 1} ${isRecent ? '(Recent!)' : ''} ${isOctober30 ? '(Oct 30!)' : ''}</h3>
+                            <strong>Created:</strong> ${apt.created_at}<br>
+                            <strong>Status:</strong> ${apt.status}<br>
+                            <strong>Name:</strong> ${apt.first_name || 'N/A'} ${apt.last_name || 'N/A'}<br>
+                            <strong>Email:</strong> ${apt.email || 'N/A'}<br>
+                            <strong>Service:</strong> ${apt.service_name || apt.service || 'N/A'}<br>
+                            <strong>Friendly Date:</strong> ${apt.appointment_date || 'N/A'}<br>
+                            <strong>Friendly Time:</strong> ${apt.appointment_time || 'N/A'}<br>
+                            <strong>DB Start Time:</strong> ${apt.start_time || 'N/A'}<br>
+                            <strong>DB End Time:</strong> ${apt.end_time || 'N/A'}<br>
+                            <strong>Location:</strong> ${apt.location || 'N/A'}<br>
+                            <strong>Patient ID:</strong> ${apt.patient_id || 'N/A'}<br>
+                            <strong>ID:</strong> ${apt.id}<br>
+                        </div>
+                    `;
+                });
+                
+                results.innerHTML = html;
+
+            } catch (error) {
+                results.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+                console.error('Error:', error);
+            }
+        }
+
+        async function checkOctober30Appointment() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Looking for October 30th appointments...</p>';
+            
+            try {
+                // Check for appointments that match October 30th - simplified query
+                let { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .gte('start_time', '2025-10-30T00:00:00')
+                    .lt('start_time', '2025-10-31T00:00:00')
+                    .order('created_at', { ascending: false });
+
+                if (error) {
+                    console.error('Date search failed, trying email search:', error);
+                    // Fallback: search by Silvio's email
+                    const { data: emailData, error: emailError } = await supabase
+                        .from('appointments')
+                        .select('*')
+                        .eq('email', 'sjc543@gmail.com')
+                        .order('created_at', { ascending: false });
+                    
+                    if (emailError) throw emailError;
+                    
+                    if (emailData.length === 0) {
+                        results.innerHTML = `
+                            <div class="result error">
+                                <h3>❌ No Appointments Found for Silvio</h3>
+                                <p>No appointments found by date or email search.</p>
+                            </div>
+                        `;
+                        return;
+                    } else {
+                        // Use email search results
+                        data = emailData;
+                        results.innerHTML = `<div class="result info"><h3>📧 Found ${data.length} appointment(s) by email search</h3></div>`;
+                    }
+                } else if (data.length === 0) {
+                    results.innerHTML = `
+                        <div class="result error">
+                            <h3>❌ No October 30th Appointments Found</h3>
+                            <p>The user's appointment is not in the database. This explains why it's not showing up in staff systems.</p>
+                            <p><strong>Next steps:</strong></p>
+                            <ul>
+                                <li>Test the booking form with the fixes applied</li>
+                                <li>Check the fallback function logs</li>
+                                <li>Verify database permissions</li>
+                            </ul>
+                        </div>
+                    `;
+                } else {
+                    let html = `<div class="result success"><h3>✅ Found ${data.length} October 30th appointment(s)!</h3></div>`;
+                    
+                    data.forEach((apt, index) => {
+                        html += `
+                            <div class="appointment recent">
+                                <h3>🎯 October 30th Appointment #${index + 1}</h3>
+                                <strong>Created:</strong> ${apt.created_at}<br>
+                                <strong>Status:</strong> ${apt.status}<br>
+                                <strong>Name:</strong> ${apt.first_name || 'N/A'} ${apt.last_name || 'N/A'}<br>
+                                <strong>Email:</strong> ${apt.email || 'N/A'}<br>
+                                <strong>Service:</strong> ${apt.service_name || apt.service || 'N/A'}<br>
+                                <strong>Friendly Date:</strong> ${apt.appointment_date || 'N/A'}<br>
+                                <strong>Friendly Time:</strong> ${apt.appointment_time || 'N/A'}<br>
+                                <strong>DB Start Time:</strong> ${apt.start_time || 'N/A'}<br>
+                                <strong>DB End Time:</strong> ${apt.end_time || 'N/A'}<br>
+                                <strong>Location:</strong> ${apt.location || 'N/A'}<br>
+                                <strong>Patient ID:</strong> ${apt.patient_id || 'N/A'}<br>
+                                <p><em>✅ This appointment should appear in Patient Calendar and Appointment Approvals!</em></p>
+                            </div>
+                        `;
+                    });
+                    
+                    results.innerHTML = html;
+                }
+
+            } catch (error) {
+                results.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+                console.error('Error:', error);
+            }
+        }
+    </script>
+</body>
+</html>

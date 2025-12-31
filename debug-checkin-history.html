@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Check-in History - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/config.js"></script>
+    <script src="js/bewell-config.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            background: #f5f6fa;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .success { 
+            color: #059669; 
+            background: #ecfdf5; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #a7f3d0;
+            margin: 15px 0;
+        }
+        .error { 
+            color: #ef4444; 
+            background: #fef2f2; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #fecaca;
+            margin: 15px 0;
+        }
+        .info { 
+            color: #0369a1; 
+            background: #f0f9ff; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #7dd3fc;
+            margin: 15px 0;
+        }
+        .btn {
+            background: #6366f1;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 8px;
+        }
+        .btn:hover {
+            background: #4f46e5;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 14px;
+        }
+        th, td {
+            border: 1px solid #e5e7eb;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f9fafb;
+            font-weight: 600;
+        }
+        .linked { background: #f0fdf4; }
+        .unlinked { background: #fef2f2; }
+        .form-group {
+            margin: 15px 0;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+        }
+        input, select {
+            width: 300px;
+            padding: 8px;
+            border: 1px solid #d1d5db;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Check-in History</h1>
+        <p>This tool debugs why check-in history is not showing in Master Patient Database even though patients are properly linked.</p>
+
+        <div class="form-group">
+            <label>Test Patient (e.g. SILVIO COZZETTO):</label>
+            <input type="text" id="testPatientName" value="SILVIO COZZETTO" placeholder="Enter patient name">
+        </div>
+
+        <div style="margin: 20px 0;">
+            <button class="btn" onclick="debugPatientHistory()">
+                🔍 Debug Patient History
+            </button>
+            <button class="btn" onclick="checkLinkedCheckins()">
+                📊 Check All Linked Check-ins
+            </button>
+        </div>
+
+        <div id="resultsSection"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        let supabase = null;
+
+        function initializeSupabase() {
+            try {
+                if (window.supabase && window.BEWELL_CONFIG) {
+                    supabase = window.supabase.createClient(
+                        window.BEWELL_CONFIG.SUPABASE_URL, 
+                        window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                    );
+                    return true;
+                } else if (typeof createClient !== 'undefined' && window.SUPABASE_URL) {
+                    supabase = createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                    return true;
+                } else {
+                    console.error('Supabase not available');
+                    return false;
+                }
+            } catch (error) {
+                console.error('Failed to initialize Supabase:', error);
+                return false;
+            }
+        }
+
+        async function debugPatientHistory() {
+            const resultsSection = document.getElementById('resultsSection');
+            const patientName = document.getElementById('testPatientName').value.trim();
+            
+            if (!patientName) {
+                resultsSection.innerHTML = '<div class="error">Please enter a patient name</div>';
+                return;
+            }
+            
+            resultsSection.innerHTML = '<div class="info">Debugging patient history...</div>';
+            
+            try {
+                // Step 1: Find the patient
+                const nameParts = patientName.toUpperCase().split(' ');
+                const firstName = nameParts[0];
+                const lastName = nameParts.slice(1).join(' ');
+                
+                console.log(`🔍 Looking for patient: ${firstName} ${lastName}`);
+                
+                const { data: patients, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .ilike('first_name', `%${firstName}%`)
+                    .ilike('last_name', `%${lastName}%`)
+                    .limit(5);
+                
+                if (patientError) {
+                    throw new Error(`Patient lookup failed: ${patientError.message}`);
+                }
+                
+                if (!patients || patients.length === 0) {
+                    resultsSection.innerHTML = `<div class="error">❌ No patient found matching: ${patientName}</div>`;
+                    return;
+                }
+                
+                const patient = patients[0];
+                console.log(`✅ Found patient:`, patient);
+                
+                // Step 2: Check for check-ins linked to this patient
+                const { data: checkins, error: checkinError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('master_patient_id', patient.id)
+                    .order('created_at', { ascending: false });
+                
+                if (checkinError) {
+                    throw new Error(`Check-in lookup failed: ${checkinError.message}`);
+                }
+                
+                // Step 3: Check for check-ins by name (might not be linked)
+                const { data: checkinsByName, error: nameCheckinError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .ilike('name', `%${patientName}%`)
+                    .order('created_at', { ascending: false });
+                
+                if (nameCheckinError) {
+                    console.warn('Name-based check-in lookup failed:', nameCheckinError);
+                }
+                
+                // Display results
+                let html = `
+                    <div class="success">
+                        <h3>✅ Patient Found</h3>
+                        <p><strong>Name:</strong> ${patient.first_name} ${patient.last_name}</p>
+                        <p><strong>Patient ID:</strong> ${patient.id}</p>
+                        <p><strong>Phone:</strong> ${patient.phone || 'N/A'}</p>
+                        <p><strong>Email:</strong> ${patient.email || 'N/A'}</p>
+                    </div>
+                    
+                    <div class="${checkins.length > 0 ? 'success' : 'error'}">
+                        <h3>📊 Linked Check-ins</h3>
+                        <p><strong>Check-ins linked to patient ID ${patient.id}:</strong> ${checkins.length}</p>
+                    </div>
+                `;
+                
+                if (checkins.length > 0) {
+                    html += `
+                        <h4>🔗 Linked Check-ins (should appear in Master Patient Database)</h4>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Date/Time</th>
+                                    <th>Name</th>
+                                    <th>Phone</th>
+                                    <th>Location</th>
+                                    <th>Service #1</th>
+                                    <th>Service #2</th>
+                                    <th>Master Patient ID</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                    `;
+                    
+                    checkins.forEach(checkin => {
+                        const dateTime = new Date(checkin.created_at).toLocaleString();
+                        html += `
+                            <tr class="linked">
+                                <td>${dateTime}</td>
+                                <td><strong>${checkin.name || 'N/A'}</strong></td>
+                                <td>${checkin.phone || 'N/A'}</td>
+                                <td>${checkin.location || 'N/A'}</td>
+                                <td>${checkin.reason || checkin.service_1 || '-'}</td>
+                                <td>${checkin.sub_reason || checkin.service_2 || '-'}</td>
+                                <td>✅ ${checkin.master_patient_id}</td>
+                            </tr>
+                        `;
+                    });
+                    
+                    html += '</tbody></table>';
+                }
+                
+                if (checkinsByName && checkinsByName.length > 0) {
+                    const unlinkedByName = checkinsByName.filter(c => !c.master_patient_id);
+                    
+                    if (unlinkedByName.length > 0) {
+                        html += `
+                            <div class="error">
+                                <h4>❌ Unlinked Check-ins (same name but not linked)</h4>
+                                <p>These check-ins have the same name but are not linked to the patient:</p>
+                            </div>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Date/Time</th>
+                                        <th>Name</th>
+                                        <th>Phone</th>
+                                        <th>Location</th>
+                                        <th>Service #1</th>
+                                        <th>Service #2</th>
+                                        <th>Master Patient ID</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                        `;
+                        
+                        unlinkedByName.forEach(checkin => {
+                            const dateTime = new Date(checkin.created_at).toLocaleString();
+                            html += `
+                                <tr class="unlinked">
+                                    <td>${dateTime}</td>
+                                    <td><strong>${checkin.name || 'N/A'}</strong></td>
+                                    <td>${checkin.phone || 'N/A'}</td>
+                                    <td>${checkin.location || 'N/A'}</td>
+                                    <td>${checkin.reason || checkin.service_1 || '-'}</td>
+                                    <td>${checkin.sub_reason || checkin.service_2 || '-'}</td>
+                                    <td>❌ NULL</td>
+                                </tr>
+                            `;
+                        });
+                        
+                        html += '</tbody></table>';
+                    }
+                }
+                
+                // Debug information
+                html += `
+                    <h4>🐛 Debug Information</h4>
+                    <div class="info">
+                        <p><strong>Master Patient Database Query:</strong></p>
+                        <pre>
+SELECT * FROM patient_checkins 
+WHERE master_patient_id = '${patient.id}'
+ORDER BY date_in DESC, time_in DESC
+LIMIT 50;</pre>
+                    </div>
+                `;
+                
+                if (checkins.length > 0) {
+                    html += `
+                        <div class="success">
+                            <h4>✅ Expected Behavior</h4>
+                            <p>Since there are ${checkins.length} linked check-ins, they should appear in the Master Patient Database check-in history section.</p>
+                            <p><strong>If they're not showing:</strong></p>
+                            <ul>
+                                <li>Check browser console for JavaScript errors</li>
+                                <li>Verify the loadPatientCheckins function is being called</li>
+                                <li>Check if the patient detail view is expanded properly</li>
+                            </ul>
+                        </div>
+                    `;
+                } else {
+                    html += `
+                        <div class="info">
+                            <h4>ℹ️ No History Expected</h4>
+                            <p>Since there are no check-ins linked to this patient ID, no check-in history should appear in Master Patient Database.</p>
+                        </div>
+                    `;
+                }
+                
+                resultsSection.innerHTML = html;
+                
+            } catch (error) {
+                console.error('Debug failed:', error);
+                resultsSection.innerHTML = `<div class="error">Debug failed: ${error.message}</div>`;
+            }
+        }
+
+        async function checkLinkedCheckins() {
+            const resultsSection = document.getElementById('resultsSection');
+            resultsSection.innerHTML = '<div class="info">Checking all linked check-ins...</div>';
+            
+            try {
+                const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+                
+                const { data: allCheckins, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .gte('created_at', yesterday + 'T00:00:00')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                const linkedCheckins = allCheckins.filter(c => c.master_patient_id);
+                const unlinkedCheckins = allCheckins.filter(c => !c.master_patient_id);
+                
+                let html = `
+                    <div class="success">
+                        <h3>📊 Check-in Linking Status (Last 24 Hours)</h3>
+                        <p><strong>Total Check-ins:</strong> ${allCheckins.length}</p>
+                        <p><strong>Linked to Patients:</strong> ${linkedCheckins.length}</p>
+                        <p><strong>Unlinked:</strong> ${unlinkedCheckins.length}</p>
+                        <p><strong>Link Rate:</strong> ${allCheckins.length > 0 ? ((linkedCheckins.length / allCheckins.length) * 100).toFixed(1) : 0}%</p>
+                    </div>
+                `;
+                
+                if (linkedCheckins.length > 0) {
+                    html += `
+                        <h4>✅ Linked Check-ins (should show in Master Patient Database)</h4>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Name</th>
+                                    <th>Phone</th>
+                                    <th>Location</th>
+                                    <th>Master Patient ID</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                    `;
+                    
+                    linkedCheckins.slice(0, 10).forEach(checkin => {
+                        const time = new Date(checkin.created_at).toLocaleString();
+                        html += `
+                            <tr class="linked">
+                                <td>${time}</td>
+                                <td><strong>${checkin.name || 'N/A'}</strong></td>
+                                <td>${checkin.phone || 'N/A'}</td>
+                                <td>${checkin.location || 'N/A'}</td>
+                                <td>✅ ${checkin.master_patient_id.substring(0, 8)}...</td>
+                            </tr>
+                        `;
+                    });
+                    
+                    html += '</tbody></table>';
+                    
+                    if (linkedCheckins.length > 10) {
+                        html += `<p><em>Showing 10 of ${linkedCheckins.length} linked check-ins</em></p>`;
+                    }
+                }
+                
+                if (unlinkedCheckins.length > 0) {
+                    html += `
+                        <h4>❌ Unlinked Check-ins (won't show in Master Patient Database)</h4>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Name</th>
+                                    <th>Phone</th>
+                                    <th>Location</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                    `;
+                    
+                    unlinkedCheckins.slice(0, 10).forEach(checkin => {
+                        const time = new Date(checkin.created_at).toLocaleString();
+                        html += `
+                            <tr class="unlinked">
+                                <td>${time}</td>
+                                <td><strong>${checkin.name || 'N/A'}</strong></td>
+                                <td>${checkin.phone || 'N/A'}</td>
+                                <td>${checkin.location || 'N/A'}</td>
+                                <td>❌ NULL</td>
+                            </tr>
+                        `;
+                    });
+                    
+                    html += '</tbody></table>';
+                    
+                    if (unlinkedCheckins.length > 10) {
+                        html += `<p><em>Showing 10 of ${unlinkedCheckins.length} unlinked check-ins</em></p>`;
+                    }
+                }
+                
+                resultsSection.innerHTML = html;
+                
+            } catch (error) {
+                console.error('Check failed:', error);
+                resultsSection.innerHTML = `<div class="error">Check failed: ${error.message}</div>`;
+            }
+        }
+
+        // Initialize on load
+        window.addEventListener('load', () => {
+            if (initializeSupabase()) {
+                console.log('✅ Debug Check-in History tool loaded');
+            } else {
+                document.body.innerHTML = '<div class="error">Failed to initialize Supabase connection</div>';
+            }
+        });
+    </script>
+</body>
+</html>

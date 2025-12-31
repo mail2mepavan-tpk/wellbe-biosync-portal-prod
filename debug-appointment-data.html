@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Appointment Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 8px;
+            font-size: 16px;
+        }
+        .success { background-color: #d4edda; color: #155724; border: 2px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 2px solid #f5c6cb; }
+        .warning { background-color: #fff3cd; color: #856404; border: 2px solid #ffeaa7; }
+        .info { background-color: #d1ecf1; color: #0c5460; border: 2px solid #bee5eb; }
+        button {
+            background: #007bff;
+            color: white;
+            padding: 15px 30px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 18px;
+            margin: 10px 5px;
+        }
+        button:hover { background: #0056b3; }
+        pre {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            border: 1px solid #dee2e6;
+            white-space: pre-wrap;
+            max-height: 400px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Appointment Data</h1>
+        <p><strong>This tool shows the actual data stored in the appointments table to identify why patient/provider names aren't displaying.</strong></p>
+        
+        <button onclick="checkAppointmentData()" id="checkBtn">🔍 CHECK APPOINTMENT DATA</button>
+        <button onclick="checkStaffData()" id="staffBtn">👥 CHECK STAFF DATA</button>
+        <button onclick="fixAppointmentData()" id="fixBtn">🔧 TRY TO FIX DATA</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function addResult(message, type = 'info') {
+            const resultsDiv = document.getElementById('results');
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+            resultsDiv.appendChild(statusDiv);
+        }
+
+        async function checkAppointmentData() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🔍 Checking appointments table data...', 'info');
+            
+            try {
+                // Get all pending appointments
+                const { data: appointments, error } = await supabaseClient
+                    .from('appointments')
+                    .select('*')
+                    .eq('status', 'pending_approval')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) {
+                    addResult(`❌ Error: ${error.message}`, 'error');
+                    return;
+                }
+                
+                if (!appointments || appointments.length === 0) {
+                    addResult('⚠️ No pending appointments found', 'warning');
+                    return;
+                }
+                
+                addResult(`✅ Found ${appointments.length} pending appointments`, 'success');
+                
+                // Show detailed data for each appointment
+                appointments.forEach((apt, index) => {
+                    const columns = Object.keys(apt);
+                    let tableHTML = `
+                        <h3>Appointment ${index + 1} (ID: ${apt.id})</h3>
+                        <table>
+                            <thead>
+                                <tr><th>Column</th><th>Value</th><th>Type</th></tr>
+                            </thead>
+                            <tbody>
+                    `;
+                    
+                    columns.forEach(col => {
+                        const value = apt[col];
+                        const valueStr = value === null ? 'NULL' : 
+                                       value === undefined ? 'UNDEFINED' :
+                                       typeof value === 'string' ? value :
+                                       typeof value === 'object' ? JSON.stringify(value) :
+                                       String(value);
+                        
+                        let highlight = '';
+                        if (col.includes('name') || col.includes('provider') || col.includes('patient')) {
+                            highlight = 'style="background-color: #fff3cd;"';
+                        }
+                        
+                        tableHTML += `
+                            <tr ${highlight}>
+                                <td><strong>${col}</strong></td>
+                                <td>${valueStr}</td>
+                                <td>${typeof value}</td>
+                            </tr>
+                        `;
+                    });
+                    
+                    tableHTML += `
+                            </tbody>
+                        </table>
+                    `;
+                    
+                    addResult(tableHTML, 'info');
+                });
+                
+            } catch (err) {
+                addResult(`💥 Exception: ${err.message}`, 'error');
+            }
+        }
+
+        async function checkStaffData() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('👥 Checking staff_members table...', 'info');
+            
+            try {
+                const { data: staff, error } = await supabaseClient
+                    .from('staff_members')
+                    .select('*')
+                    .order('first_name');
+                
+                if (error) {
+                    addResult(`❌ Error: ${error.message}`, 'error');
+                    return;
+                }
+                
+                if (!staff || staff.length === 0) {
+                    addResult('⚠️ No staff members found', 'warning');
+                    return;
+                }
+                
+                addResult(`✅ Found ${staff.length} staff members`, 'success');
+                
+                let tableHTML = `
+                    <table>
+                        <thead>
+                            <tr><th>ID</th><th>First Name</th><th>Last Name</th><th>Role</th><th>Email</th></tr>
+                        </thead>
+                        <tbody>
+                `;
+                
+                staff.forEach(member => {
+                    tableHTML += `
+                        <tr>
+                            <td>${member.id}</td>
+                            <td>${member.first_name || 'NULL'}</td>
+                            <td>${member.last_name || 'NULL'}</td>
+                            <td>${member.role || 'NULL'}</td>
+                            <td>${member.email || 'NULL'}</td>
+                        </tr>
+                    `;
+                });
+                
+                tableHTML += `
+                        </tbody>
+                    </table>
+                `;
+                
+                addResult(tableHTML, 'info');
+                
+            } catch (err) {
+                addResult(`💥 Exception: ${err.message}`, 'error');
+            }
+        }
+
+        async function fixAppointmentData() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🔧 Attempting to fix appointment data...', 'info');
+            
+            try {
+                // Get the appointment we want to fix
+                const { data: appointments, error } = await supabaseClient
+                    .from('appointments')
+                    .select('*')
+                    .eq('status', 'pending_approval')
+                    .limit(1);
+                
+                if (error || !appointments || appointments.length === 0) {
+                    addResult('❌ No appointment found to fix', 'error');
+                    return;
+                }
+                
+                const appointment = appointments[0];
+                addResult(`🎯 Found appointment to fix: ${appointment.id}`, 'info');
+                
+                // Try to extract patient name from various fields
+                let patientName = appointment.patient_name;
+                if (!patientName && appointment.first_name && appointment.last_name) {
+                    patientName = `${appointment.first_name} ${appointment.last_name}`;
+                }
+                if (!patientName && appointment.patient_info) {
+                    try {
+                        const patientInfo = JSON.parse(appointment.patient_info);
+                        patientName = `${patientInfo.first_name || ''} ${patientInfo.last_name || ''}`.trim();
+                    } catch (e) {
+                        console.log('Could not parse patient_info');
+                    }
+                }
+                
+                // Try to fix provider name
+                let providerName = appointment.provider || appointment.provider_name;
+                if (!providerName && appointment.provider_id) {
+                    // Try to look up staff member
+                    const { data: staff } = await supabaseClient
+                        .from('staff_members')
+                        .select('first_name, last_name')
+                        .eq('id', appointment.provider_id)
+                        .single();
+                    
+                    if (staff) {
+                        providerName = `${staff.first_name} ${staff.last_name}`;
+                    }
+                }
+                
+                // Update the appointment
+                const updates = {};
+                if (patientName && patientName !== 'Unknown Patient') {
+                    updates.patient_name = patientName;
+                }
+                if (providerName) {
+                    updates.provider = providerName;
+                    updates.provider_name = providerName;
+                }
+                
+                if (Object.keys(updates).length > 0) {
+                    const { error: updateError } = await supabaseClient
+                        .from('appointments')
+                        .update(updates)
+                        .eq('id', appointment.id);
+                    
+                    if (updateError) {
+                        addResult(`❌ Update failed: ${updateError.message}`, 'error');
+                    } else {
+                        addResult(`✅ Updated appointment with: ${JSON.stringify(updates)}`, 'success');
+                        addResult('🔄 Refresh the appointment approval queue to see changes', 'info');
+                    }
+                } else {
+                    addResult('⚠️ No fixes needed or no data to fix with', 'warning');
+                }
+                
+            } catch (err) {
+                addResult(`💥 Exception: ${err.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

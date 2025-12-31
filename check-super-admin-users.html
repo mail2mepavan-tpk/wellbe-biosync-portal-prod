@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Check Super Admin Users</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }
+        th {
+            background: #3E5B3D;
+            color: white;
+        }
+        tr:hover {
+            background: #f5f5f5;
+        }
+        .role-badge {
+            background: #ff6b6b;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.85em;
+            font-weight: bold;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2d4a2c;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 Super Admin Users</h1>
+        
+        <button onclick="checkStaffTable()">Check Staff Table</button>
+        <button onclick="checkUsersTable()">Check Users Table</button>
+        <button onclick="checkAllTables()">Check All User Tables</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function checkStaffTable() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status">Checking staff table...</div>';
+            
+            try {
+                // Check for role column
+                const { data: staff, error } = await supabase
+                    .from('staff')
+                    .select('*')
+                    .or('role.eq.super_admin,role.ilike.%admin%,is_admin.eq.true');
+                
+                if (error) {
+                    // Try alternative query
+                    const { data: allStaff, error: allError } = await supabase
+                        .from('staff')
+                        .select('*');
+                    
+                    if (allError) {
+                        results.innerHTML = `<div class="error">Error: ${allError.message}</div>`;
+                        return;
+                    }
+                    
+                    displayStaffResults(allStaff, 'All Staff Members');
+                } else {
+                    displayStaffResults(staff, 'Admin Staff Members');
+                }
+            } catch (error) {
+                results.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function checkUsersTable() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status">Checking users table...</div>';
+            
+            try {
+                const { data: users, error } = await supabase
+                    .from('users')
+                    .select('*')
+                    .or('role.eq.super_admin,role.ilike.%admin%');
+                
+                if (error) {
+                    results.innerHTML = `<div class="error">Error checking users table: ${error.message}</div>`;
+                    return;
+                }
+                
+                displayUsersResults(users, 'Users with Admin Roles');
+            } catch (error) {
+                results.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function checkAllTables() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status">Checking all possible user tables...</div>';
+            
+            const tables = [
+                'staff',
+                'users', 
+                'staff_members',
+                'admin_users',
+                'auth.users'
+            ];
+            
+            let allResults = '';
+            
+            for (const table of tables) {
+                try {
+                    const { data, error } = await supabase
+                        .from(table)
+                        .select('*')
+                        .limit(5);
+                    
+                    if (!error && data) {
+                        allResults += `<h3>${table} table exists (${data.length} records shown)</h3>`;
+                        
+                        // Check columns
+                        if (data.length > 0) {
+                            const columns = Object.keys(data[0]);
+                            allResults += `<p>Columns: ${columns.join(', ')}</p>`;
+                            
+                            // Look for admin/role columns
+                            const roleColumns = columns.filter(col => 
+                                col.includes('role') || 
+                                col.includes('admin') || 
+                                col.includes('permission')
+                            );
+                            
+                            if (roleColumns.length > 0) {
+                                allResults += `<p><strong>Role columns found: ${roleColumns.join(', ')}</strong></p>`;
+                            }
+                        }
+                    }
+                } catch (e) {
+                    // Table doesn't exist or no access
+                }
+            }
+            
+            results.innerHTML = allResults || '<div class="error">No user tables found</div>';
+        }
+        
+        function displayStaffResults(staff, title) {
+            const results = document.getElementById('results');
+            
+            if (!staff || staff.length === 0) {
+                results.innerHTML = '<div class="error">No staff members found</div>';
+                return;
+            }
+            
+            let html = `<h2>${title}</h2>`;
+            html += '<table>';
+            html += '<tr><th>Name</th><th>Email</th><th>Role</th><th>Location</th><th>Status</th></tr>';
+            
+            staff.forEach(member => {
+                const role = member.role || member.user_role || 'N/A';
+                const isAdmin = role.toLowerCase().includes('admin') || member.is_admin;
+                
+                html += '<tr>';
+                html += `<td>${member.name || `${member.first_name || ''} ${member.last_name || ''}`}</td>`;
+                html += `<td>${member.email || 'N/A'}</td>`;
+                html += `<td>${isAdmin ? `<span class="role-badge">${role}</span>` : role}</td>`;
+                html += `<td>${member.location || 'All'}</td>`;
+                html += `<td>${member.is_active ? '✅ Active' : '❌ Inactive'}</td>`;
+                html += '</tr>';
+            });
+            
+            html += '</table>';
+            results.innerHTML = html;
+        }
+        
+        function displayUsersResults(users, title) {
+            const results = document.getElementById('results');
+            
+            if (!users || users.length === 0) {
+                results.innerHTML = '<div class="error">No users found with admin roles</div>';
+                return;
+            }
+            
+            let html = `<h2>${title}</h2>`;
+            html += '<table>';
+            html += '<tr><th>ID</th><th>Email</th><th>Role</th><th>Created</th></tr>';
+            
+            users.forEach(user => {
+                html += '<tr>';
+                html += `<td>${user.id}</td>`;
+                html += `<td>${user.email}</td>`;
+                html += `<td><span class="role-badge">${user.role}</span></td>`;
+                html += `<td>${new Date(user.created_at).toLocaleDateString()}</td>`;
+                html += '</tr>';
+            });
+            
+            html += '</table>';
+            results.innerHTML = html;
+        }
+        
+        // Auto-check staff table on load
+        window.onload = checkStaffTable;
+    </script>
+</body>
+</html>

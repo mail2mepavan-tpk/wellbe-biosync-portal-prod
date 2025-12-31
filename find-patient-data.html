@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Find Patient Data</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; }
+        h1 { color: #333; }
+        .data-section { margin: 20px 0; padding: 15px; background: #f8f9fa; border-left: 4px solid #007bff; }
+        .key-info { font-weight: bold; color: #007bff; font-size: 18px; }
+        .data-summary { margin: 10px 0; color: #666; }
+        .patient-list { max-height: 300px; overflow-y: auto; background: white; padding: 10px; border: 1px solid #ddd; margin-top: 10px; }
+        button { padding: 10px 20px; margin: 5px; background: #28a745; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        button:hover { background: #218838; }
+        .warning { background: #ffc107; color: #000; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        .success { background: #28a745; color: white; padding: 10px; border-radius: 5px; margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Find Today's Patient Data</h1>
+        <p>Looking for patients from: <strong id="todayDate"></strong></p>
+        
+        <button onclick="scanAllData()">Scan All LocalStorage</button>
+        <button onclick="checkCloudData()">Check Cloud Data</button>
+        <button onclick="fixDataLocation()">Fix Data Location</button>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('todayDate').textContent = today;
+        
+        function scanAllData() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>Scanning localStorage...</h2>';
+            
+            const foundData = {};
+            let totalPatients = 0;
+            
+            // Check all localStorage keys
+            Object.keys(localStorage).forEach(key => {
+                try {
+                    const data = localStorage.getItem(key);
+                    const parsed = JSON.parse(data);
+                    
+                    // Check if it's an array of patients
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        // Check if any patient has today's date
+                        const todayPatients = parsed.filter(p => p.dateIn === today);
+                        const allDates = [...new Set(parsed.map(p => p.dateIn))];
+                        
+                        if (parsed.length > 0) {
+                            foundData[key] = {
+                                total: parsed.length,
+                                todayCount: todayPatients.length,
+                                dates: allDates,
+                                sample: parsed.slice(0, 3)
+                            };
+                            totalPatients += todayPatients.length;
+                        }
+                    }
+                    
+                    // Check if it's an object with checkins array
+                    if (parsed && parsed.checkins && Array.isArray(parsed.checkins)) {
+                        const todayPatients = parsed.checkins.filter(p => p.dateIn === today || p.date === today);
+                        foundData[key] = {
+                            total: parsed.checkins.length,
+                            todayCount: todayPatients.length,
+                            type: 'export',
+                            date: parsed.date
+                        };
+                    }
+                } catch (e) {
+                    // Not JSON or not relevant
+                }
+            });
+            
+            // Display results
+            let html = '<h2>Results:</h2>';
+            
+            if (Object.keys(foundData).length === 0) {
+                html += '<div class="warning">No patient data found in localStorage!</div>';
+            } else {
+                Object.entries(foundData).forEach(([key, info]) => {
+                    html += `
+                        <div class="data-section">
+                            <div class="key-info">${key}</div>
+                            <div class="data-summary">
+                                Total items: ${info.total}<br>
+                                Today's patients: ${info.todayCount}<br>
+                                Dates found: ${info.dates ? info.dates.join(', ') : info.date || 'N/A'}
+                            </div>
+                            ${info.sample ? `
+                                <div class="patient-list">
+                                    <strong>Sample patients:</strong><br>
+                                    ${info.sample.map(p => `${p.name} - ${p.dateIn} ${p.timeIn}`).join('<br>')}
+                                </div>
+                            ` : ''}
+                            <button onclick="useThisData('${key}')">Use This Data</button>
+                        </div>
+                    `;
+                });
+                
+                html += `<div class="success">Total patients for today: ${totalPatients}</div>`;
+            }
+            
+            results.innerHTML = html;
+        }
+        
+        function useThisData(sourceKey) {
+            const data = localStorage.getItem(sourceKey);
+            if (!data) {
+                alert('No data found');
+                return;
+            }
+            
+            // Copy to the keys that front desk looks for
+            localStorage.setItem('allCheckins', data);
+            localStorage.setItem('birmingham_allCheckins', data);
+            
+            alert(`Data from ${sourceKey} copied to allCheckins and birmingham_allCheckins. Please refresh your Front Desk Dashboard.`);
+        }
+        
+        function checkCloudData() {
+            alert('To check cloud data:\n\n1. Open your Front Desk Dashboard\n2. Open browser console (F12)\n3. Run this command:\n\nwindow.checkinCloudSync.getCheckins().then(data => console.log("Cloud has", data.length, "patients:", data))');
+        }
+        
+        function fixDataLocation() {
+            // Try to find any data and move it to the correct location
+            let foundData = null;
+            let sourceKey = null;
+            
+            const keysToCheck = ['patientCheckins', 'checkins', 'todayCheckins', `checkins_${today}`];
+            
+            for (const key of keysToCheck) {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        if (Array.isArray(parsed) && parsed.length > 0) {
+                            foundData = data;
+                            sourceKey = key;
+                            break;
+                        }
+                    } catch (e) {}
+                }
+            }
+            
+            if (foundData) {
+                localStorage.setItem('allCheckins', foundData);
+                localStorage.setItem('birmingham_allCheckins', foundData);
+                alert(`Found data in ${sourceKey} and moved it to the correct location. Refresh your dashboard!`);
+            } else {
+                alert('No patient data found to fix. You may need to re-enter patients or restore from a backup.');
+            }
+        }
+        
+        // Auto-scan on load
+        window.onload = scanAllData;
+    </script>
+</body>
+</html>

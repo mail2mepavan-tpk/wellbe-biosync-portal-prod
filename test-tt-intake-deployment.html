@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test TT Intake Deployment</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 20px;
+        }
+        .test-section {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        .field {
+            margin: 10px 0;
+            padding: 8px;
+            background: white;
+            border-radius: 4px;
+        }
+        .field strong {
+            display: inline-block;
+            width: 150px;
+        }
+        .success {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .error {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        .pending {
+            color: #ffc107;
+            font-weight: bold;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+        .instructions {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Test TT Intake Deployment</h1>
+        
+        <div class="instructions">
+            <h2>Testing Steps:</h2>
+            <ol>
+                <li><strong>Deploy in Netlify:</strong> Trigger deploy → Clear cache and deploy site</li>
+                <li><strong>Submit Fresh Intake:</strong> Use the email below on /tt/intake.html</li>
+                <li><strong>Check Results:</strong> Click "Check Patient" to verify TT fields are set</li>
+            </ol>
+        </div>
+
+        <div class="test-section">
+            <h3>Test Email for Intake</h3>
+            <div class="field">
+                <strong>Email:</strong> <code id="testEmail"></code>
+                <button onclick="copyEmail()">Copy Email</button>
+            </div>
+            <div class="field">
+                <a href="/tt/intake.html" target="_blank" rel="noopener noreferrer">
+                    <button>Open Intake Form</button>
+                </a>
+            </div>
+        </div>
+
+        <div class="test-section">
+            <h3>Check Patient After Submission</h3>
+            <button onclick="checkPatient()">Check Patient</button>
+            <div id="results"></div>
+        </div>
+
+        <div class="test-section">
+            <h3>Expected Results</h3>
+            <p>After successful intake submission, the patient should have:</p>
+            <ul>
+                <li>✅ <strong>tt_enrollment_status:</strong> "active"</li>
+                <li>✅ <strong>tt_program_id:</strong> "TT-2025-XXXXXX"</li>
+                <li>✅ <strong>tt_current_week:</strong> 1</li>
+                <li>✅ <strong>tt_start_date:</strong> Today's date</li>
+                <li>✅ <strong>patient_type:</strong> "active" (not "prospective")</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        // Generate unique test email
+        const testEmail = `test-${Date.now()}@bewelltest.com`;
+        document.getElementById('testEmail').textContent = testEmail;
+
+        function copyEmail() {
+            navigator.clipboard.writeText(testEmail);
+            alert('Email copied to clipboard!');
+        }
+
+        async function checkPatient() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Checking...</p>';
+            
+            try {
+                // Get the patient
+                const { data: patient, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('email', testEmail)
+                    .single();
+                
+                if (error) {
+                    if (error.code === 'PGRST116') {
+                        resultsDiv.innerHTML = '<p class="pending">Patient not found yet. Submit the intake form first.</p>';
+                    } else {
+                        resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                    }
+                    return;
+                }
+                
+                // Check TT enrollment fields
+                const ttFields = {
+                    'Patient ID': patient.patient_id,
+                    'Patient Type': patient.patient_type,
+                    'TT Enrollment Status': patient.tt_enrollment_status,
+                    'TT Program ID': patient.tt_program_id,
+                    'TT Current Week': patient.tt_current_week,
+                    'TT Start Date': patient.tt_start_date
+                };
+                
+                let html = '<h4>Patient Found!</h4>';
+                for (const [field, value] of Object.entries(ttFields)) {
+                    const status = value ? 'success' : 'error';
+                    html += `<div class="field"><strong>${field}:</strong> <span class="${status}">${value || 'NULL'}</span></div>`;
+                }
+                
+                // Check if patient appears in TT reports
+                html += `
+                    <div style="margin-top: 20px;">
+                        <a href="/staff/tt/report-viewer.html" target="_blank" rel="noopener noreferrer">
+                            <button>Check TT Reports</button>
+                        </a>
+                    </div>
+                `;
+                
+                // Show intake and plan data if exists
+                const { data: intakes } = await supabase
+                    .from('tt_intakes')
+                    .select('id, created_at')
+                    .eq('patient_id', patient.id);
+                
+                const { data: plans } = await supabase
+                    .from('tt_weekly_plans')
+                    .select('id, week_number, created_at')
+                    .eq('patient_id', patient.id);
+                
+                if (intakes?.length) {
+                    html += `<div class="field"><strong>Intakes:</strong> <span class="success">${intakes.length} found</span></div>`;
+                }
+                if (plans?.length) {
+                    html += `<div class="field"><strong>Plans:</strong> <span class="success">${plans.length} found</span></div>`;
+                }
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

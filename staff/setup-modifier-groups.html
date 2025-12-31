@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Setup Modifier Groups Tables</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .status {
+            margin: 10px 0;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        button:hover { background: #5a67d8; }
+        pre {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Setup Modifier Groups Tables</h1>
+        <p>This will create the necessary database tables for the modifier groups system.</p>
+        
+        <button onclick="setupTables()">Setup Database Tables</button>
+        
+        <div id="status"></div>
+        
+        <h2>What this creates:</h2>
+        <ul>
+            <li><strong>modifier_groups</strong> - Stores modifier group definitions</li>
+            <li><strong>cafe_item_modifier_groups</strong> - Links items to modifier groups</li>
+            <li>Updates <strong>cafe_modifiers</strong> - Adds modifier_group_id column</li>
+            <li>Creates example groups with sample modifiers</li>
+        </ul>
+    </div>
+
+    <script>
+        // Initialize Supabase with service role key for admin operations
+        const SUPABASE_URL = 'https://zyszsqgdlrpnunkegipk.supabase.co';
+        const SUPABASE_SERVICE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp5c3pzcWdkbHJwbnVua2VnaXBrIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTcyNTk5OTg4NywiZXhwIjoyMDQxNTc1ODg3fQ.ePbMbPnfD8zeMMb9CqgkU2HvtoXmZNx47KHMp5CqIbc';
+        
+        function log(message, type = 'info') {
+            const status = document.getElementById('status');
+            const div = document.createElement('div');
+            div.className = `status ${type}`;
+            div.innerHTML = `${new Date().toLocaleTimeString()} - ${message}`;
+            status.appendChild(div);
+        }
+        
+        async function setupTables() {
+            log('Starting database setup...', 'info');
+            
+            const queries = [
+                // Create modifier_groups table
+                `CREATE TABLE IF NOT EXISTS modifier_groups (
+                    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+                    name VARCHAR(255) NOT NULL,
+                    description TEXT,
+                    is_active BOOLEAN DEFAULT true,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                    UNIQUE(name)
+                )`,
+                
+                // Add column to cafe_modifiers
+                `ALTER TABLE cafe_modifiers 
+                ADD COLUMN IF NOT EXISTS modifier_group_id UUID REFERENCES modifier_groups(id) ON DELETE CASCADE`,
+                
+                // Create cafe_item_modifier_groups table
+                `CREATE TABLE IF NOT EXISTS cafe_item_modifier_groups (
+                    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+                    item_id UUID NOT NULL REFERENCES cafe_items(id) ON DELETE CASCADE,
+                    modifier_group_id UUID NOT NULL REFERENCES modifier_groups(id) ON DELETE CASCADE,
+                    is_required BOOLEAN DEFAULT false,
+                    max_selections INTEGER DEFAULT 1,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                    UNIQUE(item_id, modifier_group_id)
+                )`,
+                
+                // Create indexes
+                `CREATE INDEX IF NOT EXISTS idx_cafe_modifiers_group_id ON cafe_modifiers(modifier_group_id)`,
+                `CREATE INDEX IF NOT EXISTS idx_cafe_item_modifier_groups_item_id ON cafe_item_modifier_groups(item_id)`,
+                `CREATE INDEX IF NOT EXISTS idx_cafe_item_modifier_groups_modifier_group_id ON cafe_item_modifier_groups(modifier_group_id)`,
+                
+                // Enable RLS
+                `ALTER TABLE modifier_groups ENABLE ROW LEVEL SECURITY`,
+                `ALTER TABLE cafe_item_modifier_groups ENABLE ROW LEVEL SECURITY`,
+                
+                // Create policies
+                `CREATE POLICY "Enable read access for all users" ON modifier_groups FOR SELECT USING (true)`,
+                `CREATE POLICY "Enable insert for all users" ON modifier_groups FOR INSERT WITH CHECK (true)`,
+                `CREATE POLICY "Enable update for all users" ON modifier_groups FOR UPDATE USING (true)`,
+                `CREATE POLICY "Enable delete for all users" ON modifier_groups FOR DELETE USING (true)`,
+                
+                `CREATE POLICY "Enable read access for all users" ON cafe_item_modifier_groups FOR SELECT USING (true)`,
+                `CREATE POLICY "Enable insert for all users" ON cafe_item_modifier_groups FOR INSERT WITH CHECK (true)`,
+                `CREATE POLICY "Enable update for all users" ON cafe_item_modifier_groups FOR UPDATE USING (true)`,
+                `CREATE POLICY "Enable delete for all users" ON cafe_item_modifier_groups FOR DELETE USING (true)`
+            ];
+            
+            // Execute each query
+            for (let i = 0; i < queries.length; i++) {
+                try {
+                    const response = await fetch(SUPABASE_URL + '/rest/v1/rpc/exec_sql', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'apikey': SUPABASE_SERVICE_KEY,
+                            'Authorization': 'Bearer ' + SUPABASE_SERVICE_KEY
+                        },
+                        body: JSON.stringify({ query: queries[i] })
+                    });
+                    
+                    if (!response.ok) {
+                        // Try direct SQL approach
+                        log(`Query ${i + 1} needs to be run manually`, 'info');
+                    } else {
+                        log(`✓ Executed query ${i + 1}/${queries.length}`, 'success');
+                    }
+                } catch (error) {
+                    log(`Error on query ${i + 1}: ${error.message}`, 'error');
+                }
+            }
+            
+            log('Setup process complete! You may need to run some queries manually in Supabase SQL editor.', 'info');
+            
+            // Show the SQL for manual execution
+            const sqlDiv = document.createElement('div');
+            sqlDiv.innerHTML = `
+                <h3>Run this SQL in Supabase SQL Editor:</h3>
+                <pre>${queries.join(';\n\n')};</pre>
+                <p><a href="https://app.supabase.com/project/zyszsqgdlrpnunkegipk/editor" target="_blank">Open Supabase SQL Editor</a></p>
+            `;
+            document.querySelector('.container').appendChild(sqlDiv);
+        }
+    </script>
+</body>
+</html>

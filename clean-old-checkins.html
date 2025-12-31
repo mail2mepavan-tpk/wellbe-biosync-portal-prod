@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clean Old Check-ins - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1a5963;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+        }
+        .checkin-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .delete-btn {
+            background: #dc3545;
+            color: white;
+            border: none;
+            padding: 5px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .delete-btn:hover {
+            background: #c82333;
+        }
+        .clean-all-btn {
+            background: #ff6b6b;
+            color: white;
+            border: none;
+            padding: 10px 30px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 0;
+        }
+        .refresh-btn {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-left: 10px;
+        }
+        .stats {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .error {
+            color: #d32f2f;
+            background: #ffebee;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            color: #2e7d32;
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .location-selector {
+            margin: 20px 0;
+        }
+        select {
+            padding: 8px 15px;
+            font-size: 16px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧹 Clean Old Check-ins from Cloud</h1>
+        
+        <div class="location-selector">
+            <label for="location">Select Location: </label>
+            <select id="location" onchange="loadCheckins()">
+                <option value="all">All Locations</option>
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM" selected>UWM</option>
+            </select>
+            
+            <label for="dateFilter" style="margin-left: 20px;">Date: </label>
+            <input type="date" id="dateFilter" value="2025-07-28" onchange="loadCheckins()">
+            
+            <button class="refresh-btn" onclick="loadCheckins()">🔄 Refresh</button>
+        </div>
+
+        <div id="stats" class="stats"></div>
+        <div id="messages"></div>
+
+        <div class="section">
+            <h2>July 28 Test Entries (These should be deleted)</h2>
+            <button class="clean-all-btn" onclick="deleteAllOldEntries()">🗑️ Delete All July 28 Test Entries</button>
+            <div id="oldCheckins"></div>
+        </div>
+
+        <div class="section">
+            <h2>Today's Valid Entries (July 29)</h2>
+            <div id="todayCheckins"></div>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+
+        async function loadCheckins() {
+            const location = document.getElementById('location').value;
+            const dateFilter = document.getElementById('dateFilter').value;
+            
+            document.getElementById('messages').innerHTML = '<div class="stats">Loading...</div>';
+            
+            try {
+                let url = `${SUPABASE_URL}/rest/v1/patient_checkins?order=created_at.desc`;
+                
+                // Add location filter if not "all"
+                if (location !== 'all') {
+                    url += `&location=eq.${encodeURIComponent(location)}`;
+                }
+                
+                const response = await fetch(url, {
+                    headers: {
+                        'apikey': SUPABASE_ANON_KEY,
+                        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                    }
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Failed to load: ${response.status}`);
+                }
+
+                const allCheckins = await response.json();
+                
+                // Filter by date
+                const oldCheckins = allCheckins.filter(c => c.date_in === dateFilter);
+                const todayCheckins = allCheckins.filter(c => c.date_in === '2025-07-29');
+                
+                // Update stats
+                document.getElementById('stats').innerHTML = `
+                    <strong>📊 Database Stats:</strong><br>
+                    Total entries: ${allCheckins.length}<br>
+                    ${dateFilter} entries: ${oldCheckins.length}<br>
+                    Today's entries: ${todayCheckins.length}
+                `;
+                
+                // Display old check-ins
+                const oldHtml = oldCheckins.map(c => `
+                    <div class="checkin-item">
+                        <div>
+                            <strong>${c.name}</strong> - ${c.phone}<br>
+                            <small>${c.time_in} | ${c.reason} | ${c.location}</small>
+                        </div>
+                        <button class="delete-btn" onclick="deleteCheckin('${c.id}')">Delete</button>
+                    </div>
+                `).join('');
+                
+                document.getElementById('oldCheckins').innerHTML = oldHtml || '<p>No entries found for ' + dateFilter + '</p>';
+                
+                // Display today's check-ins
+                const todayHtml = todayCheckins.map(c => `
+                    <div class="checkin-item">
+                        <div>
+                            <strong>${c.name}</strong> - ${c.phone}<br>
+                            <small>${c.time_in} | ${c.reason} | ${c.location}</small>
+                        </div>
+                    </div>
+                `).join('');
+                
+                document.getElementById('todayCheckins').innerHTML = todayHtml || '<p>No entries for today</p>';
+                
+                document.getElementById('messages').innerHTML = '';
+                
+            } catch (error) {
+                document.getElementById('messages').innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function deleteCheckin(id) {
+            if (!confirm('Delete this check-in from the cloud?')) return;
+            
+            try {
+                const response = await fetch(
+                    `${SUPABASE_URL}/rest/v1/patient_checkins?id=eq.${id}`,
+                    {
+                        method: 'DELETE',
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                        }
+                    }
+                );
+                
+                if (!response.ok) {
+                    throw new Error(`Delete failed: ${response.status}`);
+                }
+                
+                document.getElementById('messages').innerHTML = '<div class="success">✅ Check-in deleted successfully</div>';
+                setTimeout(() => loadCheckins(), 1000);
+                
+            } catch (error) {
+                document.getElementById('messages').innerHTML = `<div class="error">❌ Delete failed: ${error.message}</div>`;
+            }
+        }
+
+        async function deleteAllOldEntries() {
+            const location = document.getElementById('location').value;
+            const dateFilter = document.getElementById('dateFilter').value;
+            
+            if (!confirm(`Delete ALL ${dateFilter} test entries${location !== 'all' ? ' for ' + location : ''}? This cannot be undone!`)) {
+                return;
+            }
+            
+            try {
+                let url = `${SUPABASE_URL}/rest/v1/patient_checkins?date_in=eq.${dateFilter}`;
+                
+                if (location !== 'all') {
+                    url += `&location=eq.${encodeURIComponent(location)}`;
+                }
+                
+                const response = await fetch(url, {
+                    method: 'DELETE',
+                    headers: {
+                        'apikey': SUPABASE_ANON_KEY,
+                        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                    }
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`Delete failed: ${response.status}`);
+                }
+                
+                document.getElementById('messages').innerHTML = `<div class="success">✅ All ${dateFilter} test entries deleted successfully!</div>`;
+                setTimeout(() => loadCheckins(), 1000);
+                
+            } catch (error) {
+                document.getElementById('messages').innerHTML = `<div class="error">❌ Delete failed: ${error.message}</div>`;
+            }
+        }
+
+        // Load on page load
+        loadCheckins();
+    </script>
+</body>
+</html>

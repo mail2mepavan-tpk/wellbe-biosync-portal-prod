@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Migrate Check-ins to Cloud</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/checkin-cloud-sync.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .step { 
+            background: #f0f0f0; 
+            padding: 20px; 
+            margin: 20px 0;
+            border-radius: 8px;
+            border: 2px solid #ddd;
+        }
+        button { 
+            padding: 10px 20px; 
+            font-size: 16px; 
+            margin: 10px 0;
+            cursor: pointer;
+            border-radius: 4px;
+            border: none;
+        }
+        .primary { background: #007bff; color: white; }
+        .success { background: #4CAF50; color: white; }
+        .danger { background: #dc3545; color: white; }
+        .status { 
+            margin: 10px 0; 
+            padding: 10px; 
+            border-radius: 4px;
+        }
+        .status.success { background: #d4edda; color: #155724; }
+        .status.error { background: #f8d7da; color: #721c24; }
+        .status.info { background: #d1ecf1; color: #0c5460; }
+        pre { 
+            background: #f8f9fa; 
+            padding: 10px; 
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        h1 { color: #333; }
+        h2 { color: #555; }
+    </style>
+</head>
+<body>
+    <h1>Migrate Patient Check-ins to Cloud System</h1>
+    
+    <div class="step">
+        <h2>Step 1: Check Current Data</h2>
+        <p>First, let's see what data is currently stored on this computer:</p>
+        <button class="primary" onclick="checkLocalData()">Check Local Data</button>
+        <div id="localDataStatus"></div>
+    </div>
+    
+    <div class="step">
+        <h2>Step 2: Initialize Cloud Connection</h2>
+        <p>Connect to the Supabase cloud database:</p>
+        <button class="primary" onclick="initializeCloud()">Connect to Cloud</button>
+        <div id="cloudStatus"></div>
+    </div>
+    
+    <div class="step">
+        <h2>Step 3: Import Data to Cloud</h2>
+        <p>Upload all local check-ins to the cloud (this won't delete local data):</p>
+        <button class="success" onclick="importToCloud()" id="importBtn" disabled>Import to Cloud</button>
+        <div id="importStatus"></div>
+    </div>
+    
+    <div class="step">
+        <h2>Step 4: Verify Cloud Data</h2>
+        <p>Check that all data is now in the cloud:</p>
+        <button class="primary" onclick="verifyCloudData()" id="verifyBtn" disabled>Verify Cloud Data</button>
+        <div id="verifyStatus"></div>
+    </div>
+    
+    <div class="step">
+        <h2>Status</h2>
+        <div id="overallStatus"></div>
+    </div>
+    
+    <script>
+        let cloudReady = false;
+        
+        function showStatus(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            element.innerHTML = `<div class="status ${type}">${message}</div>`;
+        }
+        
+        function checkLocalData() {
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const patientCheckins = JSON.parse(localStorage.getItem('patientCheckins') || '[]');
+                const archives = [];
+                
+                // Check for archives
+                Object.keys(localStorage).forEach(key => {
+                    if (key.startsWith('archive_')) {
+                        const archiveData = JSON.parse(localStorage.getItem(key) || '[]');
+                        archives.push({ key, count: archiveData.length });
+                    }
+                });
+                
+                let message = `
+                    <strong>Local Data Found:</strong><br>
+                    - All Check-ins: ${allCheckins.length} records<br>
+                    - Patient Check-ins: ${patientCheckins.length} records<br>
+                `;
+                
+                if (archives.length > 0) {
+                    message += `- Archives: ${archives.length} archive(s)<br>`;
+                    archives.forEach(a => {
+                        message += `  • ${a.key}: ${a.count} records<br>`;
+                    });
+                }
+                
+                // Show sample data
+                if (allCheckins.length > 0) {
+                    message += `<br><strong>Sample check-in:</strong><pre>${JSON.stringify(allCheckins[0], null, 2)}</pre>`;
+                }
+                
+                showStatus('localDataStatus', message, 'success');
+                
+            } catch (error) {
+                showStatus('localDataStatus', `Error: ${error.message}`, 'error');
+            }
+        }
+        
+        async function initializeCloud() {
+            try {
+                showStatus('cloudStatus', 'Connecting to cloud...', 'info');
+                
+                const success = await window.checkinCloudSync.initialize();
+                
+                if (success) {
+                    cloudReady = true;
+                    document.getElementById('importBtn').disabled = false;
+                    showStatus('cloudStatus', '✅ Connected to cloud successfully!', 'success');
+                } else {
+                    throw new Error('Failed to initialize cloud connection');
+                }
+                
+            } catch (error) {
+                showStatus('cloudStatus', `Error: ${error.message}`, 'error');
+            }
+        }
+        
+        async function importToCloud() {
+            if (!cloudReady) {
+                showStatus('importStatus', 'Please connect to cloud first', 'error');
+                return;
+            }
+            
+            try {
+                showStatus('importStatus', 'Importing data to cloud... This may take a minute...', 'info');
+                
+                const success = await window.checkinCloudSync.importFromLocalStorage();
+                
+                if (success) {
+                    document.getElementById('verifyBtn').disabled = false;
+                    showStatus('importStatus', '✅ Data imported successfully!', 'success');
+                } else {
+                    throw new Error('Import failed');
+                }
+                
+            } catch (error) {
+                showStatus('importStatus', `Error: ${error.message}`, 'error');
+            }
+        }
+        
+        async function verifyCloudData() {
+            if (!cloudReady) {
+                showStatus('verifyStatus', 'Please connect to cloud first', 'error');
+                return;
+            }
+            
+            try {
+                showStatus('verifyStatus', 'Checking cloud data...', 'info');
+                
+                // Get today's data
+                const todayData = await window.checkinCloudSync.getCheckins();
+                
+                // Get all data for verification
+                const { data: allCloudData, error } = await window.checkinCloudSync.supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .order('date_in', { ascending: false });
+                
+                if (error) throw error;
+                
+                let message = `
+                    <strong>Cloud Data:</strong><br>
+                    - Total records in cloud: ${allCloudData.length}<br>
+                    - Today's check-ins: ${todayData.length}<br>
+                `;
+                
+                // Group by date
+                const byDate = {};
+                allCloudData.forEach(c => {
+                    if (!byDate[c.date_in]) byDate[c.date_in] = 0;
+                    byDate[c.date_in]++;
+                });
+                
+                message += '<br><strong>Check-ins by date:</strong><br>';
+                Object.keys(byDate).sort().reverse().slice(0, 10).forEach(date => {
+                    message += `• ${date}: ${byDate[date]} check-ins<br>`;
+                });
+                
+                showStatus('verifyStatus', message, 'success');
+                showStatus('overallStatus', 
+                    `✅ <strong>Migration Complete!</strong><br>
+                    The cloud system is now active. All computers will sync automatically.<br>
+                    Patient check-ins will now be shared across all logged-in computers.`, 
+                    'success'
+                );
+                
+            } catch (error) {
+                showStatus('verifyStatus', `Error: ${error.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

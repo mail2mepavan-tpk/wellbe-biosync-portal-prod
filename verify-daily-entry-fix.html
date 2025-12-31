@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Daily Entry Fix</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #28a745; }
+        .status {
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 5px;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .status.info {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+        .btn {
+            display: inline-block;
+            padding: 15px 30px;
+            margin: 10px 5px;
+            background: #28a745;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            text-decoration: none;
+        }
+        .btn:hover { opacity: 0.9; }
+        .btn-primary { background: #007bff; }
+        pre {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .checkin-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: #f8f9fa;
+            border-left: 4px solid #28a745;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>✅ Verify Daily Entry Fix</h1>
+        
+        <div id="status"></div>
+        
+        <div style="text-align: center; margin-top: 30px;">
+            <a href="/accounting/daily-entry.html?date=2025-09-05&location=Birmingham" class="btn btn-primary" target="_blank">
+                Open Daily Entry - Birmingham
+            </a>
+            <a href="/accounting/daily-entry.html?date=2025-09-05&location=Berkley" class="btn btn-primary" target="_blank">
+                Open Daily Entry - Berkley
+            </a>
+        </div>
+        
+        <div id="details"></div>
+    </div>
+
+    <script>
+        function checkFix() {
+            const today = '2025-09-05';
+            const statusDiv = document.getElementById('status');
+            const detailsDiv = document.getElementById('details');
+            
+            // Check all final keys
+            const locations = ['Birmingham', 'Berkley', 'UWM'];
+            let totalRecords = 0;
+            let html = '<h2>Daily Entry Data Status:</h2>';
+            
+            // Check base key
+            const baseKey = `accounting_final_${today}`;
+            const baseData = localStorage.getItem(baseKey);
+            
+            if (baseData) {
+                try {
+                    const parsed = JSON.parse(baseData);
+                    const checkins = parsed.checkins || [];
+                    totalRecords += checkins.length;
+                    
+                    html += '<div class="status success">';
+                    html += `<h3>✅ Base Key Found: ${baseKey}</h3>`;
+                    html += `<p>Total Check-ins: ${checkins.length}</p>`;
+                    html += `<p>Location: ${parsed.location || 'Not set'}</p>`;
+                    html += `<p>Date: ${parsed.date || 'Not set'}</p>`;
+                    
+                    // Check if rows have required fields
+                    if (checkins.length > 0) {
+                        const firstRow = checkins[0];
+                        html += '<h4>First Row Data:</h4>';
+                        html += '<ul>';
+                        html += `<li>serviceDate: ${firstRow.serviceDate || '❌ MISSING'}</li>`;
+                        html += `<li>location: ${firstRow.location || '❌ MISSING'}</li>`;
+                        html += `<li>patientName: ${firstRow.patientName || 'Unknown'}</li>`;
+                        html += `<li>price: $${firstRow.price || 0}</li>`;
+                        html += '</ul>';
+                        
+                        if (!firstRow.serviceDate || !firstRow.location) {
+                            html += '<div class="status error">⚠️ Missing required fields! Daily Entry may not display this row.</div>';
+                        }
+                    }
+                    
+                    html += '</div>';
+                    
+                    // Show all check-ins
+                    if (checkins.length > 0) {
+                        html += '<h3>Check-ins Detail:</h3>';
+                        checkins.forEach((c, i) => {
+                            html += `<div class="checkin-item">`;
+                            html += `<strong>${i + 1}. ${c.patientName}</strong><br>`;
+                            html += `Service: ${c.serviceName}, Practitioner: ${c.practitioner}<br>`;
+                            html += `Price: $${c.price}, Tip: $${c.tip || 0}<br>`;
+                            html += `<small>serviceDate: ${c.serviceDate || 'MISSING'}, location: ${c.location || 'MISSING'}</small>`;
+                            html += `</div>`;
+                        });
+                    }
+                    
+                } catch (e) {
+                    html += '<div class="status error">Error parsing base data: ' + e.message + '</div>';
+                }
+            } else {
+                html += '<div class="status error">❌ No base final data found</div>';
+            }
+            
+            // Check location-specific keys
+            locations.forEach(loc => {
+                const locKey = `accounting_final_${today}_${loc}`;
+                const locData = localStorage.getItem(locKey);
+                if (locData) {
+                    try {
+                        const parsed = JSON.parse(locData);
+                        const count = (parsed.checkins || []).length;
+                        html += `<div class="status info">${loc}: ${count} records in ${locKey}</div>`;
+                    } catch (e) {}
+                }
+            });
+            
+            if (totalRecords > 0) {
+                statusDiv.innerHTML = '<div class="status success"><h3>✅ Daily Entry data is ready!</h3><p>Found ' + totalRecords + ' total check-ins across all locations.</p></div>';
+            } else {
+                statusDiv.innerHTML = '<div class="status error"><h3>❌ No check-in data found</h3><p>Please run the export process first.</p></div>';
+            }
+            
+            detailsDiv.innerHTML = html;
+        }
+        
+        // Check on load
+        checkFix();
+    </script>
+</body>
+</html>

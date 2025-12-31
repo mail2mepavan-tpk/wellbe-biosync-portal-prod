@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BioSync Webhook Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 30px;
+        }
+        .test-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        textarea {
+            width: 100%;
+            height: 400px;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f5f5f5;
+            border-radius: 6px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            display: none;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .info { color: #666; }
+        .endpoint-info {
+            background: #e7f3ff;
+            border: 1px solid #4169e1;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧬 BioSync Webhook Test</h1>
+        
+        <div class="endpoint-info">
+            <strong>Webhook Endpoint:</strong> 
+            <code id="webhookUrl">Loading...</code>
+            <button onclick="copyEndpoint()" style="padding: 4px 8px; font-size: 12px; float: right;">Copy</button>
+        </div>
+
+        <div class="test-section">
+            <h2>1. Test Payload</h2>
+            <p>Edit the test payload below, then click "Send Test Webhook":</p>
+            <textarea id="payload">{
+  "salesforce": {
+    "contactId": "003XX000TEST123",
+    "formSubmissionId": "a0XXX000TEST456"
+  },
+  "submission_id": "FA-2025-01-08-${Date.now()}",
+  "Contact_Id__c": "003XX000TEST123",
+  "First Name": "Test",
+  "Last Name": "Patient ${Date.now()}",
+  "Email": "test${Date.now()}@example.com",
+  "Phone": "(248) 555-0123",
+  "Date of Birth": "1985-06-15",
+  "Preferred Location": "birmingham",
+  "Pain Description": "Lower back pain for 6 months, worse in morning",
+  "Previous Treatments": "Physical therapy, massage",
+  "Health Conditions": "High blood pressure, pre-diabetes",
+  "Medications": "Lisinopril 10mg daily",
+  "Allergies": "Penicillin",
+  "Primary Goals": "Reduce pain, increase energy, lose weight",
+  "Motivation Scale": "8",
+  "Success Factors": "Having a clear plan and regular check-ins",
+  "Obstacles": "Time constraints, work stress",
+  "Timeline": "3-6 months",
+  "Services": ["BioSync Consultation", "Chiropractic", "Lab Analysis"],
+  "Insurance Type": "self",
+  "Plan Style": "detailed",
+  "Communication Preference": "email",
+  "form_version": "formassembly_v2",
+  "submission_date": "${new Date().toISOString()}"
+}</textarea>
+            
+            <div style="margin-top: 20px;">
+                <button onclick="sendWebhook()">Send Test Webhook</button>
+                <button onclick="loadSamplePayload()">Load Sample Payload</button>
+                <button onclick="clearPayload()">Clear</button>
+            </div>
+            
+            <div id="webhookResult" class="result"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>2. Check Report Generation</h2>
+            <p>After sending the webhook, check if the report was generated:</p>
+            
+            <div>
+                <label>Contact ID or Email: 
+                    <input type="text" id="checkValue" placeholder="003XX000TEST123 or test@example.com" style="width: 300px; padding: 8px;">
+                </label>
+                <button onclick="checkReport()">Check Report</button>
+            </div>
+            
+            <div id="checkResult" class="result"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>3. FormAssembly Setup</h2>
+            <p>Add this webhook URL to your FormAssembly form:</p>
+            <ol>
+                <li>Go to FormAssembly → Your Form → Connectors</li>
+                <li>Add "HTTP Connector" (Post Submit)</li>
+                <li>URL: <code id="faUrl">Loading...</code></li>
+                <li>Method: POST</li>
+                <li>Content Type: application/json</li>
+                <li>Map all fields to JSON payload</li>
+                <li>Test with a real submission</li>
+            </ol>
+        </div>
+    </div>
+
+    <script>
+        // Set webhook URL
+        const baseUrl = window.location.origin;
+        const webhookUrl = `${baseUrl}/.netlify/functions/biosync-generate-report`;
+        document.getElementById('webhookUrl').textContent = webhookUrl;
+        document.getElementById('faUrl').textContent = webhookUrl;
+
+        // Replace template variables in payload
+        function updatePayload() {
+            const textarea = document.getElementById('payload');
+            let payload = textarea.value;
+            
+            // Replace ${Date.now()} with actual timestamps
+            payload = payload.replace(/\${Date\.now\(\)}/g, Date.now());
+            payload = payload.replace(/\${new Date\(\)\.toISOString\(\)}/g, new Date().toISOString());
+            
+            textarea.value = payload;
+        }
+
+        // Initial update
+        updatePayload();
+
+        async function sendWebhook() {
+            const resultDiv = document.getElementById('webhookResult');
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = '<span class="info">Sending webhook...</span>';
+            
+            try {
+                const payload = JSON.parse(document.getElementById('payload').value);
+                
+                const response = await fetch(webhookUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
+                });
+                
+                const responseText = await response.text();
+                let result;
+                
+                try {
+                    result = JSON.parse(responseText);
+                } catch {
+                    result = responseText;
+                }
+                
+                if (response.ok && result.ok) {
+                    resultDiv.innerHTML = `<span class="success">✅ Success!</span>
+                    
+Status: ${response.status}
+Response: ${JSON.stringify(result, null, 2)}
+
+Report URL: ${result.url || 'Not provided'}
+Report ID: ${result.reportId || 'Not provided'}
+
+Next Steps:
+1. Check BioSync Reports page
+2. Verify report content
+3. Check email notifications`;
+                } else {
+                    resultDiv.innerHTML = `<span class="error">❌ Failed</span>
+                    
+Status: ${response.status}
+Response: ${typeof result === 'object' ? JSON.stringify(result, null, 2) : result}`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<span class="error">❌ Network Error</span>
+                
+${error.message}
+
+Possible issues:
+- Function not deployed
+- Missing environment variables
+- Invalid JSON payload`;
+            }
+        }
+
+        async function checkReport() {
+            const value = document.getElementById('checkValue').value;
+            const resultDiv = document.getElementById('checkResult');
+            
+            if (!value) {
+                alert('Please enter a Contact ID or Email');
+                return;
+            }
+            
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = '<span class="info">Checking for report...</span>';
+            
+            // Direct link to viewer
+            const viewerUrl = `/biosync-viewer.html?contactId=${encodeURIComponent(value)}`;
+            const reportsUrl = `/staff/biosync-reports-v2.html`;
+            
+            resultDiv.innerHTML = `<span class="info">Check these locations:</span>
+
+1. <a href="${viewerUrl}" target="_blank" rel="noopener noreferrer" rel="noopener noreferrer">Open in BioSync Viewer →</a>
+2. <a href="${reportsUrl}" target="_blank" rel="noopener noreferrer" rel="noopener noreferrer">Check Reports Dashboard →</a>
+
+If report exists, it will show in the viewer.
+If not, check the webhook response for errors.`;
+        }
+
+        function copyEndpoint() {
+            navigator.clipboard.writeText(webhookUrl);
+            alert('Webhook URL copied to clipboard!');
+        }
+
+        function loadSamplePayload() {
+            updatePayload();
+        }
+
+        function clearPayload() {
+            document.getElementById('payload').value = '{}';
+        }
+    </script>
+</body>
+</html>

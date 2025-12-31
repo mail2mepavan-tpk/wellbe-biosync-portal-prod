@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kanar Hana Check-in Investigation</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #5936A1; }
+        .success { color: #22c55e; font-weight: bold; }
+        .error { color: #ef4444; font-weight: bold; }
+        .warning { color: #f59e0b; font-weight: bold; }
+        .info { color: #3b82f6; }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            padding: 8px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background-color: #f0f0f0;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Kanar Hana Check-in Investigation</h1>
+    
+    <div class="section">
+        <h2>1. Search for Kanar Hana in Database</h2>
+        <p>Looking for check-ins with name variations of "Kanar Hana"</p>
+        <button onclick="searchKanarHana()">Search by Name</button>
+        <button onclick="searchAllUWMToday()">Show All UWM Today</button>
+        <button onclick="searchRecentUWM()">Show Recent UWM (Last 3 Days)</button>
+        <div id="searchResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. UWM Dashboard Configuration Check</h2>
+        <p>Verify dashboard is properly configured for UWM</p>
+        <button onclick="checkDashboardConfig()">Check Dashboard Config</button>
+        <button onclick="simulateUWMDashboard()">Simulate UWM Dashboard Load</button>
+        <div id="configResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Test UWM Front Desk Dashboard Link</h2>
+        <p>Open the actual dashboard with UWM location parameter</p>
+        <button onclick="openUWMDashboard()">Open UWM Dashboard</button>
+        <button onclick="testLocationFiltering()">Test Location Filtering</button>
+        <div id="dashboardResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>4. Database Raw Query</h2>
+        <p>Direct database queries to find any issues</p>
+        <button onclick="rawDatabaseQuery()">Raw Database Query</button>
+        <button onclick="checkDeletedRecords()">Check Deleted Records</button>
+        <div id="dbResults"></div>
+    </div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTkzMzcyODQsImV4cCI6MjAzNDkxMzI4NH0.n7SzhpMdPo2JvPL6KW15BY9Y1c-vHVjn217c5zsWlBo';
+        
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const timestamp = new Date().toLocaleTimeString();
+            const icon = type === 'error' ? '❌' : type === 'success' ? '✅' : type === 'warning' ? '⚠️' : 'ℹ️';
+            element.innerHTML += `<div class="${type}">${icon} [${timestamp}] ${message}</div>`;
+        }
+        
+        async function searchKanarHana() {
+            const results = document.getElementById('searchResults');
+            results.innerHTML = '<h3>Searching for Kanar Hana...</h3>';
+            
+            try {
+                // Search for name variations
+                const nameVariations = [
+                    'Kanar Hana',
+                    'Hana Kanar',
+                    'Kanar',
+                    'Hana'
+                ];
+                
+                let allMatches = [];
+                
+                for (const name of nameVariations) {
+                    const response = await fetch(
+                        `${supabaseUrl}/rest/v1/patient_check_ins?patient_name=ilike.*${name}*&select=*&order=created_at.desc&limit=10`,
+                        {
+                            headers: {
+                                'apikey': supabaseKey,
+                                'Authorization': `Bearer ${supabaseKey}`
+                            }
+                        }
+                    );
+                    
+                    if (response.ok) {
+                        const data = await response.json();
+                        allMatches.push(...data);
+                    }
+                }
+                
+                // Remove duplicates
+                const uniqueMatches = allMatches.filter((item, index, self) =>
+                    index === self.findIndex(t => t.id === item.id)
+                );
+                
+                log('searchResults', `Found ${uniqueMatches.length} potential matches`, uniqueMatches.length > 0 ? 'success' : 'warning');
+                
+                if (uniqueMatches.length > 0) {
+                    let tableHtml = '<table><tr><th>Name</th><th>Location</th><th>Date</th><th>Time</th><th>Status</th><th>Phone</th><th>ID</th></tr>';
+                    uniqueMatches.forEach(row => {
+                        const isToday = row.business_date === new Date().toLocaleDateString('en-CA');
+                        const rowClass = isToday ? 'style="background-color: #e8f5e9;"' : '';
+                        tableHtml += `
+                            <tr ${rowClass}>
+                                <td><strong>${row.patient_name}</strong></td>
+                                <td>${row.location}</td>
+                                <td>${row.business_date || 'N/A'}</td>
+                                <td>${new Date(row.created_at).toLocaleString()}</td>
+                                <td>${row.status}</td>
+                                <td>${row.phone || row.patient_phone || 'N/A'}</td>
+                                <td>${row.id}</td>
+                            </tr>
+                        `;
+                    });
+                    tableHtml += '</table>';
+                    results.innerHTML += tableHtml;
+                } else {
+                    log('searchResults', 'No matches found for Kanar Hana', 'error');
+                }
+                
+            } catch (error) {
+                log('searchResults', `Search failed: ${error.message}`, 'error');
+            }
+        }
+        
+        async function searchAllUWMToday() {
+            const results = document.getElementById('searchResults');
+            results.innerHTML += '<h3>All UWM Check-ins Today:</h3>';
+            
+            try {
+                const today = new Date().toLocaleDateString('en-CA');
+                const response = await fetch(
+                    `${supabaseUrl}/rest/v1/patient_check_ins?location=eq.UWM&business_date=eq.${today}&deleted_at=is.null&select=*&order=created_at.desc`,
+                    {
+                        headers: {
+                            'apikey': supabaseKey,
+                            'Authorization': `Bearer ${supabaseKey}`
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('searchResults', `Found ${data.length} UWM check-ins today (${today})`, data.length > 0 ? 'success' : 'warning');
+                    
+                    if (data.length > 0) {
+                        let tableHtml = '<table><tr><th>Name</th><th>Time</th><th>Status</th><th>Phone</th><th>Service</th><th>Source</th></tr>';
+                        data.forEach(row => {
+                            tableHtml += `
+                                <tr>
+                                    <td><strong>${row.patient_name}</strong></td>
+                                    <td>${new Date(row.created_at).toLocaleTimeString()}</td>
+                                    <td>${row.status}</td>
+                                    <td>${row.phone || row.patient_phone || 'N/A'}</td>
+                                    <td>${row.service_type || 'N/A'}</td>
+                                    <td>${row.source || 'N/A'}</td>
+                                </tr>
+                            `;
+                        });
+                        tableHtml += '</table>';
+                        results.innerHTML += tableHtml;
+                    }
+                }
+            } catch (error) {
+                log('searchResults', `Query failed: ${error.message}`, 'error');
+            }
+        }
+        
+        async function searchRecentUWM() {
+            const results = document.getElementById('searchResults');
+            results.innerHTML += '<h3>Recent UWM Check-ins (Last 3 Days):</h3>';
+            
+            try {
+                const threeDaysAgo = new Date();
+                threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
+                const threeDaysAgoStr = threeDaysAgo.toISOString();
+                
+                const response = await fetch(
+                    `${supabaseUrl}/rest/v1/patient_check_ins?location=eq.UWM&created_at=gte.${threeDaysAgoStr}&select=*&order=created_at.desc&limit=20`,
+                    {
+                        headers: {
+                            'apikey': supabaseKey,
+                            'Authorization': `Bearer ${supabaseKey}`
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('searchResults', `Found ${data.length} UWM check-ins in last 3 days`, data.length > 0 ? 'success' : 'warning');
+                    
+                    if (data.length > 0) {
+                        let tableHtml = '<table><tr><th>Name</th><th>Date</th><th>Time</th><th>Status</th><th>Deleted?</th></tr>';
+                        data.forEach(row => {
+                            const isDeleted = row.deleted_at ? 'YES' : 'NO';
+                            const rowClass = row.deleted_at ? 'style="background-color: #ffe6e6;"' : '';
+                            tableHtml += `
+                                <tr ${rowClass}>
+                                    <td><strong>${row.patient_name}</strong></td>
+                                    <td>${row.business_date || 'N/A'}</td>
+                                    <td>${new Date(row.created_at).toLocaleTimeString()}</td>
+                                    <td>${row.status}</td>
+                                    <td>${isDeleted}</td>
+                                </tr>
+                            `;
+                        });
+                        tableHtml += '</table>';
+                        results.innerHTML += tableHtml;
+                    }
+                }
+            } catch (error) {
+                log('searchResults', `Query failed: ${error.message}`, 'error');
+            }
+        }
+        
+        function checkDashboardConfig() {
+            const results = document.getElementById('configResults');
+            results.innerHTML = '<h3>Dashboard Configuration:</h3>';
+            
+            // Check current configuration
+            log('configResults', `Current URL: ${window.location.href}`, 'info');
+            log('configResults', `localStorage.dashboardLocation: ${localStorage.getItem('dashboardLocation') || 'NOT SET'}`, 'info');
+            log('configResults', `localStorage.selectedLocation: ${localStorage.getItem('selectedLocation') || 'NOT SET'}`, 'info');
+            
+            // Check if UWM specific configurations exist
+            const uwmSafeMode = localStorage.getItem('__UWM_SAFE_MODE__');
+            const surgicalMode = localStorage.getItem('UWM_SURGICAL_MODE');
+            const cloudSync = localStorage.getItem('CLOUD_SYNC_ENABLED');
+            
+            log('configResults', `UWM Safe Mode: ${uwmSafeMode || 'NOT SET'}`, 'info');
+            log('configResults', `Surgical Mode: ${surgicalMode || 'NOT SET'}`, 'info');
+            log('configResults', `Cloud Sync: ${cloudSync || 'NOT SET'}`, 'info');
+            
+            // Check window variables
+            if (typeof window.selectedLocation !== 'undefined') {
+                log('configResults', `window.selectedLocation: ${window.selectedLocation}`, 'success');
+            } else {
+                log('configResults', 'window.selectedLocation: NOT SET', 'warning');
+            }
+        }
+        
+        async function simulateUWMDashboard() {
+            const results = document.getElementById('configResults');
+            results.innerHTML += '<h3>Simulating UWM Dashboard Load:</h3>';
+            
+            try {
+                // Simulate the dashboard's checkin-list call
+                const response = await fetch('/.netlify/functions/checkin-list', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ location: 'UWM' })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('configResults', `Dashboard API returned ${data.rows?.length || 0} rows for UWM`, 
+                        data.rows?.length > 0 ? 'success' : 'warning');
+                    
+                    if (data.rows && data.rows.length > 0) {
+                        results.innerHTML += '<h4>Sample data from dashboard API:</h4>';
+                        results.innerHTML += '<pre>' + JSON.stringify(data.rows.slice(0, 3), null, 2) + '</pre>';
+                    }
+                } else {
+                    log('configResults', `Dashboard API failed: ${await response.text()}`, 'error');
+                }
+            } catch (error) {
+                log('configResults', `API call failed: ${error.message}`, 'error');
+            }
+        }
+        
+        function openUWMDashboard() {
+            const dashboardUrl = '/front-desk-dashboard.html?location=UWM';
+            log('dashboardResults', `Opening: ${dashboardUrl}`, 'info');
+            window.open(dashboardUrl, '_blank');
+        }
+        
+        async function testLocationFiltering() {
+            const results = document.getElementById('dashboardResults');
+            results.innerHTML = '<h3>Testing Location Filtering:</h3>';
+            
+            // Test all locations
+            const locations = ['Birmingham', 'Berkley', 'UWM'];
+            
+            for (const location of locations) {
+                try {
+                    const response = await fetch('/.netlify/functions/checkin-list', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ location: location })
+                    });
+                    
+                    if (response.ok) {
+                        const data = await response.json();
+                        log('dashboardResults', `${location}: ${data.rows?.length || 0} check-ins`, 
+                            data.rows?.length > 0 ? 'success' : 'info');
+                    } else {
+                        log('dashboardResults', `${location}: API failed`, 'error');
+                    }
+                } catch (error) {
+                    log('dashboardResults', `${location}: ${error.message}`, 'error');
+                }
+            }
+        }
+        
+        async function rawDatabaseQuery() {
+            const results = document.getElementById('dbResults');
+            results.innerHTML = '<h3>Raw Database Queries:</h3>';
+            
+            try {
+                // Query 1: All UWM records regardless of date
+                const response1 = await fetch(
+                    `${supabaseUrl}/rest/v1/patient_check_ins?location=eq.UWM&select=*&order=created_at.desc&limit=10`,
+                    {
+                        headers: {
+                            'apikey': supabaseKey,
+                            'Authorization': `Bearer ${supabaseKey}`
+                        }
+                    }
+                );
+                
+                if (response1.ok) {
+                    const data1 = await response1.json();
+                    log('dbResults', `Total UWM records (any date): ${data1.length}`, 'info');
+                }
+                
+                // Query 2: UWM records with no business_date
+                const response2 = await fetch(
+                    `${supabaseUrl}/rest/v1/patient_check_ins?location=eq.UWM&business_date=is.null&select=*&order=created_at.desc&limit=5`,
+                    {
+                        headers: {
+                            'apikey': supabaseKey,
+                            'Authorization': `Bearer ${supabaseKey}`
+                        }
+                    }
+                );
+                
+                if (response2.ok) {
+                    const data2 = await response2.json();
+                    log('dbResults', `UWM records with NULL business_date: ${data2.length}`, 
+                        data2.length > 0 ? 'warning' : 'success');
+                }
+                
+                // Query 3: Today's date variations
+                const today = new Date().toLocaleDateString('en-CA');
+                const todayDetroit = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+                
+                log('dbResults', `Searching for business_date: ${today} (local) or ${todayDetroit} (Detroit)`, 'info');
+                
+            } catch (error) {
+                log('dbResults', `Database queries failed: ${error.message}`, 'error');
+            }
+        }
+        
+        async function checkDeletedRecords() {
+            const results = document.getElementById('dbResults');
+            results.innerHTML += '<h3>Checking Deleted Records:</h3>';
+            
+            try {
+                const today = new Date().toLocaleDateString('en-CA');
+                const response = await fetch(
+                    `${supabaseUrl}/rest/v1/patient_check_ins?location=eq.UWM&business_date=eq.${today}&deleted_at=not.is.null&select=*&order=created_at.desc`,
+                    {
+                        headers: {
+                            'apikey': supabaseKey,
+                            'Authorization': `Bearer ${supabaseKey}`
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('dbResults', `Found ${data.length} DELETED UWM records today`, 
+                        data.length > 0 ? 'warning' : 'success');
+                    
+                    if (data.length > 0) {
+                        let tableHtml = '<table><tr><th>Name</th><th>Created</th><th>Deleted</th><th>Status</th></tr>';
+                        data.forEach(row => {
+                            tableHtml += `
+                                <tr style="background-color: #ffe6e6;">
+                                    <td><strong>${row.patient_name}</strong></td>
+                                    <td>${new Date(row.created_at).toLocaleString()}</td>
+                                    <td>${new Date(row.deleted_at).toLocaleString()}</td>
+                                    <td>${row.status}</td>
+                                </tr>
+                            `;
+                        });
+                        tableHtml += '</table>';
+                        results.innerHTML += tableHtml;
+                    }
+                }
+            } catch (error) {
+                log('dbResults', `Query failed: ${error.message}`, 'error');
+            }
+        }
+        
+        // Auto-run initial search
+        window.addEventListener('DOMContentLoaded', () => {
+            searchKanarHana();
+        });
+    </script>
+</body>
+</html>

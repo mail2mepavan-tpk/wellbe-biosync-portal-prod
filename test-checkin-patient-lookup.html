@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Check-in Patient Lookup</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .status { 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin: 10px 0;
+            font-weight: bold;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        input {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover { background: #553C9A; }
+        pre {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 15px;
+            overflow-x: auto;
+        }
+        .test-item {
+            margin: 10px 0;
+            padding: 10px;
+            background: #f8f9fa;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Check-in Patient Lookup</h1>
+    
+    <div class="section">
+        <h2>Test Patient Lookup Integration</h2>
+        <p>This tests the exact patient lookup process used during check-in.</p>
+        
+        <input type="text" id="testPhone" placeholder="Enter phone number (e.g., 248-722-2005)" value="248-722-2005">
+        <button onclick="testLookup()">Test Lookup</button>
+        <button onclick="testAPIDirectly()">Test API Directly</button>
+        <button onclick="checkFunction()">Check SQL Function</button>
+        
+        <div id="lookupResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>Check Today's Check-ins</h2>
+        <button onclick="checkTodayCheckins()">View Today's Check-ins</button>
+        <div id="checkinsResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>Diagnostic Information</h2>
+        <div id="diagnostics"></div>
+    </div>
+
+    <script src="js/patient-lookup-integration.js"></script>
+    <script>
+        // Initialize patient lookup
+        window.patientLookup = new PatientLookupIntegration();
+        
+        // Show initial diagnostics
+        document.addEventListener('DOMContentLoaded', () => {
+            const diag = document.getElementById('diagnostics');
+            diag.innerHTML = `
+                <div class="test-item">
+                    <strong>Patient Lookup Available:</strong> ${window.patientLookup ? 'YES' : 'NO'}
+                </div>
+                <div class="test-item">
+                    <strong>API Endpoint:</strong> ${window.patientLookup?.apiEndpoint || 'Not found'}
+                </div>
+            `;
+        });
+
+        async function testLookup() {
+            const phone = document.getElementById('testPhone').value;
+            const result = document.getElementById('lookupResult');
+            
+            result.innerHTML = '<div class="status info">Testing patient lookup...</div>';
+            
+            try {
+                // Test the exact same way the check-in does
+                console.log('Testing lookup for phone:', phone);
+                const patientData = await window.patientLookup.lookupPatient(phone);
+                
+                if (patientData && patientData.id) {
+                    result.innerHTML = `
+                        <div class="status success">Patient found!</div>
+                        <pre>${JSON.stringify(patientData, null, 2)}</pre>
+                        <div class="test-item">
+                            <strong>Master Patient ID:</strong> ${patientData.id}
+                        </div>
+                    `;
+                } else {
+                    result.innerHTML = '<div class="status error">No patient found</div>';
+                }
+            } catch (error) {
+                result.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+                console.error('Lookup error:', error);
+            }
+        }
+
+        async function testAPIDirectly() {
+            const phone = document.getElementById('testPhone').value;
+            const result = document.getElementById('lookupResult');
+            
+            result.innerHTML = '<div class="status info">Testing API directly...</div>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/patient-lookup', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ identifier: phone })
+                });
+                
+                const data = await response.json();
+                
+                result.innerHTML = `
+                    <div class="status ${response.ok ? 'success' : 'error'}">
+                        API Response (${response.status})
+                    </div>
+                    <pre>${JSON.stringify(data, null, 2)}</pre>
+                `;
+            } catch (error) {
+                result.innerHTML = `<div class="status error">Network Error: ${error.message}</div>`;
+            }
+        }
+
+        async function checkFunction() {
+            const result = document.getElementById('lookupResult');
+            result.innerHTML = `
+                <div class="status info">SQL Function Check</div>
+                <p>Run this in Supabase SQL Editor:</p>
+                <pre>-- Check if lookup_patient function exists
+SELECT routine_name 
+FROM information_schema.routines 
+WHERE routine_name IN ('lookup_patient', 'get_master_patient_id')
+AND routine_schema = 'public';
+
+-- Test the functions
+SELECT get_master_patient_id('248-722-2005', 'phone');
+SELECT get_master_patient_id('2487222005', 'phone');
+
+-- If lookup_patient doesn't exist, create it using:
+-- /sql/create-lookup-patient-function.sql</pre>
+            `;
+        }
+
+        async function checkTodayCheckins() {
+            const result = document.getElementById('checkinsResult');
+            result.innerHTML = '<div class="status info">Checking today\'s check-ins...</div>';
+            
+            // Get from localStorage
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const today = new Date().toLocaleDateString('en-CA');
+                const todayCheckins = allCheckins.filter(c => c.dateIn === today || c.date_in === today);
+                
+                let html = `<div class="test-item">Total check-ins today: ${todayCheckins.length}</div>`;
+                
+                todayCheckins.forEach((checkin, index) => {
+                    html += `
+                        <div class="test-item">
+                            <strong>Check-in ${index + 1}:</strong><br>
+                            Name: ${checkin.name || checkin.patient_name}<br>
+                            Phone: ${checkin.phone}<br>
+                            Master Patient ID: ${checkin.master_patient_id || 'NOT SET'}<br>
+                            Time: ${checkin.timeIn || checkin.time_in}
+                        </div>
+                    `;
+                });
+                
+                result.innerHTML = html;
+                
+            } catch (error) {
+                result.innerHTML = `<div class="status error">Error reading check-ins: ${error.message}</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

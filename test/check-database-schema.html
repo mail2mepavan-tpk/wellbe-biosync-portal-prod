@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Test Database Schema Checker</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #A47C5B;
+        }
+        .table-info {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #A47C5B;
+            color: white;
+        }
+        .loading {
+            color: #666;
+            font-style: italic;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #8B6545;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Test Database Schema Checker</h1>
+        <p>This tool checks the actual schema of your test database tables.</p>
+        
+        <button onclick="checkSchema()">Check Database Schema</button>
+        <button onclick="testInsert()">Test Check-in Insert</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <script src="config-test.js"></script>
+    <script>
+        let testClient = null;
+
+        // Initialize test client
+        window.addEventListener('load', async () => {
+            if (window.BEWELL_TEST_CONFIG) {
+                testClient = supabase.createClient(
+                    window.BEWELL_TEST_CONFIG.supabaseUrl,
+                    window.BEWELL_TEST_CONFIG.supabaseAnonKey
+                );
+                console.log('✅ Connected to test database');
+            } else {
+                console.error('❌ BEWELL_TEST_CONFIG not found');
+                document.getElementById('results').innerHTML = '<p class="error">Test configuration not loaded</p>';
+            }
+        });
+
+        async function checkSchema() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p class="loading">Checking schema...</p>';
+
+            if (!testClient) {
+                resultsDiv.innerHTML = '<p class="error">Database client not initialized. Please refresh the page.</p>';
+                return;
+            }
+
+            try {
+                // Check master_patients table
+                console.log('Checking master_patients table...');
+                const { data: patientData, error: patientError } = await testClient
+                    .from('master_patients')
+                    .select('*')
+                    .limit(1);
+                console.log('master_patients result:', { data: patientData, error: patientError });
+
+                // Check patient_check_ins table
+                const { data: checkinData, error: checkinError } = await testClient
+                    .from('patient_check_ins')
+                    .select('*')
+                    .limit(1);
+
+                // Check activity_logs table
+                const { data: activityData, error: activityError } = await testClient
+                    .from('activity_logs')
+                    .select('*')
+                    .limit(1);
+
+                let html = '<h2>Schema Check Results:</h2>';
+
+                // Master Patients Table
+                html += '<div class="table-info">';
+                html += '<h3>master_patients table:</h3>';
+                if (patientError) {
+                    html += `<p class="error">Error: ${patientError.message}</p>`;
+                } else if (patientData && patientData.length > 0) {
+                    html += '<p class="success">✅ Table exists with columns:</p>';
+                    html += '<table><tr><th>Column Name</th><th>Sample Value</th></tr>';
+                    for (const [key, value] of Object.entries(patientData[0])) {
+                        html += `<tr><td>${key}</td><td>${value || 'null'}</td></tr>`;
+                    }
+                    html += '</table>';
+                } else {
+                    html += '<p>Table exists but no data found</p>';
+                }
+                html += '</div>';
+
+                // Patient Check-ins Table
+                html += '<div class="table-info">';
+                html += '<h3>patient_check_ins table:</h3>';
+                if (checkinError) {
+                    html += `<p class="error">Error: ${checkinError.message}</p>`;
+                } else if (checkinData && checkinData.length > 0) {
+                    html += '<p class="success">✅ Table exists with columns:</p>';
+                    html += '<table><tr><th>Column Name</th><th>Sample Value</th></tr>';
+                    for (const [key, value] of Object.entries(checkinData[0])) {
+                        html += `<tr><td>${key}</td><td>${value || 'null'}</td></tr>`;
+                    }
+                    html += '</table>';
+                } else {
+                    html += '<p>Table exists but no data found</p>';
+                }
+                html += '</div>';
+
+                // Activity Logs Table
+                html += '<div class="table-info">';
+                html += '<h3>activity_logs table:</h3>';
+                if (activityError) {
+                    html += `<p class="error">Error: ${activityError.message}</p>`;
+                } else if (activityData && activityData.length > 0) {
+                    html += '<p class="success">✅ Table exists with columns:</p>';
+                    html += '<table><tr><th>Column Name</th><th>Sample Value</th></tr>';
+                    for (const [key, value] of Object.entries(activityData[0])) {
+                        html += `<tr><td>${key}</td><td>${value || 'null'}</td></tr>`;
+                    }
+                    html += '</table>';
+                } else {
+                    html += '<p>Table exists but no data found</p>';
+                }
+                html += '</div>';
+
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<p class="error">Error checking schema: ${error.message}</p>`;
+            }
+        }
+
+        async function testInsert() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p class="loading">Testing check-in insert...</p>';
+
+            if (!testClient) {
+                resultsDiv.innerHTML = '<p class="error">Database client not initialized. Please refresh the page.</p>';
+                return;
+            }
+
+            try {
+                // Minimal test data
+                const testData = {
+                    patient_name: 'Test Insert Patient',
+                    phone_number: '555-555-1234',
+                    location: 'Birmingham',
+                    service: 'Test Service',
+                    status: 'waiting',
+                    created_at: new Date().toISOString()
+                };
+
+                console.log('Attempting to insert:', testData);
+
+                const { data, error } = await testClient
+                    .from('patient_check_ins')
+                    .insert([testData])
+                    .select();
+
+                let html = '<h2>Insert Test Results:</h2>';
+                html += '<div class="table-info">';
+                
+                if (error) {
+                    html += `<p class="error">Insert failed: ${error.message}</p>`;
+                    html += `<p>Error code: ${error.code}</p>`;
+                    html += `<p>Details: ${error.details || 'None'}</p>`;
+                    html += `<p>Hint: ${error.hint || 'None'}</p>`;
+                } else {
+                    html += '<p class="success">✅ Insert successful!</p>';
+                    html += '<p>Inserted data:</p>';
+                    html += '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+                }
+                html += '</div>';
+
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<p class="error">Error testing insert: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

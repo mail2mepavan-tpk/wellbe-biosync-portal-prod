@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Front Desk Treatment Times</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            margin-bottom: 20px;
+        }
+        .data-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+        }
+        h2 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+        .patient-card {
+            margin: 10px 0;
+            padding: 15px;
+            background: white;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        .service-info {
+            margin-left: 20px;
+            padding: 10px;
+            background: #e9ecef;
+            border-radius: 5px;
+            margin-top: 10px;
+        }
+        .missing {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        .present {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .button {
+            background: #6B46C1;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        .button:hover {
+            background: #553C9A;
+        }
+        .location-selector {
+            margin-bottom: 20px;
+        }
+        select {
+            padding: 8px;
+            font-size: 16px;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Check Front Desk Treatment Times</h1>
+        
+        <div class="data-section">
+            <h2>Check Today's Patients</h2>
+            <div class="location-selector">
+                <label for="location">Location: </label>
+                <select id="location" onchange="checkTodayData()">
+                    <option value="">All Locations</option>
+                    <option value="Birmingham">Birmingham</option>
+                    <option value="Berkley">Berkley</option>
+                    <option value="UWM">UWM</option>
+                </select>
+            </div>
+            <button class="button" onclick="checkTodayData()">Check Today's Data</button>
+            <button class="button" onclick="checkArchive()">Check Archive Data</button>
+        </div>
+        
+        <div class="data-section">
+            <h2>Patient Check-ins with Treatment Times</h2>
+            <div id="dataDisplay"></div>
+        </div>
+        
+        <div class="data-section">
+            <h2>Summary</h2>
+            <div id="summary"></div>
+        </div>
+    </div>
+
+    <script>
+        function checkTodayData() {
+            const dataDisplay = document.getElementById('dataDisplay');
+            const summary = document.getElementById('summary');
+            const location = document.getElementById('location').value;
+            
+            // Check for today's data
+            const today = new Date().toLocaleDateString('en-US');
+            let checkinData = null;
+            
+            // Try to find today's data
+            for (let key in localStorage) {
+                if (key.startsWith('checkinData_') && key.includes(today.replace(/\//g, '-'))) {
+                    if (!location || key.includes(location)) {
+                        try {
+                            checkinData = JSON.parse(localStorage.getItem(key));
+                            break;
+                        } catch (e) {
+                            console.error('Error parsing:', key, e);
+                        }
+                    }
+                }
+            }
+            
+            if (!checkinData) {
+                // Try alternate storage methods
+                const altKey = `checkin_${location || 'All'}_${today}`;
+                checkinData = localStorage.getItem(altKey);
+                if (checkinData) {
+                    try {
+                        checkinData = JSON.parse(checkinData);
+                    } catch (e) {
+                        checkinData = null;
+                    }
+                }
+            }
+            
+            if (!checkinData || !checkinData.patients) {
+                dataDisplay.innerHTML = `
+                    <p>No patient data found for today${location ? ' at ' + location : ''}.</p>
+                    <p>Make sure patients have been checked in at the Front Desk Dashboard.</p>
+                `;
+                return;
+            }
+            
+            displayPatientData(checkinData.patients);
+        }
+        
+        function displayPatientData(patients) {
+            const dataDisplay = document.getElementById('dataDisplay');
+            const summary = document.getElementById('summary');
+            
+            let html = '';
+            let totalServices = 0;
+            let servicesWithTime = 0;
+            let servicesWithoutTime = 0;
+            
+            patients.forEach((patient, index) => {
+                html += `<div class="patient-card">
+                    <h3>${index + 1}. ${patient.name}</h3>
+                    <p>Check-in: ${patient.timeIn || 'N/A'}</p>
+                    <p>Services: ${patient.services ? patient.services.join(', ') : 'None'}</p>`;
+                
+                if (patient.services && patient.services.length > 0) {
+                    patient.services.forEach(service => {
+                        totalServices++;
+                        const hasTreatmentTime = patient.treatmentTimes && patient.treatmentTimes[service];
+                        
+                        if (hasTreatmentTime) {
+                            servicesWithTime++;
+                        } else {
+                            servicesWithoutTime++;
+                        }
+                        
+                        html += `<div class="service-info">
+                            <p><strong>Service:</strong> ${service}</p>
+                            <p><strong>Treatment Time:</strong> 
+                                <span class="${hasTreatmentTime ? 'present' : 'missing'}">
+                                    ${hasTreatmentTime ? patient.treatmentTimes[service] + ' min' : 'NOT SET - MISSING!'}
+                                </span>
+                            </p>
+                            <p><strong>Practitioner:</strong> ${
+                                patient.practitionerAssignments && patient.practitionerAssignments[service] ? 
+                                patient.practitionerAssignments[service] : 'Not assigned'
+                            }</p>
+                        </div>`;
+                    });
+                }
+                
+                html += '</div>';
+            });
+            
+            dataDisplay.innerHTML = html;
+            
+            // Display summary
+            const percentage = totalServices > 0 ? Math.round((servicesWithTime / totalServices) * 100) : 0;
+            summary.innerHTML = `
+                <h3>Treatment Time Summary</h3>
+                <p><strong>Total Services:</strong> ${totalServices}</p>
+                <p><strong>Services with Treatment Time:</strong> <span class="present">${servicesWithTime}</span></p>
+                <p><strong>Services WITHOUT Treatment Time:</strong> <span class="missing">${servicesWithoutTime}</span></p>
+                <p><strong>Completion Rate:</strong> ${percentage}%</p>
+                ${servicesWithoutTime > 0 ? `
+                    <div style="background: #fee; padding: 15px; border-radius: 5px; margin-top: 15px;">
+                        <p style="color: #dc3545; font-weight: bold; margin: 0;">
+                            ⚠️ ${servicesWithoutTime} service(s) are missing treatment times!
+                        </p>
+                        <p style="margin: 10px 0 0 0;">
+                            These need to be added at the Front Desk before sending to accounting.
+                        </p>
+                    </div>
+                ` : `
+                    <div style="background: #d4edda; padding: 15px; border-radius: 5px; margin-top: 15px;">
+                        <p style="color: #155724; font-weight: bold; margin: 0;">
+                            ✅ All services have treatment times recorded!
+                        </p>
+                    </div>
+                `}
+            `;
+        }
+        
+        function checkArchive() {
+            const dataDisplay = document.getElementById('dataDisplay');
+            let archives = [];
+            
+            // Find all archive keys
+            for (let key in localStorage) {
+                if (key.includes('checkin') || key.includes('archive')) {
+                    archives.push(key);
+                }
+            }
+            
+            if (archives.length > 0) {
+                let html = '<h3>Available Archive Data:</h3><ul>';
+                archives.sort().reverse().forEach(key => {
+                    html += `<li><a href="#" onclick="loadArchiveData('${key}'); return false;">${key}</a></li>`;
+                });
+                html += '</ul>';
+                dataDisplay.innerHTML = html;
+            } else {
+                dataDisplay.innerHTML = '<p>No archive data found.</p>';
+            }
+        }
+        
+        function loadArchiveData(key) {
+            try {
+                const data = JSON.parse(localStorage.getItem(key));
+                if (data.patients) {
+                    displayPatientData(data.patients);
+                } else if (Array.isArray(data)) {
+                    displayPatientData(data);
+                } else {
+                    document.getElementById('dataDisplay').innerHTML = `
+                        <p>Data structure not recognized.</p>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (e) {
+                document.getElementById('dataDisplay').innerHTML = `<p style="color: red;">Error loading ${key}: ${e.message}</p>`;
+            }
+        }
+        
+        // Check on load
+        window.onload = checkTodayData;
+    </script>
+</body>
+</html>

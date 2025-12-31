@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Archive Financial Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+        }
+        .controls {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        .btn {
+            padding: 10px 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        .btn-warning {
+            background: #ffc107;
+            color: #333;
+        }
+        .patient-form {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #495057;
+        }
+        input, select {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .patient-list {
+            margin-top: 20px;
+        }
+        .patient-item {
+            padding: 15px;
+            margin: 10px 0;
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Fix Missing Financial Data in Archive</h1>
+        
+        <div class="controls">
+            <h3>Quick Actions</h3>
+            <button class="btn btn-primary" onclick="loadArchive()">Load July 24 UWM Archive</button>
+            <button class="btn btn-success" onclick="applyBulkData()">Apply Bulk Financial Data</button>
+            <button class="btn btn-warning" onclick="saveArchive()">Save Updated Archive</button>
+        </div>
+
+        <div id="status"></div>
+
+        <div class="patient-form" style="display: none;" id="bulkForm">
+            <div>
+                <h3>Bulk Apply to All Patients</h3>
+                <div class="form-group">
+                    <label>Practitioner:</label>
+                    <select id="bulkPractitioner">
+                        <option value="">Select Practitioner</option>
+                        <option value="Dr. Smith">Dr. Smith</option>
+                        <option value="Dr. Johnson">Dr. Johnson</option>
+                        <option value="Dr. Williams">Dr. Williams</option>
+                        <option value="Dr. Brown">Dr. Brown</option>
+                        <option value="Dr. Davis">Dr. Davis</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Payment Method:</label>
+                    <select id="bulkPayment">
+                        <option value="">Select Payment</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Card">Card</option>
+                        <option value="Check">Check</option>
+                        <option value="Insurance">Insurance</option>
+                        <option value="Venmo">Venmo</option>
+                        <option value="Zelle">Zelle</option>
+                        <option value="HSA">HSA</option>
+                        <option value="FSA">FSA</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Amount per Service:</label>
+                    <input type="number" id="bulkAmount" placeholder="0.00" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label>Tip (optional):</label>
+                    <input type="number" id="bulkTip" placeholder="0.00" step="0.01">
+                </div>
+            </div>
+        </div>
+
+        <div id="patientList" class="patient-list"></div>
+    </div>
+
+    <script>
+        let archiveData = null;
+        const TODAY = '2025-07-24';
+
+        function showStatus(message, type = 'info') {
+            const status = document.getElementById('status');
+            status.className = `status ${type}`;
+            status.innerHTML = message;
+        }
+
+        function loadArchive() {
+            const archiveKey = `accounting_archive_${TODAY}`;
+            const stored = localStorage.getItem(archiveKey);
+            
+            if (!stored) {
+                showStatus('No archive found for July 24, 2025', 'error');
+                return;
+            }
+            
+            try {
+                archiveData = JSON.parse(stored);
+                showStatus(`Loaded ${archiveData.checkins.length} patients from archive`, 'success');
+                document.getElementById('bulkForm').style.display = 'block';
+                displayPatients();
+            } catch (e) {
+                showStatus('Error loading archive: ' + e.message, 'error');
+            }
+        }
+
+        function displayPatients() {
+            if (!archiveData || !archiveData.checkins) return;
+            
+            const list = document.getElementById('patientList');
+            list.innerHTML = '<h3>Patients in Archive:</h3>';
+            
+            archiveData.checkins.forEach((patient, index) => {
+                const hasFinancialData = patient.payment_method || patient.amount || patient.practitioner_assignments;
+                const div = document.createElement('div');
+                div.className = 'patient-item';
+                div.innerHTML = `
+                    <strong>${index + 1}. ${patient.name || patient.patient_name}</strong> - ${patient.timeIn || patient.check_in_time || patient.time_in}
+                    <br>Service: ${patient.reason || patient.services?.[0] || 'Chiropractic'}
+                    <br>Financial Data: ${hasFinancialData ? 'YES' : 'NO'}
+                    ${hasFinancialData ? `
+                        <br>Payment: ${patient.payment_method || '-'}
+                        <br>Amount: $${patient.amount || '0.00'}
+                        <br>Practitioner: ${patient.practitioner_assignments?.[patient.reason || 'Chiropractic'] || '-'}
+                    ` : ''}
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        function applyBulkData() {
+            if (!archiveData || !archiveData.checkins) {
+                showStatus('Please load the archive first', 'error');
+                return;
+            }
+            
+            const practitioner = document.getElementById('bulkPractitioner').value;
+            const payment = document.getElementById('bulkPayment').value;
+            const amount = parseFloat(document.getElementById('bulkAmount').value) || 0;
+            const tip = parseFloat(document.getElementById('bulkTip').value) || 0;
+            
+            if (!practitioner || !payment) {
+                showStatus('Please select practitioner and payment method', 'error');
+                return;
+            }
+            
+            // Update each patient
+            archiveData.checkins = archiveData.checkins.map(patient => {
+                const service = patient.reason || patient.services?.[0] || 'Chiropractic';
+                
+                return {
+                    ...patient,
+                    payment_method: payment,
+                    amount: amount,
+                    practitioner_assignments: { [service]: practitioner },
+                    service_amounts: { [service]: amount },
+                    service_tips: { [service]: tip },
+                    service_payments: { [service]: payment },
+                    payer_name: patient.name || patient.patient_name
+                };
+            });
+            
+            // Update archive metadata
+            archiveData.includes_assignments = true;
+            archiveData.migrated = true;
+            archiveData.migrationDate = new Date().toISOString();
+            
+            showStatus(`Applied financial data to ${archiveData.checkins.length} patients`, 'success');
+            displayPatients();
+        }
+
+        function saveArchive() {
+            if (!archiveData) {
+                showStatus('No archive data to save', 'error');
+                return;
+            }
+            
+            // Save to multiple keys to ensure archive viewer finds it
+            const keys = [
+                `accounting_archive_${TODAY}`,
+                `accounting_final_${TODAY}`,
+                `daily_report_${TODAY}`
+            ];
+            
+            keys.forEach(key => {
+                localStorage.setItem(key, JSON.stringify(archiveData));
+            });
+            
+            showStatus(`Archive saved successfully! Financial data has been added. Refresh the Archive Viewer to see the updated data.`, 'success');
+        }
+
+        // Auto-load on page open
+        window.onload = () => {
+            loadArchive();
+        };
+    </script>
+</body>
+</html>

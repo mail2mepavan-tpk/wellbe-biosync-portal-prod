@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Appointments Auth - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .debug-box {
+            background: #f4f4f4;
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .error { background: #ffe6e6; border-color: #ff9999; }
+        .success { background: #e6ffe6; border-color: #99ff99; }
+        .warning { background: #fff3cd; border-color: #ffc107; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #0056b3; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 3px; overflow-x: auto; }
+    </style>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <script src="../js/config.js"></script>
+</head>
+<body>
+    <h1>🔍 Appointments Authentication Debug</h1>
+    
+    <div class="debug-box">
+        <h3>Step 1: Config Check</h3>
+        <button onclick="checkConfig()">Check Config Loading</button>
+        <div id="configResult"></div>
+    </div>
+
+    <div class="debug-box">
+        <h3>Step 2: Supabase Connection</h3>
+        <button onclick="testConnection()">Test Supabase Connection</button>
+        <div id="connectionResult"></div>
+    </div>
+
+    <div class="debug-box">
+        <h3>Step 3: Appointments Table Test</h3>
+        <button onclick="testAppointmentsAccess()">Test Appointments Access</button>
+        <div id="appointmentsResult"></div>
+    </div>
+
+    <div class="debug-box">
+        <h3>Step 4: Auth State</h3>
+        <button onclick="checkAuthState()">Check Authentication State</button>
+        <div id="authResult"></div>
+    </div>
+
+    <div class="debug-box">
+        <h3>Step 5: Alternative Access</h3>
+        <button onclick="tryAlternativeAccess()">Try Alternative Methods</button>
+        <div id="alternativeResult"></div>
+    </div>
+
+    <script>
+        let supabaseClient;
+
+        function checkConfig() {
+            const result = document.getElementById('configResult');
+            try {
+                result.innerHTML = `
+                    <h4>Config Status:</h4>
+                    <pre>
+SUPABASE_URL: ${typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : 'UNDEFINED'}
+SUPABASE_ANON_KEY: ${typeof SUPABASE_ANON_KEY !== 'undefined' ? SUPABASE_ANON_KEY.substring(0, 20) + '...' : 'UNDEFINED'}
+window.SUPABASE_URL: ${typeof window.SUPABASE_URL !== 'undefined' ? window.SUPABASE_URL : 'UNDEFINED'}
+window.SUPABASE_ANON_KEY: ${typeof window.SUPABASE_ANON_KEY !== 'undefined' ? window.SUPABASE_ANON_KEY.substring(0, 20) + '...' : 'UNDEFINED'}
+Supabase library: ${typeof supabase !== 'undefined' ? 'LOADED' : 'NOT LOADED'}
+                    </pre>
+                `;
+                result.className = 'debug-box success';
+            } catch (error) {
+                result.innerHTML = `<div class="error">Config check failed: ${error.message}</div>`;
+                result.className = 'debug-box error';
+            }
+        }
+
+        function testConnection() {
+            const result = document.getElementById('connectionResult');
+            try {
+                if (typeof SUPABASE_URL === 'undefined' || typeof SUPABASE_ANON_KEY === 'undefined') {
+                    throw new Error('Config not loaded properly');
+                }
+
+                supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                
+                result.innerHTML = `
+                    <h4>Connection Status:</h4>
+                    <pre>
+Client created: ${supabaseClient ? 'SUCCESS' : 'FAILED'}
+Client object: ${JSON.stringify(Object.keys(supabaseClient), null, 2)}
+                    </pre>
+                `;
+                result.className = 'debug-box success';
+            } catch (error) {
+                result.innerHTML = `<div class="error">Connection test failed: ${error.message}</div>`;
+                result.className = 'debug-box error';
+            }
+        }
+
+        async function testAppointmentsAccess() {
+            const result = document.getElementById('appointmentsResult');
+            
+            if (!supabaseClient) {
+                result.innerHTML = '<div class="error">Please test connection first</div>';
+                result.className = 'debug-box error';
+                return;
+            }
+
+            try {
+                result.innerHTML = '<div>Testing appointments access...</div>';
+                
+                const { data, error } = await supabaseClient
+                    .from('appointments')
+                    .select('*')
+                    .limit(1);
+
+                if (error) {
+                    throw error;
+                }
+
+                result.innerHTML = `
+                    <h4>Appointments Access:</h4>
+                    <pre>
+Status: SUCCESS
+Records found: ${data ? data.length : 0}
+Sample data: ${JSON.stringify(data?.[0] || 'No data', null, 2)}
+                    </pre>
+                `;
+                result.className = 'debug-box success';
+            } catch (error) {
+                result.innerHTML = `
+                    <h4>Appointments Access:</h4>
+                    <div class="error">
+                        <strong>Error:</strong> ${error.message}<br>
+                        <strong>Details:</strong> ${JSON.stringify(error, null, 2)}
+                    </div>
+                `;
+                result.className = 'debug-box error';
+            }
+        }
+
+        async function checkAuthState() {
+            const result = document.getElementById('authResult');
+            
+            if (!supabaseClient) {
+                result.innerHTML = '<div class="error">Please test connection first</div>';
+                result.className = 'debug-box error';
+                return;
+            }
+
+            try {
+                const { data: { session }, error } = await supabaseClient.auth.getSession();
+                
+                result.innerHTML = `
+                    <h4>Authentication State:</h4>
+                    <pre>
+Session exists: ${session ? 'YES' : 'NO'}
+User: ${session?.user ? JSON.stringify({
+    id: session.user.id,
+    email: session.user.email,
+    role: session.user.role
+}, null, 2) : 'No user'}
+Error: ${error ? error.message : 'None'}
+                    </pre>
+                `;
+                result.className = session ? 'debug-box success' : 'debug-box warning';
+            } catch (error) {
+                result.innerHTML = `<div class="error">Auth check failed: ${error.message}</div>`;
+                result.className = 'debug-box error';
+            }
+        }
+
+        async function tryAlternativeAccess() {
+            const result = document.getElementById('alternativeResult');
+            
+            try {
+                result.innerHTML = '<div>Trying alternative access methods...</div>';
+                
+                // Try with service role key (if available)
+                const serviceKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTY5NDU0NDE2MSwiZXhwIjoyMDEwMTIwMTYxfQ.oJh0DlHdlV3lWYGDV7KQUBqhp1gRLRuM6LMF5zXd-SI';
+                const serviceClient = supabase.createClient(SUPABASE_URL, serviceKey);
+                
+                const { data, error } = await serviceClient
+                    .from('appointments')
+                    .select('*')
+                    .limit(1);
+
+                if (error) {
+                    throw error;
+                }
+
+                result.innerHTML = `
+                    <h4>Alternative Access (Service Role):</h4>
+                    <pre>
+Status: SUCCESS
+Records found: ${data ? data.length : 0}
+Note: Service role has broader access than anon key
+This suggests RLS policies may be blocking anon access
+                    </pre>
+                `;
+                result.className = 'debug-box warning';
+            } catch (error) {
+                result.innerHTML = `<div class="error">Alternative access failed: ${error.message}</div>`;
+                result.className = 'debug-box error';
+            }
+        }
+
+        // Auto-run config check on load
+        document.addEventListener('DOMContentLoaded', checkConfig);
+    </script>
+</body>
+</html>

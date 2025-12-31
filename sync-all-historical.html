@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sync ALL Historical Check-ins</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #007bff;
+            border-bottom: 2px solid #007bff;
+            padding-bottom: 10px;
+        }
+        .important {
+            background: #fff3cd;
+            border: 1px solid #ffeeba;
+            color: #856404;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 20px 0;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 20px 40px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 18px;
+            margin: 10px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
+        .progress {
+            background: #e9ecef;
+            padding: 20px;
+            border-radius: 4px;
+            margin: 20px 0;
+            font-family: monospace;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔄 Sync ALL Historical Check-ins</h1>
+        
+        <div class="important">
+            <strong>⚠️ IMPORTANT:</strong> This will pull ALL check-ins from the cloud for today, including the older ones that were entered this morning. Run this on Gabby's computer to get all the missing patients.
+        </div>
+        
+        <button onclick="syncAllHistorical()">🔄 SYNC ALL CHECK-INS FROM CLOUD</button>
+        
+        <div id="progress" class="progress" style="display: none;"></div>
+        
+        <div id="result"></div>
+        
+        <button onclick="window.open('front-desk-dashboard.html', '_blank')" style="display: none;" id="openDashboard">
+            📋 Open Dashboard
+        </button>
+    </div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const today = new Date().toISOString().split('T')[0];
+        const progressDiv = document.getElementById('progress');
+        
+        function log(message) {
+            progressDiv.innerHTML += message + '<br>';
+            progressDiv.scrollTop = progressDiv.scrollHeight;
+            console.log(message);
+        }
+        
+        async function syncAllHistorical() {
+            progressDiv.style.display = 'block';
+            progressDiv.innerHTML = '';
+            const resultDiv = document.getElementById('result');
+            
+            log('🔄 Starting complete sync...');
+            log(`📅 Today's date: ${today}`);
+            
+            try {
+                // Step 1: Get ALL check-ins from cloud for today
+                log('📡 Fetching ALL check-ins from cloud...');
+                const { data: cloudData, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .order('time_in', { ascending: true });
+                
+                if (error) {
+                    log(`❌ Cloud error: ${error.message}`);
+                    resultDiv.innerHTML = `<p class="error">❌ Failed to fetch from cloud: ${error.message}</p>`;
+                    return;
+                }
+                
+                log(`✅ Found ${cloudData.length} total check-ins in cloud for today`);
+                
+                // Group by location
+                const byLocation = {};
+                cloudData.forEach(c => {
+                    if (!byLocation[c.location]) byLocation[c.location] = [];
+                    byLocation[c.location].push(c);
+                });
+                
+                Object.entries(byLocation).forEach(([loc, patients]) => {
+                    log(`   ${loc}: ${patients.length} patients`);
+                });
+                
+                // Step 2: Clear existing localStorage
+                log('🗑️ Clearing old localStorage data...');
+                localStorage.removeItem('allCheckins');
+                
+                // Step 3: Convert all cloud data to localStorage format
+                log('🔄 Converting cloud data to local format...');
+                const localFormat = cloudData.map(cloud => ({
+                    id: cloud.id,
+                    name: cloud.name,
+                    patient_name: cloud.name,
+                    phone: cloud.phone || '',
+                    firstVisit: cloud.first_visit || 'NO',
+                    reason: cloud.reason || '',
+                    subReason: cloud.sub_reason || '',
+                    dateIn: cloud.date_in,
+                    date_in: cloud.date_in,
+                    timeIn: cloud.time_in,
+                    check_in_time: cloud.time_in,
+                    source: cloud.source || 'Kiosk',
+                    status: cloud.status || 'waiting',
+                    location: cloud.location,
+                    comment: cloud.comment || '',
+                    timestamp: cloud.timestamp || cloud.created_at,
+                    services: [cloud.reason, cloud.sub_reason].filter(Boolean),
+                    ackTime: cloud.ack_time || '',
+                    ackBy: cloud.ack_by || '',
+                    outTime: cloud.out_time || '',
+                    outBy: cloud.out_by || ''
+                }));
+                
+                // Step 4: Save to localStorage
+                log('💾 Saving to localStorage...');
+                localStorage.setItem('allCheckins', JSON.stringify(localFormat));
+                
+                // Step 5: Set location
+                log('📍 Setting location to Birmingham...');
+                localStorage.setItem('dashboardLocation', 'Birmingham');
+                localStorage.setItem('selectedLocation', 'Birmingham');
+                
+                // Step 6: Display results
+                let html = `<h2 class="success">✅ Complete Sync Successful!</h2>`;
+                html += `<p>Synced <strong>${cloudData.length}</strong> total check-ins for today</p>`;
+                
+                html += '<table>';
+                html += '<tr><th>Location</th><th>Count</th><th>Time Range</th></tr>';
+                
+                Object.entries(byLocation).forEach(([loc, patients]) => {
+                    const times = patients.map(p => p.time_in).sort();
+                    const timeRange = times.length > 0 ? `${times[0]} - ${times[times.length-1]}` : 'N/A';
+                    html += `<tr>
+                        <td>${loc}</td>
+                        <td>${patients.length}</td>
+                        <td>${timeRange}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+                
+                // Show Birmingham patients specifically
+                const birmingham = byLocation['Birmingham'] || [];
+                if (birmingham.length > 0) {
+                    html += '<h3>Birmingham Patients:</h3>';
+                    html += '<ol>';
+                    birmingham.forEach(p => {
+                        html += `<li>${p.time_in} - ${p.name} (${p.status})</li>`;
+                    });
+                    html += '</ol>';
+                }
+                
+                html += '<p class="success"><strong>All historical check-ins have been synced!</strong></p>';
+                
+                resultDiv.innerHTML = html;
+                
+                // Show dashboard button
+                document.getElementById('openDashboard').style.display = 'block';
+                
+                log('✅ SYNC COMPLETE!');
+                
+            } catch (err) {
+                log(`❌ Error: ${err.message}`);
+                resultDiv.innerHTML = `<p class="error">❌ Sync failed: ${err.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Patient Forms 406 Error</title>
+</head>
+<body>
+    <h1>Debug Patient Forms 406 Error</h1>
+    <div id="results"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Initialize Supabase client
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzE2MTQ0MDIsImV4cCI6MjA0NzE5MDQwMn0.0s8I4MbQJQCDZEQyVn_riUmHzIaNP9qs0QWG4TN3cJA';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        async function debugForms() {
+            const results = document.getElementById('results');
+            const formId = '100f7790-0619-4865-9cee-aeefdd980e56';
+            
+            results.innerHTML = '<h2>Testing patient_forms access...</h2>';
+
+            try {
+                // Test 1: Try to access patient_forms table directly
+                console.log('Test 1: Direct patient_forms query');
+                const { data: directData, error: directError } = await supabase
+                    .from('patient_forms')
+                    .select('*')
+                    .eq('id', formId);
+                
+                results.innerHTML += `
+                    <h3>Test 1: Direct patient_forms query</h3>
+                    <p><strong>Error:</strong> ${directError ? JSON.stringify(directError) : 'None'}</p>
+                    <p><strong>Data:</strong> ${directData ? JSON.stringify(directData, null, 2) : 'None'}</p>
+                    <hr>
+                `;
+
+                // Test 2: Try to access biosync_reports table
+                console.log('Test 2: BioSync reports query');
+                const { data: biosyncData, error: biosyncError } = await supabase
+                    .from('biosync_reports')
+                    .select('*')
+                    .eq('id', formId);
+                
+                results.innerHTML += `
+                    <h3>Test 2: BioSync reports query</h3>
+                    <p><strong>Error:</strong> ${biosyncError ? JSON.stringify(biosyncError) : 'None'}</p>
+                    <p><strong>Data:</strong> ${biosyncData ? JSON.stringify(biosyncData, null, 2) : 'None'}</p>
+                    <hr>
+                `;
+
+                // Test 3: Try using the Netlify function
+                console.log('Test 3: Netlify function call');
+                const functionResponse = await fetch('/.netlify/functions/patient-forms-view', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ form_id: formId })
+                });
+                
+                const functionResult = await functionResponse.json();
+                
+                results.innerHTML += `
+                    <h3>Test 3: Netlify function call</h3>
+                    <p><strong>Status:</strong> ${functionResponse.status}</p>
+                    <p><strong>Response:</strong> ${JSON.stringify(functionResult, null, 2)}</p>
+                    <hr>
+                `;
+
+                // Test 4: Check what tables exist and their permissions
+                console.log('Test 4: Table access test');
+                const tables = ['patient_forms', 'biosync_reports', 'master_patients'];
+                
+                for (const table of tables) {
+                    try {
+                        const { data, error, count } = await supabase
+                            .from(table)
+                            .select('*', { count: 'exact', head: true });
+                        
+                        results.innerHTML += `
+                            <h4>Table: ${table}</h4>
+                            <p><strong>Access:</strong> ${error ? 'DENIED' : 'GRANTED'}</p>
+                            <p><strong>Error:</strong> ${error ? JSON.stringify(error) : 'None'}</p>
+                            <p><strong>Count:</strong> ${count !== null ? count : 'Unknown'}</p>
+                        `;
+                    } catch (e) {
+                        results.innerHTML += `
+                            <h4>Table: ${table}</h4>
+                            <p><strong>Access:</strong> ERROR</p>
+                            <p><strong>Error:</strong> ${e.message}</p>
+                        `;
+                    }
+                }
+
+            } catch (error) {
+                results.innerHTML += `<p><strong>General Error:</strong> ${error.message}</p>`;
+            }
+        }
+
+        // Run debug when page loads
+        document.addEventListener('DOMContentLoaded', debugForms);
+    </script>
+</body>
+</html>

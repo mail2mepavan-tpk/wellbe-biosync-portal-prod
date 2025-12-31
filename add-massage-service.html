@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Add Massage Service - Be Well LifeStyle Centers</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; max-width: 800px; margin: 0 auto; }
+        .success { color: green; background: #f0f8f0; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        .error { color: red; background: #fff0f0; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        button { background: #3E5B3D; color: white; border: none; padding: 15px 30px; border-radius: 5px; cursor: pointer; font-size: 16px; }
+        button:hover { background: #2d4329; }
+        .service-preview { border: 1px solid #ddd; padding: 15px; border-radius: 5px; background: #f9f9f9; margin: 15px 0; }
+    </style>
+</head>
+<body>
+    <h1>🔧 Add Missing Massage Service</h1>
+    <p>This tool will add the missing massage service to fix the booking system.</p>
+    
+    <div class="service-preview">
+        <h3>Service to be Added:</h3>
+        <strong>Therapeutic Massage</strong><br>
+        Category: Massage<br>
+        Description: Professional therapeutic massage to reduce tension and promote wellness<br>
+        <br>
+        <strong>Variations:</strong><br>
+        • 30 Minutes - $80<br>
+        • 60 Minutes - $120<br>
+        • 90 Minutes - $180<br>
+        <br>
+        <strong>Booking Settings:</strong><br>
+        • Active: Yes<br>
+        • Online Booking: Enabled<br>
+        • Sort Order: 1 (appears first)
+    </div>
+    
+    <button onclick="addMassageService()">➕ Add Massage Service</button>
+    <button onclick="checkExistingServices()">🔍 Check Current Services</button>
+    
+    <div id="results"></div>
+    
+    <script src="/config.js"></script>
+    <script>
+        let supabase;
+        
+        // Initialize Supabase
+        window.addEventListener('load', () => {
+            try {
+                if (typeof config !== 'undefined' && config.api && config.api.supabase) {
+                    const { createClient } = window.supabase;
+                    supabase = createClient(config.api.supabase.url, config.api.supabase.anonKey);
+                    log('✅ Supabase initialized successfully');
+                } else {
+                    log('❌ Config not found', 'error');
+                }
+            } catch (error) {
+                log('❌ Supabase initialization failed: ' + error.message, 'error');
+            }
+        });
+        
+        function log(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = type;
+            div.innerHTML = message;
+            document.getElementById('results').appendChild(div);
+        }
+        
+        async function checkExistingServices() {
+            try {
+                log('<h3>🔍 Checking existing services...</h3>');
+                
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('name, category, is_active, allow_online_booking')
+                    .order('name');
+                    
+                if (error) {
+                    log('❌ Error: ' + error.message, 'error');
+                    return;
+                }
+                
+                log(`📊 Found ${services.length} services:`);
+                services.forEach((service, index) => {
+                    const active = service.is_active ? '✅' : '❌';
+                    const bookable = service.allow_online_booking ? '📅' : '🚫';
+                    log(`${index + 1}. ${service.name} (${service.category}) ${active} ${bookable}`);
+                });
+                
+                const hasMassage = services.some(s => s.name.toLowerCase().includes('massage'));
+                if (hasMassage) {
+                    log('✅ Massage service already exists!', 'success');
+                } else {
+                    log('❌ No massage service found - this is why it\'s not showing in booking', 'error');
+                }
+                
+            } catch (error) {
+                log('❌ Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function addMassageService() {
+            try {
+                log('<h3>➕ Adding Therapeutic Massage service...</h3>');
+                
+                const massageService = {
+                    name: 'Therapeutic Massage',
+                    category: 'Massage',
+                    description: 'Professional therapeutic massage to reduce tension and promote wellness. Our licensed massage therapists use various techniques to help you relax and recover.',
+                    variations: JSON.stringify([
+                        {"name": "30 Minutes", "duration": 30, "price": 80},
+                        {"name": "60 Minutes", "duration": 60, "price": 120},
+                        {"name": "90 Minutes", "duration": 90, "price": 180}
+                    ]),
+                    assigned_staff: JSON.stringify([]),
+                    is_active: true,
+                    allow_online_booking: true,
+                    sort_order: 1,
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString()
+                };
+                
+                // Try to insert the service
+                const { data, error } = await supabase
+                    .from('services')
+                    .insert([massageService]);
+                
+                if (error) {
+                    // If it fails due to missing columns, try without the booking-specific columns
+                    if (error.message.includes('column') && error.message.includes('does not exist')) {
+                        log('⚠️ Database missing booking columns, trying simplified insert...', 'error');
+                        
+                        const simplifiedService = {
+                            name: massageService.name,
+                            category: massageService.category,
+                            description: massageService.description,
+                            variations: massageService.variations,
+                            assigned_staff: massageService.assigned_staff,
+                            created_at: massageService.created_at,
+                            updated_at: massageService.updated_at
+                        };
+                        
+                        const { data: data2, error: error2 } = await supabase
+                            .from('services')
+                            .insert([simplifiedService]);
+                            
+                        if (error2) {
+                            log('❌ Failed to add service: ' + error2.message, 'error');
+                            return;
+                        }
+                        
+                        log('✅ Service added successfully (without booking columns)', 'success');
+                        log('⚠️ You will need to run the database migration to add booking support', 'error');
+                    } else {
+                        log('❌ Failed to add service: ' + error.message, 'error');
+                        return;
+                    }
+                } else {
+                    log('🎉 Therapeutic Massage service added successfully!', 'success');
+                }
+                
+                log('✅ The massage service should now appear in the booking system!', 'success');
+                log('<a href="/book-appointment-new.html" style="color: #3E5B3D;">🔗 Test booking system now</a>');
+                
+            } catch (error) {
+                log('❌ Error adding service: ' + error.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

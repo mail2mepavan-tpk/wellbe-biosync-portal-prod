@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Simple Sync Check</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial; padding: 20px; }
+        button { padding: 10px 20px; margin: 5px; background: #4CAF50; color: white; border: none; cursor: pointer; }
+        .output { background: #f0f0f0; padding: 20px; margin: 10px 0; font-family: monospace; white-space: pre-wrap; }
+        .mismatch { color: red; font-weight: bold; }
+        .match { color: green; }
+    </style>
+</head>
+<body>
+    <h1>Simple Sync Check - Birmingham</h1>
+    <button onclick="checkData()">Check Local vs Cloud Data</button>
+    <button onclick="findPatient('LAMIA')">Find LAMIA</button>
+    <button onclick="findPatient('JULIE')">Find JULIE</button>
+    
+    <div class="output" id="local">Local Data: Click button to load...</div>
+    <div class="output" id="cloud">Cloud Data: Click button to load...</div>
+    <div class="output" id="result">Results will appear here...</div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        async function checkData() {
+            const localDiv = document.getElementById('local');
+            const cloudDiv = document.getElementById('cloud');
+            const resultDiv = document.getElementById('result');
+            
+            try {
+                // Get local data
+                const today = new Date().toISOString().split('T')[0];
+                const localKey = 'checkins_Birmingham_' + today;
+                let localData = localStorage.getItem(localKey);
+                
+                if (!localData) {
+                    // Try allCheckins
+                    const all = localStorage.getItem('allCheckins');
+                    if (all) {
+                        const allData = JSON.parse(all);
+                        const todayData = allData.filter(d => d.dateIn === today && d.location === 'Birmingham');
+                        localData = JSON.stringify(todayData);
+                    }
+                }
+                
+                if (localData) {
+                    const patients = JSON.parse(localData);
+                    localDiv.textContent = 'LOCAL DATA (' + patients.length + ' patients):\n\n';
+                    patients.forEach(p => {
+                        localDiv.textContent += p.timeIn + ' - ' + p.name + ' - ' + (p.phone || 'no phone') + '\n';
+                    });
+                } else {
+                    localDiv.textContent = 'NO LOCAL DATA FOUND';
+                }
+                
+                // Get cloud data
+                const { createClient } = supabase;
+                const client = createClient(SUPABASE_URL, SUPABASE_KEY);
+                
+                const { data: cloudPatients, error } = await client
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', today)
+                    .order('time_in');
+                    
+                if (error) {
+                    cloudDiv.textContent = 'CLOUD ERROR: ' + error.message;
+                } else {
+                    cloudDiv.textContent = 'CLOUD DATA (' + cloudPatients.length + ' patients):\n\n';
+                    cloudPatients.forEach(p => {
+                        cloudDiv.textContent += p.time_in + ' - ' + p.name + ' - ' + (p.phone || 'no phone') + '\n';
+                    });
+                }
+                
+                // Compare
+                resultDiv.textContent = 'COMPARISON:\n\n';
+                if (localData && cloudPatients) {
+                    const local = JSON.parse(localData);
+                    resultDiv.textContent += 'Local count: ' + local.length + '\n';
+                    resultDiv.textContent += 'Cloud count: ' + cloudPatients.length + '\n\n';
+                    
+                    // Look for name differences
+                    resultDiv.textContent += 'NAME DIFFERENCES:\n';
+                    local.forEach(localP => {
+                        const cloudP = cloudPatients.find(c => 
+                            c.time_in === localP.timeIn && c.phone === (localP.phone || '')
+                        );
+                        if (cloudP && cloudP.name !== localP.name) {
+                            resultDiv.textContent += '\nMISMATCH at ' + localP.timeIn + ':\n';
+                            resultDiv.textContent += '  Local: "' + localP.name + '"\n';
+                            resultDiv.textContent += '  Cloud: "' + cloudP.name + '"\n';
+                        }
+                    });
+                }
+                
+            } catch (err) {
+                resultDiv.textContent = 'ERROR: ' + err.message;
+            }
+        }
+        
+        async function findPatient(searchName) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.textContent = 'Searching for ' + searchName + '...\n\n';
+            
+            try {
+                // Local search
+                const today = new Date().toISOString().split('T')[0];
+                const allCheckins = localStorage.getItem('allCheckins');
+                if (allCheckins) {
+                    const all = JSON.parse(allCheckins);
+                    const matches = all.filter(p => 
+                        p.name && p.name.includes(searchName) && 
+                        p.dateIn === today && 
+                        p.location === 'Birmingham'
+                    );
+                    resultDiv.textContent += 'LOCAL MATCHES:\n';
+                    matches.forEach(m => {
+                        resultDiv.textContent += '  ' + m.name + ' at ' + m.timeIn + '\n';
+                    });
+                }
+                
+                // Cloud search
+                const { createClient } = supabase;
+                const client = createClient(SUPABASE_URL, SUPABASE_KEY);
+                
+                const { data, error } = await client
+                    .from('patient_checkins')
+                    .select('*')
+                    .ilike('name', '%' + searchName + '%')
+                    .eq('date_in', today)
+                    .eq('location', 'Birmingham');
+                    
+                if (!error && data) {
+                    resultDiv.textContent += '\nCLOUD MATCHES:\n';
+                    data.forEach(d => {
+                        resultDiv.textContent += '  ' + d.name + ' at ' + d.time_in + '\n';
+                    });
+                }
+                
+            } catch (err) {
+                resultDiv.textContent += '\nERROR: ' + err.message;
+            }
+        }
+    </script>
+</body>
+</html>

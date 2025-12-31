@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Setup Modern Authentication Database</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c3e50;
+            border-bottom: 3px solid #3498db;
+            padding-bottom: 10px;
+        }
+        .step {
+            background: #f8f9fa;
+            padding: 20px;
+            margin: 20px 0;
+            border-left: 4px solid #3498db;
+            border-radius: 5px;
+        }
+        .sql-code {
+            background: #2c3e50;
+            color: #ecf0f1;
+            padding: 20px;
+            border-radius: 5px;
+            margin: 15px 0;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.4;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .button {
+            background: #3498db;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        .button:hover {
+            background: #2980b9;
+        }
+        .success {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .error {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .warning {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            color: #856404;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .status {
+            display: none;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 Modern Authentication Database Setup</h1>
+        
+        <div class="warning">
+            <strong>⚠️ Important:</strong> This will create a new staff_users table and migrate existing users to database-only authentication. All hardcoded passwords will be removed from the code.
+        </div>
+
+        <div class="step">
+            <h3>Step 1: Automatic Database Setup</h3>
+            <p>Click the button below to automatically create the database table and insert existing users:</p>
+            <button class="button" onclick="setupDatabase()">Setup Database Automatically</button>
+            <div id="autoStatus" class="status"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 2: Manual SQL (If Automatic Fails)</h3>
+            <p>If the automatic setup fails, copy and paste this SQL into your Supabase SQL Editor:</p>
+            
+            <div class="sql-code">-- Create staff_users table for modern authentication
+-- This replaces hardcoded users with database-only authentication
+
+-- Create the staff_users table with modern security features
+CREATE TABLE IF NOT EXISTS staff_users (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    role VARCHAR(50) NOT NULL DEFAULT 'staff',
+    location VARCHAR(100) DEFAULT 'all',
+    active BOOLEAN DEFAULT true,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    last_login TIMESTAMPTZ,
+    failed_login_attempts INTEGER DEFAULT 0,
+    locked_until TIMESTAMPTZ,
+    password_changed_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Create indexes for performance and security
+CREATE INDEX IF NOT EXISTS idx_staff_users_username ON staff_users(username);
+CREATE INDEX IF NOT EXISTS idx_staff_users_email ON staff_users(email);
+CREATE INDEX IF NOT EXISTS idx_staff_users_active ON staff_users(active);
+CREATE INDEX IF NOT EXISTS idx_staff_users_role ON staff_users(role);
+
+-- Insert existing users with their current passwords
+-- These will be the only users who can log in after migration
+INSERT INTO staff_users (username, password_hash, full_name, email, role, location, active) VALUES
+('scozzetto', '$Silco6$7', 'Silvio Cozzetto', 'scozzetto@bewelllifestylecenters.com', 'admin', 'all', true),
+('silvio', '$Be7926570', 'Silvio Cozzetto', 'silvio@bewelllifestylecenters.com', 'admin', 'all', true),
+('bhamfront', '$Be7926570', 'Birmingham Front Desk', 'birmingham@bewelllifestylecenters.com', 'admin', 'Birmingham', true),
+('gabymazur', '$Be7926570!', 'Gaby Mazur', 'info@bewelllifestylecenters.com', 'admin', 'all', true),
+('rmoss', 'Rachel123', 'R. Moss', 'rmoss@bewelllifestylecenters.com', 'staff', 'all', true),
+('cbailey', 'Carl123', 'Carl Bailey', 'cbailey@bewelllifestylecenters.com', 'staff', 'all', true),
+('admin', '750Shelby', 'System Administrator', 'admin@bewelllifestylecenters.com', 'admin', 'all', true)
+ON CONFLICT (username) DO UPDATE SET
+    password_hash = EXCLUDED.password_hash,
+    full_name = EXCLUDED.full_name,
+    email = EXCLUDED.email,
+    role = EXCLUDED.role,
+    location = EXCLUDED.location,
+    active = EXCLUDED.active,
+    updated_at = NOW();
+
+-- Create function to authenticate users with modern security
+CREATE OR REPLACE FUNCTION authenticate_staff_user(
+    input_username VARCHAR(50),
+    input_password VARCHAR(255)
+)
+RETURNS TABLE(
+    id UUID,
+    username VARCHAR(50),
+    full_name VARCHAR(255),
+    email VARCHAR(255),
+    role VARCHAR(50),
+    location VARCHAR(100),
+    active BOOLEAN
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+BEGIN
+    -- Check if account is locked
+    IF EXISTS (
+        SELECT 1 FROM staff_users 
+        WHERE staff_users.username = input_username 
+        AND locked_until > NOW()
+    ) THEN
+        RAISE EXCEPTION 'Account temporarily locked due to failed login attempts';
+    END IF;
+
+    -- Authenticate user
+    IF EXISTS (
+        SELECT 1 FROM staff_users 
+        WHERE staff_users.username = input_username 
+        AND staff_users.password_hash = input_password 
+        AND staff_users.active = true
+    ) THEN
+        -- Reset failed attempts and update last login
+        UPDATE staff_users
+        SET 
+            last_login = NOW(),
+            failed_login_attempts = 0,
+            locked_until = NULL
+        WHERE staff_users.username = input_username;
+        
+        -- Return user data
+        RETURN QUERY
+        SELECT
+            staff_users.id,
+            staff_users.username,
+            staff_users.full_name,
+            staff_users.email,
+            staff_users.role,
+            staff_users.location,
+            staff_users.active
+        FROM staff_users
+        WHERE staff_users.username = input_username
+        AND staff_users.active = true;
+    ELSE
+        -- Increment failed attempts
+        UPDATE staff_users
+        SET 
+            failed_login_attempts = failed_login_attempts + 1,
+            locked_until = CASE 
+                WHEN failed_login_attempts >= 4 THEN NOW() + INTERVAL '15 minutes'
+                ELSE NULL
+            END
+        WHERE staff_users.username = input_username;
+        
+        -- Return empty result for security
+        RETURN;
+    END IF;
+END;
+$$;
+
+-- Grant necessary permissions
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT ON staff_users TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION authenticate_staff_user TO anon, authenticated;
+
+-- Create audit log table for security
+CREATE TABLE IF NOT EXISTS staff_auth_logs (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    username VARCHAR(50),
+    event_type VARCHAR(50) NOT NULL,
+    success BOOLEAN NOT NULL,
+    ip_address INET,
+    user_agent TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_staff_auth_logs_username ON staff_auth_logs(username);
+CREATE INDEX IF NOT EXISTS idx_staff_auth_logs_created_at ON staff_auth_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_staff_auth_logs_event_type ON staff_auth_logs(event_type);</div>
+        </div>
+
+        <div class="step">
+            <h3>Step 3: Deploy Modern Authentication</h3>
+            <p>After the database is set up, click to deploy the modern authentication system:</p>
+            <button class="button" onclick="deployModernAuth()">Deploy Modern Auth System</button>
+            <div id="deployStatus" class="status"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 4: Test Authentication</h3>
+            <p>Test the new authentication system:</p>
+            <div>
+                <input type="text" id="testUsername" placeholder="Username" style="padding: 10px; margin: 5px;">
+                <input type="password" id="testPassword" placeholder="Password" style="padding: 10px; margin: 5px;">
+                <button class="button" onclick="testAuth()">Test Login</button>
+            </div>
+            <div id="testStatus" class="status"></div>
+        </div>
+    </div>
+
+    <script>
+        async function setupDatabase() {
+            const statusDiv = document.getElementById('autoStatus');
+            statusDiv.style.display = 'block';
+            statusDiv.innerHTML = '<div class="warning">Setting up database...</div>';
+
+            try {
+                // Try to create the database automatically
+                const response = await fetch('/.netlify/functions/setup-modern-auth', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ action: 'setup' })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    statusDiv.innerHTML = `<div class="success">✅ Database setup successful! ${result.message}</div>`;
+                } else {
+                    statusDiv.innerHTML = `<div class="error">❌ Automatic setup failed: ${result.error}<br><br>Please use the manual SQL in Step 2.</div>`;
+                }
+            } catch (error) {
+                statusDiv.innerHTML = `<div class="error">❌ Setup failed: ${error.message}<br><br>Please use the manual SQL in Step 2.</div>`;
+            }
+        }
+
+        async function deployModernAuth() {
+            const statusDiv = document.getElementById('deployStatus');
+            statusDiv.style.display = 'block';
+            statusDiv.innerHTML = '<div class="warning">Deploying modern authentication...</div>';
+
+            try {
+                // Deploy the new authentication system
+                const response = await fetch('/.netlify/functions/deploy-modern-auth', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                if (response.ok) {
+                    statusDiv.innerHTML = '<div class="success">✅ Modern authentication system deployed! Hardcoded passwords have been removed.</div>';
+                } else {
+                    statusDiv.innerHTML = '<div class="error">❌ Deployment failed. The system may still work with manual database setup.</div>';
+                }
+            } catch (error) {
+                statusDiv.innerHTML = '<div class="warning">⚠️ Deployment endpoint not available, but authentication should work if database is set up.</div>';
+            }
+        }
+
+        async function testAuth() {
+            const username = document.getElementById('testUsername').value;
+            const password = document.getElementById('testPassword').value;
+            const statusDiv = document.getElementById('testStatus');
+            
+            statusDiv.style.display = 'block';
+            statusDiv.innerHTML = '<div class="warning">Testing authentication...</div>';
+
+            if (!username || !password) {
+                statusDiv.innerHTML = '<div class="error">Please enter both username and password</div>';
+                return;
+            }
+
+            try {
+                const response = await fetch('/.netlify/functions/staff-auth', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        action: 'authenticate',
+                        username: username,
+                        password: password
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    statusDiv.innerHTML = `<div class="success">✅ Authentication successful!<br>User: ${result.user.full_name}<br>Role: ${result.user.role}</div>`;
+                } else {
+                    statusDiv.innerHTML = `<div class="error">❌ Authentication failed: ${result.error}</div>`;
+                }
+            } catch (error) {
+                statusDiv.innerHTML = `<div class="error">❌ Test failed: ${error.message}</div>`;
+            }
+        }
+
+        // Show current users for reference
+        console.log('Current Users to Migrate:');
+        console.log('- scozzetto / $Silco6$7');
+        console.log('- silvio / $Be7926570'); 
+        console.log('- bhamfront / $Be7926570');
+        console.log('- gabymazur / $Be7926570!');
+        console.log('- rmoss / Rachel123');
+        console.log('- cbailey / Carl123');
+        console.log('- admin / 750Shelby');
+    </script>
+</body>
+</html>

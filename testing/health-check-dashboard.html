@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Be Well - System Health Dashboard</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f3f4f6;
+            padding: 20px;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+
+        .header h1 {
+            color: #111827;
+            font-size: 24px;
+            margin-bottom: 10px;
+        }
+
+        .status-banner {
+            padding: 15px 20px;
+            border-radius: 8px;
+            font-weight: 600;
+            text-align: center;
+            margin-bottom: 20px;
+            transition: all 0.3s ease;
+        }
+
+        .status-healthy {
+            background: #10b981;
+            color: white;
+        }
+
+        .status-degraded {
+            background: #f59e0b;
+            color: white;
+        }
+
+        .status-unhealthy {
+            background: #ef4444;
+            color: white;
+        }
+
+        .status-checking {
+            background: #6b7280;
+            color: white;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .check-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            transition: transform 0.2s;
+        }
+
+        .check-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .check-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+        }
+
+        .check-name {
+            font-weight: 600;
+            color: #374151;
+            font-size: 16px;
+        }
+
+        .check-status {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .status-pass {
+            background: #10b981;
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+        }
+
+        .status-fail {
+            background: #ef4444;
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+        }
+
+        .status-pending {
+            background: #6b7280;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        .check-detail {
+            color: #6b7280;
+            font-size: 14px;
+            margin-top: 8px;
+        }
+
+        .timestamp {
+            text-align: center;
+            color: #6b7280;
+            font-size: 14px;
+            margin-top: 20px;
+        }
+
+        .refresh-btn {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .refresh-btn:hover {
+            background: #2563eb;
+        }
+
+        .refresh-btn:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+
+        .error-box {
+            background: #fee;
+            border: 1px solid #fcc;
+            color: #c00;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+            display: none;
+        }
+
+        .details-panel {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-top: 20px;
+        }
+
+        .details-panel h3 {
+            color: #374151;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+
+        .raw-response {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 4px;
+            padding: 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            white-space: pre-wrap;
+            word-break: break-word;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>System Health Dashboard</h1>
+            <p style="color: #6b7280; margin-bottom: 15px;">
+                Real-time monitoring of critical Be Well systems
+            </p>
+            <button class="refresh-btn" onclick="checkHealth()">
+                Check Health Status
+            </button>
+        </div>
+
+        <div class="status-banner status-checking" id="statusBanner">
+            Checking system health...
+        </div>
+
+        <div class="error-box" id="errorBox"></div>
+
+        <div class="grid" id="checksGrid">
+            <!-- Health checks will be inserted here -->
+        </div>
+
+        <div class="timestamp" id="timestamp"></div>
+
+        <div class="details-panel" style="display: none;" id="detailsPanel">
+            <h3>Full Response</h3>
+            <div class="raw-response" id="rawResponse"></div>
+        </div>
+    </div>
+
+    <script>
+        const healthEndpoint = '/.netlify/functions/health';
+        
+        // Check health on page load
+        window.addEventListener('DOMContentLoaded', checkHealth);
+
+        async function checkHealth() {
+            const statusBanner = document.getElementById('statusBanner');
+            const checksGrid = document.getElementById('checksGrid');
+            const timestamp = document.getElementById('timestamp');
+            const errorBox = document.getElementById('errorBox');
+            const detailsPanel = document.getElementById('detailsPanel');
+            const rawResponse = document.getElementById('rawResponse');
+            const refreshBtn = document.querySelector('.refresh-btn');
+
+            // Reset UI
+            statusBanner.className = 'status-banner status-checking';
+            statusBanner.textContent = 'Checking system health...';
+            checksGrid.innerHTML = '';
+            errorBox.style.display = 'none';
+            detailsPanel.style.display = 'none';
+            refreshBtn.disabled = true;
+
+            try {
+                const response = await fetch(healthEndpoint);
+                const data = await response.json();
+
+                // Update status banner
+                statusBanner.className = `status-banner status-${data.status}`;
+                statusBanner.textContent = getStatusMessage(data.status);
+
+                // Display individual checks
+                if (data.checks) {
+                    const checkNames = {
+                        envVars: 'Environment Variables',
+                        database: 'Database Connection',
+                        storage: 'Storage Bucket',
+                        stripe: 'Stripe API',
+                        webhookSecret: 'Webhook Configuration',
+                        rls: 'Row Level Security'
+                    };
+
+                    for (const [check, passed] of Object.entries(data.checks)) {
+                        const card = createCheckCard(
+                            checkNames[check] || check,
+                            passed,
+                            data.details?.[check]
+                        );
+                        checksGrid.appendChild(card);
+                    }
+                }
+
+                // Add recent activity if available
+                if (data.details?.recentActivity) {
+                    const card = createCheckCard(
+                        'Recent Activity',
+                        true,
+                        data.details.recentActivity
+                    );
+                    checksGrid.appendChild(card);
+                }
+
+                // Update timestamp
+                timestamp.textContent = `Last checked: ${new Date(data.timestamp).toLocaleString()}`;
+
+                // Show raw response
+                rawResponse.textContent = JSON.stringify(data, null, 2);
+                detailsPanel.style.display = 'block';
+
+            } catch (error) {
+                statusBanner.className = 'status-banner status-unhealthy';
+                statusBanner.textContent = 'Health check failed';
+                
+                errorBox.textContent = `Error: ${error.message}`;
+                errorBox.style.display = 'block';
+
+                timestamp.textContent = `Failed at: ${new Date().toLocaleString()}`;
+            } finally {
+                refreshBtn.disabled = false;
+            }
+        }
+
+        function createCheckCard(name, passed, detail) {
+            const card = document.createElement('div');
+            card.className = 'check-card';
+            
+            card.innerHTML = `
+                <div class="check-header">
+                    <div class="check-name">${name}</div>
+                    <div class="check-status ${passed ? 'status-pass' : 'status-fail'}"></div>
+                </div>
+                ${detail ? `<div class="check-detail">${detail}</div>` : ''}
+            `;
+            
+            return card;
+        }
+
+        function getStatusMessage(status) {
+            switch (status) {
+                case 'healthy':
+                    return '✓ All systems operational';
+                case 'degraded':
+                    return '⚠ Some systems degraded - non-critical issues detected';
+                case 'unhealthy':
+                    return '✗ Critical issues detected - immediate attention required';
+                default:
+                    return 'Unknown status';
+            }
+        }
+
+        // Auto-refresh every 30 seconds
+        setInterval(checkHealth, 30000);
+    </script>
+</body>
+</html>

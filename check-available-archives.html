@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Available Archives - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .archive-list {
+            margin: 20px 0;
+        }
+        .archive-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: #f8f9fa;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .archive-item:hover {
+            background: #e9ecef;
+        }
+        .btn {
+            background: #6B46C1;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn:hover {
+            background: #5936A1;
+        }
+        .no-archives {
+            color: #dc3545;
+            padding: 20px;
+            background: #f8d7da;
+            border-radius: 5px;
+        }
+        .success {
+            color: #155724;
+            padding: 20px;
+            background: #d4edda;
+            border-radius: 5px;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📦 Available Archives in Browser Storage</h1>
+        
+        <button class="btn" onclick="scanArchives()">Scan for Archives</button>
+        <button class="btn" onclick="checkSupabase()">Check Supabase Archives</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTc4MDExOTYsImV4cCI6MjAzMzM3NzE5Nn0.EBYFMxVOUKdVk5pPKhEY_5mQ-SDM5gfJfZG-6pPdLHI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function scanArchives() {
+            const resultsDiv = document.getElementById('results');
+            let html = '<h2>localStorage Archives:</h2>';
+            
+            const archives = [];
+            const keys = Object.keys(localStorage);
+            
+            // Find all archive keys
+            keys.forEach(key => {
+                if (key.startsWith('archive_')) {
+                    const parts = key.split('_');
+                    if (parts.length >= 3) {
+                        const location = parts[1];
+                        const date = parts[2];
+                        const data = localStorage.getItem(key);
+                        const size = new Blob([data]).size;
+                        
+                        archives.push({
+                            key: key,
+                            location: location,
+                            date: date,
+                            size: (size / 1024).toFixed(2) + ' KB',
+                            dataLength: data.length
+                        });
+                    }
+                }
+            });
+            
+            if (archives.length === 0) {
+                html += '<div class="no-archives">No archives found in localStorage</div>';
+            } else {
+                html += '<div class="success">Found ' + archives.length + ' archives</div>';
+                html += '<div class="archive-list">';
+                archives.forEach(archive => {
+                    html += `
+                        <div class="archive-item" onclick="viewArchive('${archive.key}')">
+                            <strong>${archive.location} - ${archive.date}</strong><br>
+                            Size: ${archive.size}<br>
+                            Key: ${archive.key}
+                        </div>
+                    `;
+                });
+                html += '</div>';
+            }
+            
+            // Also check for other accounting data
+            html += '<h3>Other Accounting Data:</h3>';
+            const accountingKeys = keys.filter(key => 
+                key.includes('accounting') || 
+                key.includes('export') || 
+                key.includes('daily') ||
+                key.includes('checkin')
+            );
+            
+            if (accountingKeys.length > 0) {
+                html += '<pre>' + accountingKeys.join('\n') + '</pre>';
+            } else {
+                html += '<p>No other accounting-related keys found</p>';
+            }
+            
+            resultsDiv.innerHTML = html;
+        }
+        
+        function viewArchive(key) {
+            try {
+                const data = JSON.parse(localStorage.getItem(key));
+                console.log('Archive data:', data);
+                
+                const resultsDiv = document.getElementById('results');
+                let html = `<h3>Archive: ${key}</h3>`;
+                html += '<pre>' + JSON.stringify(data, null, 2).substring(0, 2000) + '...</pre>';
+                html += '<p>Full data logged to console</p>';
+                
+                resultsDiv.innerHTML += html;
+            } catch (error) {
+                alert('Error viewing archive: ' + error.message);
+            }
+        }
+        
+        async function checkSupabase() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Checking Supabase for archives...</p>';
+            
+            try {
+                // Check patient_check_in_archives table
+                const { data, error } = await supabase
+                    .from('patient_check_in_archives')
+                    .select('id, archive_date, office_location, created_at')
+                    .order('archive_date', { ascending: false })
+                    .limit(20);
+                
+                if (error) {
+                    resultsDiv.innerHTML = '<div class="no-archives">Error accessing Supabase: ' + error.message + '</div>';
+                    return;
+                }
+                
+                let html = '<h2>Supabase Archives (Last 20):</h2>';
+                
+                if (!data || data.length === 0) {
+                    html += '<div class="no-archives">No archives found in Supabase</div>';
+                } else {
+                    html += '<div class="success">Found ' + data.length + ' archives in Supabase</div>';
+                    html += '<div class="archive-list">';
+                    data.forEach(archive => {
+                        html += `
+                            <div class="archive-item">
+                                <strong>${archive.office_location} - ${archive.archive_date}</strong><br>
+                                Created: ${new Date(archive.created_at).toLocaleString()}<br>
+                                ID: ${archive.id}
+                            </div>
+                        `;
+                    });
+                    html += '</div>';
+                }
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = '<div class="no-archives">Error: ' + error.message + '</div>';
+            }
+        }
+        
+        // Auto-scan on load
+        window.onload = function() {
+            scanArchives();
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Square Modifiers</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <style>
+        body { 
+            font-family: monospace; 
+            padding: 20px; 
+            background: #f5f5f5; 
+        }
+        .section { 
+            background: white; 
+            margin: 20px 0; 
+            padding: 20px; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .error { 
+            color: red; 
+            background: #fee; 
+            padding: 10px; 
+            border-radius: 4px; 
+        }
+        .success { 
+            color: green; 
+            background: #efe; 
+            padding: 10px; 
+            border-radius: 4px; 
+        }
+        pre { 
+            background: #f8f8f8; 
+            padding: 15px; 
+            border-radius: 4px; 
+            overflow-x: auto; 
+            white-space: pre-wrap; 
+        }
+        .highlight { 
+            background: yellow; 
+            padding: 2px 4px; 
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f5f5f5;
+        }
+        .zero {
+            color: red;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Square Modifiers Diagnosis</h1>
+    <p>Analyzing why your Square modifiers aren't showing up in customer ordering...</p>
+
+    <div class="section">
+        <h2>Quick Statistics</h2>
+        <div id="quickStats">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Modifier Groups Analysis</h2>
+        <div id="modifierGroups">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Item-Modifier Linkage Analysis</h2>
+        <div id="itemModifierLinks">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Sample Items vs Modifiers</h2>
+        <div id="sampleComparison">Loading...</div>
+    </div>
+
+    <div class="section">
+        <h2>Recommended Actions</h2>
+        <div id="recommendations">Loading...</div>
+    </div>
+
+    <script>
+        let supabase;
+
+        async function initialize() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                await runDiagnosis();
+            } else {
+                document.getElementById('quickStats').innerHTML = '<div class="error">Supabase configuration not found</div>';
+            }
+        }
+
+        async function runDiagnosis() {
+            await getQuickStats();
+            await analyzeModifierGroups();
+            await analyzeItemModifierLinks();
+            await compareSampleData();
+            await generateRecommendations();
+        }
+
+        async function getQuickStats() {
+            const div = document.getElementById('quickStats');
+            try {
+                // Get counts
+                const { data: items } = await supabase.from('cafe_items').select('id').eq('is_active', true);
+                const { data: modifiers } = await supabase.from('cafe_modifiers').select('id').eq('is_active', true);
+                const { data: itemMods } = await supabase.from('cafe_item_modifiers').select('id');
+
+                const itemCount = items?.length || 0;
+                const modifierCount = modifiers?.length || 0;
+                const linkCount = itemMods?.length || 0;
+
+                div.innerHTML = `
+                    <table>
+                        <tr>
+                            <th>Metric</th>
+                            <th>Count</th>
+                            <th>Status</th>
+                        </tr>
+                        <tr>
+                            <td>Active Menu Items</td>
+                            <td>${itemCount}</td>
+                            <td>${itemCount > 0 ? '✅' : '❌'}</td>
+                        </tr>
+                        <tr>
+                            <td>Active Modifiers</td>
+                            <td>${modifierCount}</td>
+                            <td>${modifierCount > 0 ? '✅' : '❌'}</td>
+                        </tr>
+                        <tr>
+                            <td>Item-Modifier Links</td>
+                            <td class="${linkCount === 0 ? 'zero' : ''}">${linkCount}</td>
+                            <td>${linkCount > 0 ? '✅' : '❌ PROBLEM FOUND'}</td>
+                        </tr>
+                    </table>
+                    
+                    ${linkCount === 0 ? 
+                        '<div class="error"><strong>🚨 ROOT CAUSE IDENTIFIED:</strong> You have modifiers but NO item-modifier links! This is why modifiers aren\'t showing up.</div>' 
+                        : ''
+                    }
+                `;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error getting stats: ${err.message}</div>`;
+            }
+        }
+
+        async function analyzeModifierGroups() {
+            const div = document.getElementById('modifierGroups');
+            try {
+                const { data: modifiers } = await supabase
+                    .from('cafe_modifiers')
+                    .select('group_name')
+                    .eq('is_active', true);
+
+                if (!modifiers || modifiers.length === 0) {
+                    div.innerHTML = '<div class="error">No active modifiers found</div>';
+                    return;
+                }
+
+                // Group by group_name
+                const groups = {};
+                modifiers.forEach(mod => {
+                    const groupName = mod.group_name || 'Ungrouped';
+                    groups[groupName] = (groups[groupName] || 0) + 1;
+                });
+
+                let html = `<h3>Found ${Object.keys(groups).length} modifier groups:</h3>`;
+                html += '<table><tr><th>Group Name</th><th>Modifier Count</th></tr>';
+                
+                Object.entries(groups).forEach(([groupName, count]) => {
+                    html += `<tr><td>${groupName}</td><td>${count}</td></tr>`;
+                });
+                html += '</table>';
+
+                div.innerHTML = html;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error analyzing groups: ${err.message}</div>`;
+            }
+        }
+
+        async function analyzeItemModifierLinks() {
+            const div = document.getElementById('itemModifierLinks');
+            try {
+                const { data: links } = await supabase
+                    .from('cafe_item_modifiers')
+                    .select(`
+                        id,
+                        item_id,
+                        modifier_id,
+                        cafe_items(name),
+                        cafe_modifiers(name, group_name)
+                    `);
+
+                if (!links || links.length === 0) {
+                    div.innerHTML = `
+                        <div class="error">
+                            <h3>🚨 CRITICAL ISSUE: No Item-Modifier Links Found</h3>
+                            <p>This explains why your Square modifiers aren't showing up in the customer interface!</p>
+                            <p><strong>What this means:</strong></p>
+                            <ul>
+                                <li>Your modifiers exist in the database</li>
+                                <li>Your menu items exist in the database</li>
+                                <li>But there are NO connections between them</li>
+                                <li>The customer interface can't show modifiers because it doesn't know which items they belong to</li>
+                            </ul>
+                        </div>
+                    `;
+                    return;
+                }
+
+                let html = `<h3>Found ${links.length} item-modifier links:</h3>`;
+                html += '<table><tr><th>Item</th><th>Modifier</th><th>Group</th></tr>';
+                
+                links.slice(0, 10).forEach(link => {
+                    html += `
+                        <tr>
+                            <td>${link.cafe_items?.name || 'Unknown Item'}</td>
+                            <td>${link.cafe_modifiers?.name || 'Unknown Modifier'}</td>
+                            <td>${link.cafe_modifiers?.group_name || 'No Group'}</td>
+                        </tr>
+                    `;
+                });
+                
+                if (links.length > 10) {
+                    html += `<tr><td colspan="3">... and ${links.length - 10} more</td></tr>`;
+                }
+                html += '</table>';
+
+                div.innerHTML = html;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error analyzing links: ${err.message}</div>`;
+            }
+        }
+
+        async function compareSampleData() {
+            const div = document.getElementById('sampleComparison');
+            try {
+                // Get a few sample items
+                const { data: sampleItems } = await supabase
+                    .from('cafe_items')
+                    .select('id, name, sku')
+                    .eq('is_active', true)
+                    .limit(5);
+
+                // Get a few sample modifiers  
+                const { data: sampleModifiers } = await supabase
+                    .from('cafe_modifiers')
+                    .select('id, name, group_name')
+                    .eq('is_active', true)
+                    .limit(5);
+
+                let html = '<h3>Sample Data Comparison:</h3>';
+                
+                html += '<h4>Sample Menu Items:</h4>';
+                if (sampleItems && sampleItems.length > 0) {
+                    html += '<table><tr><th>ID</th><th>Name</th><th>SKU</th></tr>';
+                    sampleItems.forEach(item => {
+                        html += `<tr><td>${item.id}</td><td>${item.name}</td><td>${item.sku || 'No SKU'}</td></tr>`;
+                    });
+                    html += '</table>';
+                } else {
+                    html += '<div class="error">No menu items found</div>';
+                }
+
+                html += '<h4>Sample Modifiers:</h4>';
+                if (sampleModifiers && sampleModifiers.length > 0) {
+                    html += '<table><tr><th>ID</th><th>Name</th><th>Group</th></tr>';
+                    sampleModifiers.forEach(mod => {
+                        html += `<tr><td>${mod.id}</td><td>${mod.name}</td><td>${mod.group_name}</td></tr>`;
+                    });
+                    html += '</table>';
+                } else {
+                    html += '<div class="error">No modifiers found</div>';
+                }
+
+                div.innerHTML = html;
+            } catch (err) {
+                div.innerHTML = `<div class="error">Error comparing data: ${err.message}</div>`;
+            }
+        }
+
+        async function generateRecommendations() {
+            const div = document.getElementById('recommendations');
+            
+            // Check if we found the main issue
+            const { data: itemMods } = await supabase.from('cafe_item_modifiers').select('id');
+            const linkCount = itemMods?.length || 0;
+
+            if (linkCount === 0) {
+                div.innerHTML = `
+                    <div class="error">
+                        <h3>🎯 SOLUTION REQUIRED: Create Item-Modifier Links</h3>
+                        <p>Your Square import created the modifiers but didn't link them to menu items. Here's what needs to happen:</p>
+                        
+                        <h4>Option 1: Re-run Square Import with Linking</h4>
+                        <ul>
+                            <li>Check if your Square CSV includes item-modifier relationships</li>
+                            <li>Update the import function to create cafe_item_modifiers records</li>
+                            <li>This should automatically link modifiers to appropriate items</li>
+                        </ul>
+
+                        <h4>Option 2: Manual Linking Tool</h4>
+                        <ul>
+                            <li>Create an admin interface to manually link modifiers to items</li>
+                            <li>Select which modifier groups apply to which menu items</li>
+                            <li>Set required/optional and min/max selection rules</li>
+                        </ul>
+
+                        <h4>Option 3: Database Script</h4>
+                        <ul>
+                            <li>Write SQL to automatically link modifier groups to all items</li>
+                            <li>Based on patterns in your Square data</li>
+                            <li>Faster but less precise than manual linking</li>
+                        </ul>
+                    </div>
+                `;
+            } else {
+                div.innerHTML = `
+                    <div class="success">
+                        <h3>✅ Item-Modifier Links Found</h3>
+                        <p>You have ${linkCount} item-modifier links, so the basic structure is working.</p>
+                        <p>The issue might be in the customer interface code or API endpoints.</p>
+                        
+                        <h4>Check These Areas:</h4>
+                        <ul>
+                            <li>Customer kiosk loading the right API endpoint</li>
+                            <li>Catalog API including modifier data properly</li>
+                            <li>Frontend displaying modifiers correctly</li>
+                            <li>JavaScript console for any errors</li>
+                        </ul>
+                    </div>
+                `;
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', initialize);
+    </script>
+</body>
+</html>

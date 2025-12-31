@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Migrate Accounting Archives - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+            margin-bottom: 10px;
+        }
+        .description {
+            color: #666;
+            margin-bottom: 30px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        .date-list {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        .date-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .date-item.has-archive {
+            border-color: #28a745;
+        }
+        .date-item.has-final {
+            background: #e8f5e9;
+        }
+        .status {
+            font-size: 12px;
+            padding: 3px 8px;
+            border-radius: 3px;
+            background: #e9ecef;
+        }
+        .status.success {
+            background: #28a745;
+            color: white;
+        }
+        .status.warning {
+            background: #ffc107;
+            color: #333;
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        .btn-warning {
+            background: #ffc107;
+            color: #333;
+        }
+        .btn:hover {
+            opacity: 0.9;
+        }
+        .log {
+            margin-top: 20px;
+            padding: 15px;
+            background: #333;
+            color: #0f0;
+            font-family: monospace;
+            font-size: 12px;
+            border-radius: 5px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .summary {
+            margin: 20px 0;
+            padding: 20px;
+            background: #e3f2fd;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Migrate Accounting Archives</h1>
+        <div class="description">
+            <strong>Purpose:</strong> This utility migrates existing accounting archives to include complete financial data (payment methods, amounts, tips, practitioners) from the accounting_final_ records.
+            <br><br>
+            <strong>Problem:</strong> Archives created before the fix only contain basic patient data without financial information.
+            <br><br>
+            <strong>Solution:</strong> This tool will merge the financial data from accounting_final_ into the existing accounting_archive_ records.
+        </div>
+
+        <div class="controls">
+            <button class="btn btn-primary" onclick="scanForArchives()">Scan for Archives</button>
+            <button class="btn btn-success" onclick="migrateAll()">Migrate All Archives</button>
+            <button class="btn btn-warning" onclick="clearLog()">Clear Log</button>
+        </div>
+
+        <div id="summary" class="summary" style="display: none;">
+            <h3>Summary</h3>
+            <div id="summaryContent"></div>
+        </div>
+
+        <div id="dateList" class="date-list" style="display: none;">
+            <h3>Found Archives</h3>
+            <div id="dateItems"></div>
+        </div>
+
+        <div class="log" id="log"></div>
+    </div>
+
+    <script>
+        function log(message, type = 'info') {
+            const logEl = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            const color = type === 'error' ? '#f44' : type === 'success' ? '#4f4' : '#0f0';
+            logEl.innerHTML += `<div style="color: ${color}">[${timestamp}] ${message}</div>`;
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        function clearLog() {
+            document.getElementById('log').innerHTML = '';
+        }
+
+        function scanForArchives() {
+            log('Scanning localStorage for accounting archives...');
+            const archives = [];
+            const finals = [];
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.startsWith('accounting_archive_')) {
+                    const date = key.replace('accounting_archive_', '');
+                    archives.push(date);
+                }
+                if (key.startsWith('accounting_final_')) {
+                    const date = key.replace('accounting_final_', '');
+                    finals.push(date);
+                }
+            }
+            
+            log(`Found ${archives.length} archives and ${finals.length} final records`);
+            
+            // Display the list
+            const dateList = document.getElementById('dateList');
+            const dateItems = document.getElementById('dateItems');
+            dateItems.innerHTML = '';
+            
+            // Get all unique dates
+            const allDates = [...new Set([...archives, ...finals])].sort();
+            
+            allDates.forEach(date => {
+                const hasArchive = archives.includes(date);
+                const hasFinal = finals.includes(date);
+                
+                const item = document.createElement('div');
+                item.className = 'date-item';
+                if (hasArchive) item.classList.add('has-archive');
+                if (hasFinal) item.classList.add('has-final');
+                
+                let status = '';
+                if (hasArchive && hasFinal) {
+                    status = '<span class="status success">Ready to Migrate</span>';
+                } else if (hasArchive && !hasFinal) {
+                    status = '<span class="status warning">No Final Data</span>';
+                } else if (!hasArchive && hasFinal) {
+                    status = '<span class="status">No Archive</span>';
+                }
+                
+                item.innerHTML = `
+                    <div>
+                        <strong>${date}</strong>
+                        <br>
+                        <small>Archive: ${hasArchive ? 'Yes' : 'No'} | Final: ${hasFinal ? 'Yes' : 'No'}</small>
+                    </div>
+                    <div>
+                        ${status}
+                        ${hasArchive && hasFinal ? `<button class="btn btn-primary" onclick="migrateDate('${date}')">Migrate</button>` : ''}
+                    </div>
+                `;
+                
+                dateItems.appendChild(item);
+            });
+            
+            dateList.style.display = 'block';
+            
+            // Show summary
+            const summary = document.getElementById('summary');
+            const summaryContent = document.getElementById('summaryContent');
+            summaryContent.innerHTML = `
+                <p>Total Dates Found: <strong>${allDates.length}</strong></p>
+                <p>Archives: <strong>${archives.length}</strong></p>
+                <p>Final Records: <strong>${finals.length}</strong></p>
+                <p>Ready to Migrate: <strong>${allDates.filter(d => archives.includes(d) && finals.includes(d)).length}</strong></p>
+            `;
+            summary.style.display = 'block';
+        }
+
+        function migrateDate(date) {
+            log(`Migrating data for ${date}...`);
+            
+            try {
+                // Get the archive
+                const archiveKey = `accounting_archive_${date}`;
+                const archiveData = JSON.parse(localStorage.getItem(archiveKey) || '{}');
+                
+                // Get the final data
+                const finalKey = `accounting_final_${date}`;
+                const finalData = JSON.parse(localStorage.getItem(finalKey) || '{}');
+                
+                if (!archiveData.checkins || !finalData.checkins) {
+                    log(`No checkin data found for ${date}`, 'error');
+                    return;
+                }
+                
+                log(`Archive has ${archiveData.checkins.length} patients, Final has ${finalData.checkins.length} patients`);
+                
+                // Create a map of final data by patient ID for quick lookup
+                const finalMap = new Map();
+                finalData.checkins.forEach(patient => {
+                    // Use multiple keys to match patients (ID, name+phone, name+time)
+                    if (patient.id) finalMap.set(patient.id, patient);
+                    if (patient.patient_name && patient.phone) {
+                        finalMap.set(`${patient.patient_name}_${patient.phone}`, patient);
+                    }
+                    if (patient.patient_name && patient.check_in_time) {
+                        finalMap.set(`${patient.patient_name}_${patient.check_in_time}`, patient);
+                    }
+                });
+                
+                // Update archive checkins with final data
+                let updated = 0;
+                archiveData.checkins = archiveData.checkins.map(archivePatient => {
+                    // Try to find matching patient in final data
+                    let finalPatient = null;
+                    
+                    // Try by ID first
+                    if (archivePatient.id) {
+                        finalPatient = finalMap.get(archivePatient.id);
+                    }
+                    
+                    // Try by name+phone
+                    if (!finalPatient && archivePatient.patient_name && archivePatient.phone) {
+                        finalPatient = finalMap.get(`${archivePatient.patient_name}_${archivePatient.phone}`);
+                    }
+                    
+                    // Try by name+time
+                    if (!finalPatient && archivePatient.patient_name && archivePatient.check_in_time) {
+                        finalPatient = finalMap.get(`${archivePatient.patient_name}_${archivePatient.check_in_time}`);
+                    }
+                    
+                    if (finalPatient) {
+                        updated++;
+                        // Merge the financial data
+                        return {
+                            ...archivePatient,
+                            payment_method: finalPatient.payment_method || archivePatient.payment_method,
+                            payer_name: finalPatient.payer_name || archivePatient.payer_name,
+                            cardholder_name: finalPatient.cardholder_name || archivePatient.cardholder_name,
+                            amount: finalPatient.amount || archivePatient.amount || 0,
+                            practitioner_assignments: finalPatient.practitioner_assignments || archivePatient.practitioner_assignments || {},
+                            service_amounts: finalPatient.service_amounts || archivePatient.service_amounts || {},
+                            service_tips: finalPatient.service_tips || archivePatient.service_tips || {},
+                            service_payments: finalPatient.service_payments || archivePatient.service_payments || {}
+                        };
+                    }
+                    
+                    return archivePatient;
+                });
+                
+                // Update the archive metadata
+                archiveData.includes_assignments = true;
+                archiveData.migrated = true;
+                archiveData.migrationDate = new Date().toISOString();
+                
+                // Save the updated archive
+                localStorage.setItem(archiveKey, JSON.stringify(archiveData));
+                
+                log(`Successfully migrated ${date}: Updated ${updated}/${archiveData.checkins.length} patients`, 'success');
+                
+                // Update the UI
+                scanForArchives();
+                
+            } catch (error) {
+                log(`Error migrating ${date}: ${error.message}`, 'error');
+            }
+        }
+
+        function migrateAll() {
+            if (!confirm('This will migrate all archives that have corresponding final data. Continue?')) {
+                return;
+            }
+            
+            log('Starting migration of all archives...');
+            
+            const archives = [];
+            const finals = [];
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.startsWith('accounting_archive_')) {
+                    const date = key.replace('accounting_archive_', '');
+                    archives.push(date);
+                }
+                if (key.startsWith('accounting_final_')) {
+                    const date = key.replace('accounting_final_', '');
+                    finals.push(date);
+                }
+            }
+            
+            // Find dates that have both archive and final
+            const datesToMigrate = archives.filter(date => finals.includes(date));
+            
+            log(`Found ${datesToMigrate.length} dates to migrate`);
+            
+            datesToMigrate.forEach(date => {
+                migrateDate(date);
+            });
+            
+            log('Migration complete!', 'success');
+        }
+
+        // Auto-scan on load
+        window.onload = () => {
+            log('Archive Migration Utility Ready');
+            scanForArchives();
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quick Staff Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: monospace; margin: 20px; }
+        .status { padding: 10px; margin: 10px 0; border-radius: 5px; }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .warning { background: #fff3cd; color: #856404; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 5px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>Quick Staff Database Test</h1>
+    <div id="status">Initializing...</div>
+    <div id="results"></div>
+
+    <script src="/config.js"></script>
+    <script>
+        let supabaseClient;
+        const statusDiv = document.getElementById('status');
+        const resultsDiv = document.getElementById('results');
+        
+        function log(message, type = 'info') {
+            console.log(message);
+            const div = document.createElement('div');
+            div.className = `status ${type}`;
+            div.textContent = message;
+            resultsDiv.appendChild(div);
+        }
+        
+        function showData(label, data) {
+            const div = document.createElement('div');
+            div.innerHTML = `<h3>${label}</h3><pre>${JSON.stringify(data, null, 2)}</pre>`;
+            resultsDiv.appendChild(div);
+        }
+        
+        // Initialize Supabase
+        function initSupabase() {
+            try {
+                if (typeof SUPABASE_URL !== 'undefined' && typeof SUPABASE_ANON_KEY !== 'undefined') {
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                    log('✅ Supabase initialized (global constants)', 'success');
+                    return true;
+                }
+                
+                if (typeof config !== 'undefined' && config.api && config.api.supabase) {
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(config.api.supabase.url, config.api.supabase.anonKey);
+                    log('✅ Supabase initialized (config object)', 'success');
+                    return true;
+                }
+                
+                log('❌ Config not found', 'error');
+                return false;
+            } catch (error) {
+                log(`❌ Init error: ${error.message}`, 'error');
+                return false;
+            }
+        }
+        
+        async function testStaffQuery() {
+            if (!supabaseClient) {
+                log('❌ No Supabase client', 'error');
+                return;
+            }
+            
+            try {
+                log('🔍 Testing staff query...', 'info');
+                
+                const { data, error, count } = await supabaseClient
+                    .from('staff')
+                    .select('*', { count: 'exact' })
+                    .order('name');
+                
+                if (error) {
+                    log(`❌ Query error: ${error.message}`, 'error');
+                    showData('Error Details', error);
+                    return;
+                }
+                
+                log(`✅ Query successful! Found ${count} staff members`, 'success');
+                
+                if (data && data.length > 0) {
+                    showData('Staff Data', data);
+                    
+                    // Test specific fields that might be problematic
+                    data.forEach((staff, index) => {
+                        log(`Staff ${index + 1}: ${staff.name}`, 'info');
+                        if (staff.assigned_services) {
+                            try {
+                                const services = typeof staff.assigned_services === 'string' 
+                                    ? JSON.parse(staff.assigned_services) 
+                                    : staff.assigned_services;
+                                log(`  - Assigned services: ${Array.isArray(services) ? services.length : 'invalid'}`, 'info');
+                            } catch (e) {
+                                log(`  - Assigned services JSON error: ${e.message}`, 'warning');
+                            }
+                        }
+                    });
+                } else {
+                    log('⚠️ No staff records found', 'warning');
+                }
+                
+            } catch (error) {
+                log(`❌ Test failed: ${error.message}`, 'error');
+                showData('Exception Details', error);
+            }
+        }
+        
+        // Test sequence
+        async function runTests() {
+            statusDiv.textContent = 'Running tests...';
+            
+            // Wait a bit for config to load
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            
+            if (initSupabase()) {
+                await testStaffQuery();
+            } else {
+                // Try again after longer delay
+                await new Promise(resolve => setTimeout(resolve, 2000));
+                if (initSupabase()) {
+                    await testStaffQuery();
+                } else {
+                    log('❌ Could not initialize Supabase', 'error');
+                }
+            }
+            
+            statusDiv.textContent = 'Tests complete';
+        }
+        
+        // Start tests when page loads
+        document.addEventListener('DOMContentLoaded', runTests);
+    </script>
+</body>
+</html>

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Check-ins Table Column Checker</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            border-radius: 10px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+        .status {
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            text-align: center;
+            font-weight: 500;
+        }
+        .loading {
+            background-color: #fef3c7;
+            color: #92400e;
+        }
+        .success {
+            background-color: #d1fae5;
+            color: #065f46;
+        }
+        .error {
+            background-color: #fee2e2;
+            color: #991b1b;
+        }
+        .columns-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .column-card {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 15px;
+        }
+        .column-name {
+            font-weight: bold;
+            color: #1f2937;
+            font-size: 16px;
+            margin-bottom: 5px;
+        }
+        .column-type {
+            color: #6b7280;
+            font-size: 14px;
+        }
+        .sample-data {
+            margin-top: 30px;
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .sample-data h2 {
+            color: #374151;
+            margin-bottom: 15px;
+        }
+        .sample-row {
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+            font-size: 14px;
+            overflow-x: auto;
+        }
+        pre {
+            margin: 0;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .refresh-button {
+            background-color: #3b82f6;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 20px;
+            display: block;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        .refresh-button:hover {
+            background-color: #2563eb;
+        }
+        .table-info {
+            background: #eff6ff;
+            border: 1px solid #3b82f6;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+        .table-info h3 {
+            color: #1e40af;
+            margin-top: 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Patient Check-ins Table Column Checker</h1>
+        
+        <div id="status" class="status loading">Connecting to Supabase...</div>
+        
+        <div id="tableInfo" class="table-info" style="display: none;">
+            <h3>Table Information</h3>
+            <div id="tableDetails"></div>
+        </div>
+        
+        <div id="columnsContainer" style="display: none;">
+            <h2>Available Columns:</h2>
+            <div id="columnsList" class="columns-grid"></div>
+        </div>
+        
+        <div id="sampleData" class="sample-data" style="display: none;">
+            <h2>Sample Data (First 3 Rows):</h2>
+            <div id="sampleRows"></div>
+        </div>
+        
+        <button class="refresh-button" onclick="checkColumns()">Refresh</button>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <script>
+        let supabase;
+        
+        // Initialize Supabase
+        function initializeSupabase() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                console.log('Supabase initialized');
+            } else {
+                console.error('Supabase configuration not found');
+            }
+        }
+        
+        async function checkColumns() {
+            const statusDiv = document.getElementById('status');
+            const columnsContainer = document.getElementById('columnsContainer');
+            const columnsList = document.getElementById('columnsList');
+            const sampleData = document.getElementById('sampleData');
+            const sampleRows = document.getElementById('sampleRows');
+            const tableInfo = document.getElementById('tableInfo');
+            const tableDetails = document.getElementById('tableDetails');
+            
+            try {
+                statusDiv.className = 'status loading';
+                statusDiv.textContent = 'Connecting to Supabase...';
+                columnsContainer.style.display = 'none';
+                sampleData.style.display = 'none';
+                tableInfo.style.display = 'none';
+                
+                // Initialize if needed
+                if (!supabase) {
+                    initializeSupabase();
+                }
+                
+                if (!supabase) {
+                    throw new Error('Supabase not initialized');
+                }
+                
+                // Get a sample row to inspect columns
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .limit(3);
+                
+                if (error) {
+                    throw error;
+                }
+                
+                statusDiv.className = 'status success';
+                statusDiv.textContent = 'Successfully connected to patient_check_ins table!';
+                
+                if (data && data.length > 0) {
+                    // Extract column names from the first row
+                    const columns = Object.keys(data[0]);
+                    
+                    // Display table information
+                    tableInfo.style.display = 'block';
+                    tableDetails.innerHTML = `
+                        <p><strong>Total Columns:</strong> ${columns.length}</p>
+                        <p><strong>Total Rows Retrieved:</strong> ${data.length}</p>
+                    `;
+                    
+                    // Display columns
+                    columnsContainer.style.display = 'block';
+                    columnsList.innerHTML = '';
+                    
+                    columns.forEach(column => {
+                        const columnCard = document.createElement('div');
+                        columnCard.className = 'column-card';
+                        
+                        // Get sample value to determine type
+                        const sampleValue = data[0][column];
+                        let valueType = typeof sampleValue;
+                        if (sampleValue === null) {
+                            valueType = 'null';
+                        } else if (Array.isArray(sampleValue)) {
+                            valueType = 'array';
+                        } else if (sampleValue instanceof Date) {
+                            valueType = 'date';
+                        }
+                        
+                        columnCard.innerHTML = `
+                            <div class="column-name">${column}</div>
+                            <div class="column-type">Type: ${valueType}</div>
+                            <div class="column-type">Sample: ${sampleValue !== null ? String(sampleValue).substring(0, 50) + (String(sampleValue).length > 50 ? '...' : '') : 'null'}</div>
+                        `;
+                        
+                        columnsList.appendChild(columnCard);
+                    });
+                    
+                    // Display sample data
+                    sampleData.style.display = 'block';
+                    sampleRows.innerHTML = '';
+                    
+                    data.forEach((row, index) => {
+                        const rowDiv = document.createElement('div');
+                        rowDiv.className = 'sample-row';
+                        rowDiv.innerHTML = `<strong>Row ${index + 1}:</strong><br><pre>${JSON.stringify(row, null, 2)}</pre>`;
+                        sampleRows.appendChild(rowDiv);
+                    });
+                    
+                } else {
+                    statusDiv.className = 'status error';
+                    statusDiv.textContent = 'No data found in patient_check_ins table';
+                }
+                
+            } catch (error) {
+                statusDiv.className = 'status error';
+                statusDiv.textContent = `Error: ${error.message}`;
+                console.error('Error checking columns:', error);
+            }
+        }
+        
+        // Initialize and check columns on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            initializeSupabase();
+            checkColumns();
+        });
+    </script>
+</body>
+</html>

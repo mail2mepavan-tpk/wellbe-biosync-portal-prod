@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Email Composer Feature Test - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            margin-bottom: 10px;
+        }
+        .status-box {
+            background: #f3f4f6;
+            padding: 20px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .status-item {
+            margin: 10px 0;
+            padding: 10px;
+            background: white;
+            border-radius: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-left: 10px;
+        }
+        .status-on { background: #10b981; }
+        .status-off { background: #ef4444; }
+        .status-pending { background: #f59e0b; }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #553C9A;
+        }
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+        .log {
+            background: #1f2937;
+            color: #10b981;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            margin-top: 20px;
+        }
+        .log-entry {
+            margin: 2px 0;
+        }
+        .error { color: #ef4444; }
+        .success { color: #10b981; }
+        .info { color: #3b82f6; }
+        .warning { color: #f59e0b; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Email Composer Feature Test</h1>
+        <p>Test the patient email composer feature flag and functionality</p>
+
+        <div class="status-box">
+            <h3>System Status</h3>
+            <div class="status-item">
+                <span>Database Connection</span>
+                <span class="status-indicator status-pending" id="db-status"></span>
+            </div>
+            <div class="status-item">
+                <span>Feature Tables Created</span>
+                <span class="status-indicator status-pending" id="tables-status"></span>
+            </div>
+            <div class="status-item">
+                <span>Feature Flag Status</span>
+                <span class="status-indicator status-pending" id="feature-status"></span>
+            </div>
+            <div class="status-item">
+                <span>Email Templates Loaded</span>
+                <span class="status-indicator status-pending" id="templates-status"></span>
+            </div>
+        </div>
+
+        <div style="margin: 20px 0;">
+            <h3>Feature Controls</h3>
+            <button onclick="toggleFeature(true)">Enable Feature</button>
+            <button onclick="toggleFeature(false)">Disable Feature</button>
+            <button onclick="checkStatus()">Refresh Status</button>
+        </div>
+
+        <div style="margin: 20px 0;">
+            <h3>Test Functions</h3>
+            <button onclick="testEmailGeneration()">Test Email Generation</button>
+            <button onclick="viewTemplates()">View Templates</button>
+            <button onclick="viewCommunications()">View Communications</button>
+            <button onclick="clearTestData()">Clear Test Data</button>
+        </div>
+
+        <div class="log" id="log">
+            <div class="log-entry info">System initialized. Click 'Refresh Status' to begin.</div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = localStorage.getItem('SUPABASE_URL') || 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = localStorage.getItem('SUPABASE_ANON_KEY') || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTc4MDQwNjEsImV4cCI6MjAzMzM4MDA2MX0.0rJfQ0SH-9cVW1pQREJ8qFEmGj6KdvDmPFsV8Dw_CPk';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        let testPatientId = null;
+
+        function log(message, type = 'info') {
+            const logEl = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logEl.appendChild(entry);
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        async function checkStatus() {
+            log('Checking system status...');
+            
+            // Check database connection
+            try {
+                const { error } = await supabase.from('features').select('count').single();
+                if (!error) {
+                    document.getElementById('db-status').className = 'status-indicator status-on';
+                    log('✓ Database connection successful', 'success');
+                } else {
+                    throw error;
+                }
+            } catch (error) {
+                document.getElementById('db-status').className = 'status-indicator status-off';
+                log('✗ Database connection failed: ' + error.message, 'error');
+            }
+
+            // Check if tables exist
+            try {
+                const tables = ['features', 'email_templates', 'patient_communications', 'comm_audit'];
+                let allExist = true;
+                
+                for (const table of tables) {
+                    const { error } = await supabase.from(table).select('*').limit(1);
+                    if (error && error.message.includes('does not exist')) {
+                        allExist = false;
+                        log(`✗ Table '${table}' not found`, 'error');
+                    }
+                }
+                
+                if (allExist) {
+                    document.getElementById('tables-status').className = 'status-indicator status-on';
+                    log('✓ All required tables exist', 'success');
+                } else {
+                    document.getElementById('tables-status').className = 'status-indicator status-off';
+                    log('⚠ Run the SQL migration first: /sql/add-patient-email-composer.sql', 'warning');
+                }
+            } catch (error) {
+                document.getElementById('tables-status').className = 'status-indicator status-off';
+                log('✗ Table check failed: ' + error.message, 'error');
+            }
+
+            // Check feature flag
+            try {
+                const { data, error } = await supabase
+                    .from('features')
+                    .select('enabled')
+                    .eq('name', 'email_from_report')
+                    .single();
+                
+                if (error) throw error;
+                
+                const isEnabled = data?.enabled || false;
+                document.getElementById('feature-status').className = `status-indicator status-${isEnabled ? 'on' : 'off'}`;
+                log(`Feature flag is ${isEnabled ? 'ENABLED' : 'DISABLED'}`, isEnabled ? 'success' : 'warning');
+            } catch (error) {
+                document.getElementById('feature-status').className = 'status-indicator status-off';
+                log('✗ Feature flag check failed: ' + error.message, 'error');
+            }
+
+            // Check templates
+            try {
+                const { data, error } = await supabase
+                    .from('email_templates')
+                    .select('name, version')
+                    .eq('is_active', true);
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    document.getElementById('templates-status').className = 'status-indicator status-on';
+                    log(`✓ Found ${data.length} active templates: ${data.map(t => t.name).join(', ')}`, 'success');
+                } else {
+                    document.getElementById('templates-status').className = 'status-indicator status-off';
+                    log('⚠ No templates found. Migration may need to be run.', 'warning');
+                }
+            } catch (error) {
+                document.getElementById('templates-status').className = 'status-indicator status-off';
+                log('✗ Template check failed: ' + error.message, 'error');
+            }
+        }
+
+        async function toggleFeature(enable) {
+            log(`${enable ? 'Enabling' : 'Disabling'} feature...`);
+            
+            try {
+                const { error } = await supabase
+                    .from('features')
+                    .update({ enabled: enable })
+                    .eq('name', 'email_from_report');
+                
+                if (error) throw error;
+                
+                log(`✓ Feature ${enable ? 'enabled' : 'disabled'} successfully`, 'success');
+                await checkStatus();
+            } catch (error) {
+                log('✗ Failed to update feature: ' + error.message, 'error');
+            }
+        }
+
+        async function testEmailGeneration() {
+            log('Testing email generation...');
+            
+            try {
+                // Get or create a test patient
+                if (!testPatientId) {
+                    const { data: patients } = await supabase
+                        .from('master_patients')
+                        .select('id, first_name, last_name, email')
+                        .limit(1);
+                    
+                    if (patients && patients.length > 0) {
+                        testPatientId = patients[0].id;
+                        log(`Using patient: ${patients[0].first_name} ${patients[0].last_name}`, 'info');
+                    } else {
+                        log('✗ No patients found in database', 'error');
+                        return;
+                    }
+                }
+
+                // Test the Netlify function
+                const response = await fetch('/.netlify/functions/generate-patient-email', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-user-email': 'test@bewelllifestylecenters.com'
+                    },
+                    body: JSON.stringify({
+                        patientId: testPatientId,
+                        templateName: 'BeWell_Lab_Summary'
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (response.ok) {
+                    log('✓ Email generated successfully!', 'success');
+                    log(`Subject: ${result.subject}`, 'info');
+                    log(`Communication ID: ${result.id}`, 'info');
+                } else {
+                    log(`✗ Generation failed: ${result.error}`, 'error');
+                }
+            } catch (error) {
+                log('✗ Test failed: ' + error.message, 'error');
+            }
+        }
+
+        async function viewTemplates() {
+            log('Fetching templates...');
+            
+            try {
+                const { data, error } = await supabase
+                    .from('email_templates')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    log(`Found ${data.length} templates:`, 'success');
+                    data.forEach(template => {
+                        log(`- ${template.name} v${template.version} (${template.is_active ? 'active' : 'inactive'})`, 'info');
+                    });
+                } else {
+                    log('No templates found', 'warning');
+                }
+            } catch (error) {
+                log('✗ Failed to fetch templates: ' + error.message, 'error');
+            }
+        }
+
+        async function viewCommunications() {
+            log('Fetching communications...');
+            
+            try {
+                const { data, error } = await supabase
+                    .from('patient_communications')
+                    .select('id, subject, status, created_at')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    log(`Found ${data.length} recent communications:`, 'success');
+                    data.forEach(comm => {
+                        log(`- ${comm.subject} (${comm.status}) - ${new Date(comm.created_at).toLocaleString()}`, 'info');
+                    });
+                } else {
+                    log('No communications found', 'warning');
+                }
+            } catch (error) {
+                log('✗ Failed to fetch communications: ' + error.message, 'error');
+            }
+        }
+
+        async function clearTestData() {
+            if (!confirm('This will delete all draft communications. Continue?')) return;
+            
+            log('Clearing test data...');
+            
+            try {
+                const { error } = await supabase
+                    .from('patient_communications')
+                    .delete()
+                    .eq('status', 'draft')
+                    .eq('created_by', 'test@bewelllifestylecenters.com');
+                
+                if (error) throw error;
+                
+                log('✓ Test data cleared', 'success');
+            } catch (error) {
+                log('✗ Failed to clear data: ' + error.message, 'error');
+            }
+        }
+
+        // Initialize on load
+        window.addEventListener('load', () => {
+            checkStatus();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Report Generation</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 40px;
+            max-width: 1000px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:disabled {
+            background: #ccc;
+        }
+        .log {
+            background: #f5f5f5;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .error { color: red; }
+        .success { color: green; }
+        .info { color: blue; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f5f5f5;
+        }
+    </style>
+</head>
+<body>
+    <h1>BioSync Report Generation Debugger</h1>
+    
+    <div class="section">
+        <h2>1. Check Database Connection</h2>
+        <button onclick="checkDatabase()">Check Database</button>
+        <div id="dbLog" class="log"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. List Pending Reports</h2>
+        <button onclick="listPendingReports()">List Pending Reports</button>
+        <div id="pendingList"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Generate Report</h2>
+        <input type="text" id="submissionId" placeholder="Enter submission ID" style="width: 300px; padding: 5px;">
+        <button onclick="generateReport()">Generate Report</button>
+        <div id="generateLog" class="log"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://cmwtzggbwuhiqphkgjwf.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNtd3R6Z2did3VoaXFwaGtnandmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjE5MzU1OTQsImV4cCI6MjAzNzUxMTU5NH0.R4RmAiGz7s3nm1HJCvh9uJWX7Y7D8P-LdJ2PI7Qe7j8';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        function log(elementId, message, type = 'info') {
+            const logDiv = document.getElementById(elementId);
+            const entry = document.createElement('div');
+            entry.className = type;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        async function checkDatabase() {
+            const logId = 'dbLog';
+            log(logId, 'Checking database connection...');
+            
+            try {
+                const { data, error } = await supabase
+                    .from('biosync_reports')
+                    .select('count', { count: 'exact', head: true });
+                
+                if (error) throw error;
+                
+                log(logId, `✅ Database connected! Total reports: ${data}`, 'success');
+                
+                // Check for pending reports
+                const { data: pendingData, error: pendingError } = await supabase
+                    .from('biosync_reports')
+                    .select('count', { count: 'exact', head: true })
+                    .eq('report_status', 'pending');
+                
+                if (!pendingError) {
+                    log(logId, `📊 Pending reports: ${pendingData}`, 'info');
+                }
+                
+            } catch (error) {
+                log(logId, `❌ Database error: ${error.message}`, 'error');
+            }
+        }
+
+        async function listPendingReports() {
+            const container = document.getElementById('pendingList');
+            container.innerHTML = '<p>Loading...</p>';
+            
+            try {
+                const { data: reports, error } = await supabase
+                    .from('biosync_reports')
+                    .select('id, form_submission_id, patient_name, created_at, report_status')
+                    .eq('report_status', 'pending')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                if (reports.length === 0) {
+                    container.innerHTML = '<p>No pending reports found.</p>';
+                    return;
+                }
+                
+                let html = '<table>';
+                html += '<tr><th>ID</th><th>Submission ID</th><th>Patient</th><th>Created</th><th>Action</th></tr>';
+                
+                reports.forEach(report => {
+                    html += `<tr>
+                        <td>${report.id}</td>
+                        <td>${report.form_submission_id}</td>
+                        <td>${report.patient_name || 'Unknown'}</td>
+                        <td>${new Date(report.created_at).toLocaleString()}</td>
+                        <td><button onclick="document.getElementById('submissionId').value='${report.form_submission_id}'; generateReport()">Generate</button></td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                container.innerHTML = html;
+                
+            } catch (error) {
+                container.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+
+        async function generateReport() {
+            const submissionId = document.getElementById('submissionId').value;
+            const logId = 'generateLog';
+            
+            if (!submissionId) {
+                log(logId, 'Please enter a submission ID', 'error');
+                return;
+            }
+            
+            log(logId, `Starting report generation for: ${submissionId}`);
+            
+            try {
+                // First, check if the submission exists
+                log(logId, 'Checking if submission exists in database...');
+                const { data: submission, error: checkError } = await supabase
+                    .from('biosync_reports')
+                    .select('*')
+                    .eq('form_submission_id', submissionId)
+                    .single();
+                
+                if (checkError) {
+                    log(logId, `Database error: ${checkError.message}`, 'error');
+                    return;
+                }
+                
+                if (!submission) {
+                    log(logId, 'Submission not found in database', 'error');
+                    return;
+                }
+                
+                log(logId, `Found submission: ${submission.patient_name || 'Unknown'} (${submission.report_status})`, 'success');
+                
+                // Try to generate the report
+                log(logId, 'Calling report generation function...');
+                
+                const response = await fetch('/.netlify/functions/biosync-generate-report-manual', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ submission_id: submissionId })
+                });
+                
+                log(logId, `Response status: ${response.status}`);
+                
+                const result = await response.text();
+                log(logId, `Response: ${result}`);
+                
+                if (response.ok) {
+                    const data = JSON.parse(result);
+                    log(logId, `✅ Success: ${data.message}`, 'success');
+                    
+                    // Refresh the submission to see if status changed
+                    const { data: updated } = await supabase
+                        .from('biosync_reports')
+                        .select('report_status')
+                        .eq('form_submission_id', submissionId)
+                        .single();
+                    
+                    if (updated) {
+                        log(logId, `Report status is now: ${updated.report_status}`, 'info');
+                    }
+                } else {
+                    log(logId, `❌ Error: ${result}`, 'error');
+                }
+                
+            } catch (error) {
+                log(logId, `Exception: ${error.message}`, 'error');
+                console.error('Full error:', error);
+            }
+        }
+
+        // Auto-check database on load
+        window.onload = () => {
+            checkDatabase();
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Email Configuration</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        button {
+            background: #667eea;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover { background: #5a67d8; }
+    </style>
+</head>
+<body>
+    <h1>Email Configuration Test</h1>
+    <p>Click the button below to test if email sending is properly configured.</p>
+    
+    <button onclick="testEmail()">Test Email Configuration</button>
+    
+    <div id="results"></div>
+    
+    <script>
+        async function testEmail() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="status info">Testing email configuration...</div>';
+            
+            try {
+                // First check health endpoint to see if EMAIL_PASS is configured
+                const healthResponse = await fetch('/.netlify/functions/health');
+                const healthData = await healthResponse.json();
+                
+                let html = '<h3>Environment Check:</h3>';
+                
+                if (healthData.checks && healthData.checks.envVars === false) {
+                    html += '<div class="status error">Missing environment variables: ' + (healthData.details?.envVars || 'Unknown') + '</div>';
+                } else {
+                    html += '<div class="status success">All required environment variables are configured!</div>';
+                }
+                
+                // Now test sending an email
+                html += '<h3>Email Send Test:</h3>';
+                
+                const emailResponse = await fetch('/.netlify/functions/send-email-campaign', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        campaignName: 'Test Campaign',
+                        subject: 'Test Email from Be Well',
+                        content: '<p>This is a test email to verify email configuration is working.</p>',
+                        recipientType: 'individual',
+                        emails: 'test@example.com',
+                        fromEmail: 'info@bewelllifestylecenters.com'
+                    })
+                });
+                
+                const emailData = await emailResponse.json();
+                
+                if (emailResponse.ok) {
+                    html += '<div class="status success">Email system is working! Response: ' + JSON.stringify(emailData) + '</div>';
+                } else {
+                    html += '<div class="status error">Email test failed: ' + (emailData.details || emailData.error || 'Unknown error') + '</div>';
+                    
+                    // Check if it's the EMAIL_PASS issue
+                    if (emailData.details && emailData.details.includes('EMAIL_PASS')) {
+                        html += '<div class="status info"><strong>Solution:</strong><br>';
+                        html += '1. Go to Netlify Dashboard → Site Configuration → Environment Variables<br>';
+                        html += '2. Check if EMAIL_PASS is already set (it should be if BioSync emails are working)<br>';
+                        html += '3. If not set, add EMAIL_PASS with your Gmail app password<br>';
+                        html += '4. The existing EMAIL_USER should be: info@bewelllifestylecenters.com</div>';
+                    }
+                }
+                
+                // Check other email functions
+                html += '<h3>Other Email Systems Status:</h3>';
+                
+                // List the email systems that should already be working
+                const emailSystems = [
+                    'BioSync confirmation emails',
+                    'Patient intake form emails',
+                    'Unified intake emails',
+                    'Signature Circle welcome emails'
+                ];
+                
+                html += '<div class="status info">If any of these are working, then EMAIL_PASS is configured:<br><ul>';
+                emailSystems.forEach(system => {
+                    html += '<li>' + system + '</li>';
+                });
+                html += '</ul></div>';
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = '<div class="status error">Test failed: ' + error.message + '</div>';
+            }
+        }
+    </script>
+</body>
+</html>

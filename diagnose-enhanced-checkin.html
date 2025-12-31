@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Enhanced Check-in Issues</title>
+    <style>
+        body {
+            font-family: -apple-system, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 5px 0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 5px 0;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 5px 0;
+        }
+        .data {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .test-btn {
+            background: #28a745;
+        }
+        .test-btn:hover {
+            background: #218838;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Diagnose Enhanced Check-in Issues</h1>
+    
+    <div class="section">
+        <h2>Quick Diagnosis</h2>
+        <button onclick="runFullDiagnosis()">🏥 Run Full Diagnosis</button>
+        <button class="test-btn" onclick="addTestCheckin()">📝 Add Test Check-in</button>
+        <button onclick="checkAllStorage()">💾 Check All Storage</button>
+        <button onclick="checkConsoleErrors()">⚠️ Check for Errors</button>
+    </div>
+    
+    <div class="section">
+        <h2>Diagnosis Results</h2>
+        <div id="results"></div>
+    </div>
+    
+    <div class="section">
+        <h2>LocalStorage Data</h2>
+        <div id="storageData" class="data">Loading...</div>
+    </div>
+    
+    <div class="section">
+        <h2>Recent Activity</h2>
+        <div id="activity" class="data">Checking...</div>
+    </div>
+
+    <script>
+        function runFullDiagnosis() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h3>Running diagnosis...</h3>';
+            
+            let findings = [];
+            
+            // Check 1: localStorage accessibility
+            try {
+                localStorage.setItem('test', 'test');
+                localStorage.removeItem('test');
+                findings.push({ type: 'success', msg: 'localStorage is accessible' });
+            } catch (e) {
+                findings.push({ type: 'error', msg: 'localStorage is NOT accessible: ' + e.message });
+            }
+            
+            // Check 2: allCheckins key
+            const allCheckins = localStorage.getItem('allCheckins');
+            if (allCheckins === null) {
+                findings.push({ type: 'error', msg: 'allCheckins key does not exist' });
+            } else {
+                try {
+                    const parsed = JSON.parse(allCheckins);
+                    findings.push({ type: 'success', msg: `allCheckins exists with ${parsed.length} entries` });
+                    
+                    // Check for today's entries
+                    const today = new Date().toLocaleDateString('en-CA');
+                    const todayCount = parsed.filter(c => c.dateIn === today || c.date_in === today).length;
+                    findings.push({ type: 'info', msg: `${todayCount} check-ins for today (${today})` });
+                } catch (e) {
+                    findings.push({ type: 'error', msg: 'allCheckins is corrupt: ' + e.message });
+                }
+            }
+            
+            // Check 3: Recent broadcasts
+            let broadcastCount = 0;
+            for (let key in localStorage) {
+                if (key.startsWith('broadcast_')) {
+                    broadcastCount++;
+                }
+            }
+            findings.push({ type: 'info', msg: `${broadcastCount} broadcast messages found` });
+            
+            // Check 4: Location settings
+            const location = localStorage.getItem('bewell-checkin-location');
+            findings.push({ type: 'info', msg: `Check-in location: ${location || 'NOT SET'}` });
+            
+            // Check 5: Dashboard location
+            const dashLocation = localStorage.getItem('dashboardLocation');
+            findings.push({ type: 'info', msg: `Dashboard location: ${dashLocation || 'NOT SET'}` });
+            
+            // Check 6: Recent activity
+            const lastCheckinTime = localStorage.getItem('LAST_CHECKIN_TIME');
+            if (lastCheckinTime) {
+                const ago = Math.round((Date.now() - new Date(lastCheckinTime).getTime()) / 1000);
+                findings.push({ type: 'info', msg: `Last check-in: ${ago} seconds ago` });
+            }
+            
+            // Display findings
+            results.innerHTML = findings.map(f => {
+                const cssClass = f.type === 'error' ? 'error' : f.type === 'success' ? 'success' : 'warning';
+                return `<div class="${cssClass}">${f.msg}</div>`;
+            }).join('');
+            
+            // Update other displays
+            checkAllStorage();
+        }
+        
+        function addTestCheckin() {
+            const now = new Date();
+            const testCheckin = {
+                id: Date.now().toString(),
+                name: 'TEST PATIENT',
+                phone: '(248) 555-0000',
+                firstVisit: 'NO',
+                reason: 'Chiropractic',
+                subReason: '',
+                dateIn: now.toLocaleDateString('en-CA'),
+                timeIn: now.toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: false 
+                }).slice(0, 5),
+                source: 'Kiosk',
+                location: 'UWM',
+                ackTime: '',
+                ackBy: '',
+                outTime: '',
+                outBy: '',
+                comment: '',
+                status: 'waiting',
+                timestamp: now.toISOString(),
+                // Compatibility fields
+                date_in: now.toLocaleDateString('en-CA'),
+                patient_name: 'TEST PATIENT',
+                check_in_time: now.toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: false 
+                }).slice(0, 5)
+            };
+            
+            try {
+                // Get existing
+                let allCheckins = [];
+                const existing = localStorage.getItem('allCheckins');
+                if (existing) {
+                    allCheckins = JSON.parse(existing);
+                }
+                
+                // Add new
+                allCheckins.push(testCheckin);
+                
+                // Save
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                
+                // Broadcast
+                const broadcastKey = `broadcast_${Date.now()}_test`;
+                localStorage.setItem(broadcastKey, JSON.stringify({
+                    type: 'checkin_add',
+                    data: testCheckin,
+                    timestamp: now.toISOString(),
+                    location: 'UWM'
+                }));
+                
+                document.getElementById('results').innerHTML = 
+                    '<div class="success">✅ Test check-in added successfully!</div>';
+                
+                setTimeout(() => localStorage.removeItem(broadcastKey), 5000);
+                
+                checkAllStorage();
+            } catch (e) {
+                document.getElementById('results').innerHTML = 
+                    '<div class="error">❌ Failed to add test check-in: ' + e.message + '</div>';
+            }
+        }
+        
+        function checkAllStorage() {
+            const storageData = document.getElementById('storageData');
+            const activity = document.getElementById('activity');
+            
+            // Show all localStorage keys
+            let keys = [];
+            for (let key in localStorage) {
+                const value = localStorage.getItem(key);
+                keys.push({
+                    key: key,
+                    size: value ? value.length : 0,
+                    preview: value && value.length > 100 ? value.substring(0, 100) + '...' : value
+                });
+            }
+            
+            keys.sort((a, b) => b.size - a.size);
+            
+            storageData.innerHTML = `Total keys: ${keys.length}\n\n` +
+                keys.map(k => `${k.key} (${k.size} chars)\n${k.preview}`).join('\n\n');
+            
+            // Check activity
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const recent = allCheckins.slice(-10).reverse();
+                
+                activity.innerHTML = `Recent check-ins (newest first):\n\n` +
+                    recent.map(c => 
+                        `${c.dateIn || c.date_in} ${c.timeIn || c.time_in} - ${c.name} - ${c.location} - ${c.reason}`
+                    ).join('\n');
+            } catch (e) {
+                activity.innerHTML = 'Error reading check-ins: ' + e.message;
+            }
+        }
+        
+        function checkConsoleErrors() {
+            const results = document.getElementById('results');
+            results.innerHTML = `
+                <div class="warning">
+                    <h3>Check Browser Console</h3>
+                    <p>1. Right-click on this page</p>
+                    <p>2. Select "Inspect" or "Inspect Element"</p>
+                    <p>3. Click on the "Console" tab</p>
+                    <p>4. Look for any red error messages</p>
+                    <p>5. Try doing a check-in in the enhanced system with console open</p>
+                </div>
+            `;
+        }
+        
+        // Auto-run on load
+        window.onload = function() {
+            runFullDiagnosis();
+            
+            // Auto-refresh every 2 seconds
+            setInterval(checkAllStorage, 2000);
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor Dashboard Sync - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .log-entry {
+            padding: 5px;
+            margin: 2px 0;
+            font-family: monospace;
+            font-size: 12px;
+            border-left: 3px solid #007bff;
+            padding-left: 10px;
+        }
+        .log-entry.add { border-color: #28a745; background: #d4edda; }
+        .log-entry.remove { border-color: #dc3545; background: #f8d7da; }
+        .log-entry.change { border-color: #ffc107; background: #fff3cd; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        .data {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Real-Time Dashboard Sync Monitor</h1>
+    
+    <div class="section">
+        <h2>Instructions</h2>
+        <ol>
+            <li>Keep this window open</li>
+            <li>Do a check-in in the enhanced system</li>
+            <li>Open the dashboard and watch what happens here</li>
+            <li>This will show you exactly when and why data disappears</li>
+        </ol>
+        <button onclick="clearLog()">Clear Log</button>
+        <button onclick="startMonitoring()">Start Fresh Monitor</button>
+    </div>
+    
+    <div class="section">
+        <h2>Live Activity Log</h2>
+        <div id="activityLog"></div>
+    </div>
+    
+    <div class="section">
+        <h2>Current Data Snapshot</h2>
+        <div id="snapshot" class="data"></div>
+    </div>
+
+    <script>
+        let lastData = '';
+        let logEntries = [];
+        let monitoring = false;
+        
+        function log(type, message) {
+            const timestamp = new Date().toLocaleTimeString();
+            const entry = {
+                time: timestamp,
+                type: type,
+                message: message
+            };
+            logEntries.unshift(entry); // Add to beginning
+            if (logEntries.length > 100) logEntries.pop(); // Keep last 100
+            updateLog();
+        }
+        
+        function updateLog() {
+            const logDiv = document.getElementById('activityLog');
+            logDiv.innerHTML = logEntries.map(e => 
+                `<div class="log-entry ${e.type}">${e.time} - ${e.message}</div>`
+            ).join('');
+        }
+        
+        function monitorChanges() {
+            try {
+                const currentData = localStorage.getItem('allCheckins') || '[]';
+                const currentParsed = JSON.parse(currentData);
+                
+                if (currentData !== lastData) {
+                    const lastParsed = lastData ? JSON.parse(lastData) : [];
+                    
+                    // Detect what changed
+                    if (currentParsed.length > lastParsed.length) {
+                        log('add', `Check-ins increased: ${lastParsed.length} → ${currentParsed.length}`);
+                        // Find new entries
+                        const newEntries = currentParsed.slice(lastParsed.length);
+                        newEntries.forEach(entry => {
+                            log('add', `New: ${entry.name} - ${entry.location} - ${entry.reason}`);
+                        });
+                    } else if (currentParsed.length < lastParsed.length) {
+                        log('remove', `Check-ins decreased: ${lastParsed.length} → ${currentParsed.length} (DATA CLEARED!)`);
+                    } else if (currentData !== lastData) {
+                        log('change', 'Check-in data modified but count unchanged');
+                    }
+                    
+                    lastData = currentData;
+                    updateSnapshot(currentParsed);
+                }
+                
+                // Monitor other keys
+                const syncStatus = localStorage.getItem('lastSyncTime');
+                const cloudSync = localStorage.getItem('DISABLE_CLOUD_SYNC');
+                
+                document.getElementById('snapshot').innerHTML = 
+                    `Total Check-ins: ${currentParsed.length}
+Last Sync: ${syncStatus || 'Never'}
+Cloud Sync: ${cloudSync === 'true' ? 'DISABLED' : 'ENABLED'}
+
+Today's UWM Check-ins:
+${currentParsed.filter(c => {
+    const today = new Date().toLocaleDateString('en-CA');
+    return (c.dateIn === today || c.date_in === today) && c.location === 'UWM';
+}).map(c => `• ${c.timeIn || c.time_in} - ${c.name} - ${c.reason}`).join('\n')}`;
+                
+            } catch (e) {
+                log('error', 'Error monitoring: ' + e.message);
+            }
+        }
+        
+        function updateSnapshot(data) {
+            const today = new Date().toLocaleDateString('en-CA');
+            const todayCount = data.filter(c => c.dateIn === today || c.date_in === today).length;
+            log('info', `Snapshot: ${data.length} total, ${todayCount} today`);
+        }
+        
+        function startMonitoring() {
+            log('info', 'Started monitoring localStorage changes');
+            monitoring = true;
+            lastData = localStorage.getItem('allCheckins') || '[]';
+            
+            // Monitor every 100ms for changes
+            setInterval(monitorChanges, 100);
+            
+            // Also listen for storage events
+            window.addEventListener('storage', function(e) {
+                if (e.key === 'allCheckins') {
+                    log('change', `Storage event: allCheckins modified by another tab/window`);
+                    log('info', `Old length: ${e.oldValue ? JSON.parse(e.oldValue).length : 0}, New length: ${e.newValue ? JSON.parse(e.newValue).length : 0}`);
+                }
+            });
+        }
+        
+        function clearLog() {
+            logEntries = [];
+            updateLog();
+            log('info', 'Log cleared');
+        }
+        
+        // Start monitoring on load
+        window.onload = function() {
+            startMonitoring();
+            
+            // Check for broadcasts
+            setInterval(() => {
+                for (let key in localStorage) {
+                    if (key.startsWith('broadcast_')) {
+                        try {
+                            const broadcast = JSON.parse(localStorage.getItem(key));
+                            log('info', `Broadcast detected: ${broadcast.type} from ${broadcast.location || 'unknown'}`);
+                            localStorage.removeItem(key); // Clean up after logging
+                        } catch (e) {}
+                    }
+                }
+            }, 500);
+        };
+    </script>
+</body>
+</html>

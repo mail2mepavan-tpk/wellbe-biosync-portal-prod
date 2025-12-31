@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Test Background Worker Directly</title>
+    <style>
+        body { font-family: Arial; padding: 40px; max-width: 800px; margin: 0 auto; }
+        button { background: #667eea; color: white; padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; margin: 5px; }
+        button:hover { background: #5a67d8; }
+        pre { background: #f0f0f0; padding: 10px; border-radius: 5px; overflow-x: auto; }
+        .success { color: green; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+    <h1>Test Background Worker Directly</h1>
+    
+    <p>This tests if the background worker endpoint is accessible.</p>
+    
+    <div>
+        <button onclick="testBackgroundEndpoint()">Test Background Endpoint</button>
+        <button onclick="testWithAmandaReport()">Test with Amanda's Report</button>
+        <button onclick="checkRecentJob()">Check Most Recent Job</button>
+    </div>
+    
+    <div id="result" style="margin-top: 20px;"></div>
+    
+    <script>
+        const resultDiv = document.getElementById('result');
+        
+        async function testBackgroundEndpoint() {
+            resultDiv.innerHTML = '<p>Testing background endpoint...</p>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-ai-run-background-background', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ report_id: '1b19c0d1-785c-4c84-b92a-355f75fdddb3' })
+                });
+                
+                resultDiv.innerHTML = `
+                    <p><strong>Response Status:</strong> ${response.status} ${response.statusText}</p>
+                    <p><strong>Response Headers:</strong></p>
+                    <pre>${JSON.stringify(Object.fromEntries(response.headers), null, 2)}</pre>
+                `;
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    resultDiv.innerHTML += `
+                        <p class="success">✅ Endpoint is accessible!</p>
+                        <pre>${JSON.stringify(result, null, 2)}</pre>
+                    `;
+                } else {
+                    const text = await response.text();
+                    resultDiv.innerHTML += `
+                        <p class="error">❌ Error response:</p>
+                        <pre>${text}</pre>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<p class="error">❌ Network error: ${error.message}</p>`;
+            }
+        }
+        
+        async function testWithAmandaReport() {
+            resultDiv.innerHTML = '<p>Creating job for Amanda\'s report...</p>';
+            
+            try {
+                // First create a job
+                const startResponse = await fetch('/.netlify/functions/biosync-generate-comprehensive-analysis', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ report_id: '1b19c0d1-785c-4c84-b92a-355f75fdddb3' })
+                });
+                
+                const startResult = await startResponse.json();
+                
+                if (!startResult.job_id) {
+                    throw new Error('No job ID returned');
+                }
+                
+                resultDiv.innerHTML = `
+                    <p class="success">✅ Job created: ${startResult.job_id}</p>
+                    <p>Now calling background worker directly...</p>
+                `;
+                
+                // Call background worker directly
+                const bgResponse = await fetch('/.netlify/functions/biosync-ai-run-background-background', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ job_id: startResult.job_id })
+                });
+                
+                resultDiv.innerHTML += `
+                    <p><strong>Background Worker Response:</strong> ${bgResponse.status}</p>
+                `;
+                
+                if (bgResponse.ok) {
+                    const bgResult = await bgResponse.json();
+                    resultDiv.innerHTML += `
+                        <p class="success">✅ Background worker completed!</p>
+                        <pre>${JSON.stringify(bgResult, null, 2)}</pre>
+                    `;
+                } else {
+                    const errorText = await bgResponse.text();
+                    resultDiv.innerHTML += `
+                        <p class="error">❌ Background worker error:</p>
+                        <pre>${errorText}</pre>
+                    `;
+                }
+                
+            } catch (error) {
+                resultDiv.innerHTML += `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkRecentJob() {
+            // Get the most recent job for Amanda's report
+            resultDiv.innerHTML = '<p>Checking most recent job status...</p>';
+            
+            try {
+                // This would need a custom endpoint, but we can check the job we just created
+                const jobId = prompt('Enter a job ID to check:');
+                if (!jobId) return;
+                
+                const response = await fetch(`/.netlify/functions/biosync-ai-status?job_id=${encodeURIComponent(jobId)}`);
+                const result = await response.json();
+                
+                resultDiv.innerHTML = `
+                    <h3>Job Status:</h3>
+                    <pre>${JSON.stringify(result, null, 2)}</pre>
+                `;
+            } catch (error) {
+                resultDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

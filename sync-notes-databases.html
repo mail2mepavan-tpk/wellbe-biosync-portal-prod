@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Sync Notes Between Databases</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial; padding: 20px; }
+        .success { background: #d4edda; padding: 10px; margin: 10px 0; }
+        .error { background: #f8d7da; padding: 10px; margin: 10px 0; }
+        button { padding: 10px 20px; margin: 10px; }
+    </style>
+</head>
+<body>
+    <h1>Sync Notes Solution</h1>
+    <div id="status"></div>
+    
+    <div id="notes"></div>
+    
+    <button onclick="copyNotesToNotesDB()">Copy Main DB Notes to Notes DB</button>
+    
+    <script>
+        const mainDB = {
+            url: 'https://atkfcwdmmwayzyixlpum.supabase.co',
+            key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        };
+        
+        const notesDB = {
+            url: 'https://ecobmlezbqjbmsmhjwgi.supabase.co',
+            key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjb2JtbGV6YnFqYm1zbWhqd2dpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjE4NDQyNTAsImV4cCI6MjAzNzQyMDI1MH0.cEBqPURjQXjJqQUZP6tFKTYTRVSPGIBNfLt8WgA8PUw'
+        };
+        
+        let mainNotes = [];
+        
+        async function init() {
+            const status = document.getElementById('status');
+            const notesDiv = document.getElementById('notes');
+            
+            // Get notes from main database
+            status.innerHTML = '<p>Fetching notes from main database...</p>';
+            
+            try {
+                const { createClient } = window.supabase;
+                const mainSupabase = createClient(mainDB.url, mainDB.key);
+                
+                const { data, error } = await mainSupabase
+                    .from('notes')
+                    .select('*')
+                    .eq('user_id', 'admin')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                mainNotes = data;
+                status.innerHTML += `<div class="success">Found ${data.length} notes in main database</div>`;
+                
+                notesDiv.innerHTML = '<h2>Your Notes:</h2>';
+                data.forEach(note => {
+                    notesDiv.innerHTML += `<div style="background: #fffacd; padding: 10px; margin: 5px 0;">
+                        <strong>${note.title}</strong><br>
+                        ${note.content}
+                    </div>`;
+                });
+                
+            } catch (error) {
+                status.innerHTML += `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function copyNotesToNotesDB() {
+            const status = document.getElementById('status');
+            status.innerHTML += '<p>Attempting to copy notes to notes database...</p>';
+            
+            try {
+                const { createClient } = window.supabase;
+                const notesSupabase = createClient(notesDB.url, notesDB.key);
+                
+                // Transform notes for the other database
+                const transformedNotes = mainNotes.map(note => ({
+                    user_id: 'default-user', // Mobile uses default-user
+                    title: note.title,
+                    content: note.content,
+                    color: note.color || 'yellow',
+                    created_at: note.created_at,
+                    updated_at: note.updated_at,
+                    is_deleted: false
+                }));
+                
+                // Try to insert into admin_notes table
+                const { data, error } = await notesSupabase
+                    .from('admin_notes')
+                    .upsert(transformedNotes);
+                
+                if (error) {
+                    status.innerHTML += `<div class="error">Copy failed: ${error.message}</div>`;
+                } else {
+                    status.innerHTML += `<div class="success">Successfully copied notes!</div>`;
+                }
+                
+            } catch (error) {
+                status.innerHTML += `<div class="error">Exception: ${error.message}</div>`;
+            }
+        }
+        
+        init();
+    </script>
+</body>
+</html>

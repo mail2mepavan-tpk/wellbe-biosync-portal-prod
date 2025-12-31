@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Date Mismatch</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .date-info {
+            background: #f8f9fa;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+            font-family: monospace;
+        }
+        .match { color: #28a745; }
+        .mismatch { color: #dc3545; }
+        .btn {
+            padding: 10px 20px;
+            margin: 5px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .btn-success { background: #28a745; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🕐 Diagnose Date Mismatch</h1>
+        
+        <div id="diagnosis"></div>
+        
+        <button class="btn btn-success" onclick="fixDateMismatch()">
+            Fix Date Mismatch Now
+        </button>
+    </div>
+
+    <script>
+        function diagnose() {
+            const now = new Date();
+            
+            // Export Review method
+            const exportDate = now.toLocaleDateString('en-CA');
+            
+            // Daily Entry method
+            const easternNow = now.toLocaleString("en-US", { timeZone: "America/New_York" });
+            const easternDate = new Date(easternNow);
+            const dailyEntryDate = easternDate.toLocaleDateString('en-CA');
+            
+            // Check what's in localStorage
+            const exportKey = `accounting_export_${exportDate}`;
+            const finalKeyExport = `accounting_final_${exportDate}`;
+            const finalKeyDaily = `accounting_final_${dailyEntryDate}`;
+            
+            let html = '<h2>Date Analysis:</h2>';
+            html += '<div class="date-info">';
+            html += '<strong>Current Time:</strong> ' + now.toString() + '<br>';
+            html += '<strong>Your Timezone:</strong> ' + Intl.DateTimeFormat().resolvedOptions().timeZone + '<br><br>';
+            html += '<strong>Export Review uses:</strong> ' + exportDate + '<br>';
+            html += '<strong>Daily Entry expects:</strong> ' + dailyEntryDate + '<br>';
+            html += '<strong>Match?</strong> <span class="' + (exportDate === dailyEntryDate ? 'match' : 'mismatch') + '">' + 
+                    (exportDate === dailyEntryDate ? '✅ YES' : '❌ NO - THIS IS THE PROBLEM!') + '</span>';
+            html += '</div>';
+            
+            html += '<h3>localStorage Keys:</h3>';
+            html += '<div class="date-info">';
+            html += '<strong>Export saved to:</strong> ' + finalKeyExport + ' - ' + 
+                    (localStorage.getItem(finalKeyExport) ? '✅ EXISTS' : '❌ MISSING') + '<br>';
+            html += '<strong>Daily Entry looking for:</strong> ' + finalKeyDaily + ' - ' + 
+                    (localStorage.getItem(finalKeyDaily) ? '✅ EXISTS' : '❌ MISSING') + '<br>';
+            html += '</div>';
+            
+            if (exportDate !== dailyEntryDate) {
+                html += '<div style="background: #f8d7da; color: #721c24; padding: 15px; margin-top: 20px; border-radius: 5px;">';
+                html += '<strong>⚠️ Date Mismatch Detected!</strong><br>';
+                html += 'Export Review saved data with date: ' + exportDate + '<br>';
+                html += 'But Daily Entry is looking for date: ' + dailyEntryDate + '<br>';
+                html += 'This happens when your local timezone differs from Eastern Time.';
+                html += '</div>';
+            }
+            
+            document.getElementById('diagnosis').innerHTML = html;
+        }
+        
+        function fixDateMismatch() {
+            const now = new Date();
+            const exportDate = now.toLocaleDateString('en-CA');
+            const easternNow = now.toLocaleString("en-US", { timeZone: "America/New_York" });
+            const easternDate = new Date(easternNow);
+            const dailyEntryDate = easternDate.toLocaleDateString('en-CA');
+            
+            if (exportDate === dailyEntryDate) {
+                alert('No date mismatch to fix!');
+                return;
+            }
+            
+            // Copy data from export date to daily entry date
+            const sourceKey = `accounting_final_${exportDate}`;
+            const targetKey = `accounting_final_${dailyEntryDate}`;
+            
+            const data = localStorage.getItem(sourceKey);
+            if (!data) {
+                // Try export key
+                const exportData = localStorage.getItem(`accounting_export_${exportDate}`);
+                if (exportData) {
+                    // Transform and save
+                    try {
+                        const parsed = JSON.parse(exportData);
+                        // Add totals
+                        let totalRevenue = 0;
+                        let totalTips = 0;
+                        
+                        if (parsed.checkins) {
+                            parsed.checkins.forEach(patient => {
+                                if (patient.services) {
+                                    patient.services.forEach(service => {
+                                        totalRevenue += parseFloat(service.price || 0);
+                                        totalTips += parseFloat(service.tip || 0);
+                                    });
+                                }
+                            });
+                        }
+                        
+                        const finalData = {
+                            ...parsed,
+                            totalRevenue: totalRevenue,
+                            totalTips: totalTips,
+                            grandTotal: totalRevenue + totalTips,
+                            date: dailyEntryDate // Use Eastern date
+                        };
+                        
+                        localStorage.setItem(targetKey, JSON.stringify(finalData));
+                        alert('Fixed! Data copied to Eastern Time date. Opening Daily Entry...');
+                        window.open('/accounting/daily-entry.html', '_blank');
+                    } catch (e) {
+                        alert('Error: ' + e.message);
+                    }
+                } else {
+                    alert('No data found to fix!');
+                }
+            } else {
+                // Just copy it
+                localStorage.setItem(targetKey, data);
+                alert('Fixed! Data copied to Eastern Time date. Opening Daily Entry...');
+                window.open('/accounting/daily-entry.html', '_blank');
+            }
+        }
+        
+        // Run diagnosis
+        diagnose();
+    </script>
+</body>
+</html>

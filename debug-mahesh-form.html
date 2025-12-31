@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Mahesh Rumale Form Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+        }
+        .result-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .field-info {
+            margin: 10px 0;
+            padding: 10px;
+            background: #e9f5ff;
+            border-left: 4px solid #007bff;
+        }
+        .found {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .missing {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Debug: Mahesh Rumale Form Data</h1>
+        <p>Checking for form submitted on October 2, 2025 at 12:59 PM</p>
+        
+        <button onclick="searchByName()">Search by Name</button>
+        <button onclick="searchByDate()">Search by Date</button>
+        <button onclick="searchByEmail()">Search by Possible Email</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+
+        async function searchByName() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Searching by name...</p>';
+            
+            try {
+                // Search in patient_forms table
+                const { data: forms, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .or('form_data->>first_name.ilike.%Mahesh%,form_data->>last_name.ilike.%Rumale%')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                let html = '<div class="result-section">';
+                html += `<h2>Found ${forms ? forms.length : 0} forms with name "Mahesh" or "Rumale"</h2>`;
+                
+                if (forms && forms.length > 0) {
+                    forms.forEach((form, index) => {
+                        html += `<div class="field-info">`;
+                        html += `<h3>Form #${index + 1}</h3>`;
+                        html += `<p><strong>ID:</strong> ${form.id}</p>`;
+                        html += `<p><strong>Form Type:</strong> ${form.form_type}</p>`;
+                        html += `<p><strong>Submitted:</strong> ${new Date(form.created_at).toLocaleString()}</p>`;
+                        
+                        // Check form_data
+                        if (form.form_data) {
+                            html += '<h4>Form Data Contents:</h4>';
+                            html += '<pre>' + JSON.stringify(form.form_data, null, 2) + '</pre>';
+                            
+                            // Specifically check for date_of_birth
+                            if (form.form_data.date_of_birth) {
+                                html += `<p class="found">✓ date_of_birth found: ${form.form_data.date_of_birth}</p>`;
+                            } else {
+                                html += `<p class="missing">✗ date_of_birth NOT FOUND in form_data</p>`;
+                            }
+                            
+                            // Check for other date fields
+                            const dateFields = Object.keys(form.form_data).filter(key => 
+                                key.toLowerCase().includes('birth') || 
+                                key.toLowerCase().includes('dob') ||
+                                key === 'dateOfBirth'
+                            );
+                            
+                            if (dateFields.length > 0) {
+                                html += '<p><strong>Other date-related fields found:</strong></p>';
+                                dateFields.forEach(field => {
+                                    html += `<p>• ${field}: ${form.form_data[field]}</p>`;
+                                });
+                            }
+                        }
+                        html += '</div>';
+                    });
+                }
+                
+                html += '</div>';
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function searchByDate() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Searching by date (October 2, 2025)...</p>';
+            
+            try {
+                // Search for forms created on October 2, 2025
+                const startDate = '2025-10-02T00:00:00';
+                const endDate = '2025-10-02T23:59:59';
+                
+                const { data: forms, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .gte('created_at', startDate)
+                    .lte('created_at', endDate)
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                let html = '<div class="result-section">';
+                html += `<h2>Found ${forms ? forms.length : 0} forms on October 2, 2025</h2>`;
+                
+                if (forms && forms.length > 0) {
+                    forms.forEach((form, index) => {
+                        html += `<div class="field-info">`;
+                        html += `<h3>Form #${index + 1}</h3>`;
+                        html += `<p><strong>ID:</strong> ${form.id}</p>`;
+                        html += `<p><strong>Form Type:</strong> ${form.form_type}</p>`;
+                        html += `<p><strong>Submitted:</strong> ${new Date(form.created_at).toLocaleString()}</p>`;
+                        
+                        // Extract names if available
+                        if (form.form_data) {
+                            const firstName = form.form_data.first_name || 'Unknown';
+                            const lastName = form.form_data.last_name || 'Unknown';
+                            html += `<p><strong>Patient Name:</strong> ${firstName} ${lastName}</p>`;
+                            
+                            // Check for Mahesh
+                            if (firstName.toLowerCase().includes('mahesh') || lastName.toLowerCase().includes('rumale')) {
+                                html += '<p class="found">✓ This is likely Mahesh Rumale\'s form!</p>';
+                                
+                                // Show all fields
+                                html += '<h4>All Form Fields:</h4>';
+                                html += '<pre>' + JSON.stringify(form.form_data, null, 2) + '</pre>';
+                                
+                                // Highlight date fields
+                                if (form.form_data.date_of_birth) {
+                                    html += `<p class="found">✓ date_of_birth: ${form.form_data.date_of_birth}</p>`;
+                                } else {
+                                    html += `<p class="missing">✗ date_of_birth NOT FOUND</p>`;
+                                }
+                            }
+                        }
+                        html += '</div>';
+                    });
+                }
+                
+                html += '</div>';
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function searchByEmail() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Searching by possible email patterns...</p>';
+            
+            try {
+                // Search for common email patterns with Mahesh or Rumale
+                const { data: forms, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .or('form_data->>email.ilike.%mahesh%,form_data->>email.ilike.%rumale%')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                let html = '<div class="result-section">';
+                html += `<h2>Found ${forms ? forms.length : 0} forms with email containing "mahesh" or "rumale"</h2>`;
+                
+                if (forms && forms.length > 0) {
+                    forms.forEach((form, index) => {
+                        html += `<div class="field-info">`;
+                        html += `<h3>Form #${index + 1}</h3>`;
+                        html += `<p><strong>Email:</strong> ${form.form_data?.email || 'Unknown'}</p>`;
+                        html += `<p><strong>Name:</strong> ${form.form_data?.first_name || ''} ${form.form_data?.last_name || ''}</p>`;
+                        html += `<p><strong>Submitted:</strong> ${new Date(form.created_at).toLocaleString()}</p>`;
+                        html += `<p><strong>Date of Birth:</strong> ${form.form_data?.date_of_birth || '<span class="missing">NOT FOUND</span>'}</p>`;
+                        html += '</div>';
+                    });
+                }
+                
+                html += '</div>';
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

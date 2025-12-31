@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Wallet Auth Fix</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            padding: 20px;
+            max-width: 1000px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        
+        .test-section {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        h1 {
+            color: #1a1a1a;
+            margin-bottom: 2rem;
+        }
+        
+        h2 {
+            color: #4a5568;
+            margin-bottom: 1rem;
+        }
+        
+        .test-card {
+            border: 2px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            background: #f7fafc;
+        }
+        
+        .test-card h3 {
+            margin-top: 0;
+            color: #2d3748;
+        }
+        
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            padding: 0.5rem 1rem;
+            cursor: pointer;
+            font-weight: 500;
+            margin-right: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+        
+        button:hover {
+            background: #5a5cb8;
+        }
+        
+        .result {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 14px;
+            white-space: pre-wrap;
+            overflow-x: auto;
+        }
+        
+        .result.success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #10b981;
+        }
+        
+        .result.error {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #ef4444;
+        }
+        
+        .result.info {
+            background: #e0e7ff;
+            color: #3730a3;
+            border: 1px solid #6366f1;
+        }
+        
+        input {
+            padding: 0.5rem;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            width: 200px;
+            margin-right: 0.5rem;
+        }
+        
+        .test-info {
+            background: #f0f9ff;
+            border: 1px solid #3182ce;
+            border-radius: 6px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            color: #2c5282;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔧 Wallet Authentication Fix Test Suite</h1>
+    
+    <div class="test-info">
+        <strong>Fix Summary:</strong>
+        <ul>
+            <li>✅ Fixed wallet-auth.js to query wallet_accounts by wallet_number</li>
+            <li>✅ Updated patient_wallet_summary view to include wallet_number</li>
+            <li>✅ Added security columns (pin_retry_count, locked_until, last_auth_at)</li>
+            <li>✅ Improved PIN error messages</li>
+            <li>✅ Created wallet_auth_attempts logging table</li>
+        </ul>
+    </div>
+    
+    <div class="test-section">
+        <h2>1. Database Verification</h2>
+        <button onclick="checkDatabaseTables()">Check Tables</button>
+        <button onclick="checkWalletAccounts()">Check Wallet Accounts</button>
+        <button onclick="checkPatientWalletSummary()">Check Patient Wallet Summary View</button>
+        <div id="dbResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>2. Wallet Authentication Tests</h2>
+        
+        <div class="test-card">
+            <h3>Test Silvio's Card (Hardcoded)</h3>
+            <button onclick="testAuth('6034710000008918', '1234')">✅ Correct PIN (1234)</button>
+            <button onclick="testAuth('6034710000008918', '9999')">❌ Wrong PIN (9999)</button>
+        </div>
+        
+        <div class="test-card">
+            <h3>Test Custom Card</h3>
+            <input type="text" id="customCard" placeholder="Card Number" value="">
+            <input type="password" id="customPin" placeholder="PIN" value="">
+            <button onclick="testCustomAuth()">Test Auth</button>
+        </div>
+        
+        <div id="authResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>3. Reserve Payment Quote Test</h2>
+        <button onclick="testQuote('6034710000008918', '1234', 100)">Test $1.00 Quote with Silvio's Card</button>
+        <div id="quoteResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <script>
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function showResult(elementId, content, type = 'info') {
+            const resultDiv = document.getElementById(elementId);
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result ' + type;
+            resultDiv.textContent = content;
+        }
+        
+        async function checkDatabaseTables() {
+            try {
+                // Check if wallet_accounts has new columns
+                const { data: columns, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('*')
+                    .limit(1);
+                
+                if (error) throw error;
+                
+                const columnNames = columns.length > 0 ? Object.keys(columns[0]) : [];
+                const hasSecurityColumns = [
+                    'pin_retry_count',
+                    'locked_until',
+                    'last_auth_at'
+                ].every(col => columnNames.includes(col));
+                
+                let result = 'Wallet Accounts Columns:\n' + columnNames.join(', ') + '\n\n';
+                result += hasSecurityColumns 
+                    ? '✅ Security columns are present!' 
+                    : '❌ Security columns are missing!';
+                
+                showResult('dbResult', result, hasSecurityColumns ? 'success' : 'error');
+            } catch (error) {
+                showResult('dbResult', 'Error checking tables: ' + error.message, 'error');
+            }
+        }
+        
+        async function checkWalletAccounts() {
+            try {
+                const { data, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('id, patient_id, wallet_number, wallet_status, pin_retry_count, locked_until')
+                    .not('wallet_number', 'is', null)
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                const result = 'Active Wallet Accounts:\n' + 
+                    JSON.stringify(data, null, 2);
+                
+                showResult('dbResult', result, 'info');
+            } catch (error) {
+                showResult('dbResult', 'Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function checkPatientWalletSummary() {
+            try {
+                const { data, error } = await supabase
+                    .from('patient_wallet_summary')
+                    .select('patient_name, wallet_number, wallet_status, wallet_total_display')
+                    .not('wallet_number', 'is', null)
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                const hasWalletNumber = data.length > 0 && 'wallet_number' in data[0];
+                
+                let result = 'Patient Wallet Summary View:\n' + 
+                    JSON.stringify(data, null, 2) + '\n\n';
+                result += hasWalletNumber 
+                    ? '✅ View includes wallet_number column!' 
+                    : '❌ View is missing wallet_number column!';
+                
+                showResult('dbResult', result, hasWalletNumber ? 'success' : 'info');
+            } catch (error) {
+                showResult('dbResult', 'Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function testAuth(walletNumber, pin) {
+            showResult('authResult', 'Testing authentication...', 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/wallet-auth', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        wallet_number: walletNumber,
+                        pin: pin
+                    })
+                });
+                
+                const result = await response.json();
+                
+                let output = `Status: ${response.status}\n\n`;
+                output += 'Response:\n' + JSON.stringify(result, null, 2);
+                
+                if (response.ok && result.success) {
+                    output += '\n\n✅ Authentication successful!';
+                    showResult('authResult', output, 'success');
+                } else {
+                    output += '\n\n❌ Authentication failed!';
+                    if (result.error_code) {
+                        output += '\nError Code: ' + result.error_code;
+                    }
+                    showResult('authResult', output, 'error');
+                }
+                
+            } catch (error) {
+                showResult('authResult', 'Network error: ' + error.message, 'error');
+            }
+        }
+        
+        function testCustomAuth() {
+            const card = document.getElementById('customCard').value;
+            const pin = document.getElementById('customPin').value;
+            
+            if (!card || !pin) {
+                showResult('authResult', 'Please enter both card number and PIN', 'error');
+                return;
+            }
+            
+            testAuth(card, pin);
+        }
+        
+        async function testQuote(walletNumber, pin, amountCents) {
+            showResult('quoteResult', 'Testing quote...', 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/pos-wallet-quote-v2', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        wallet_number: walletNumber,
+                        pin: pin,
+                        order_total_cents: amountCents,
+                        context: 'test'
+                    })
+                });
+                
+                const result = await response.json();
+                
+                let output = `Status: ${response.status}\n\n`;
+                output += 'Response:\n' + JSON.stringify(result, null, 2);
+                
+                if (response.ok && result.success) {
+                    output += '\n\n✅ Quote generated successfully!';
+                    showResult('quoteResult', output, 'success');
+                } else {
+                    output += '\n\n❌ Quote failed!';
+                    showResult('quoteResult', output, 'error');
+                }
+                
+            } catch (error) {
+                showResult('quoteResult', 'Network error: ' + error.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

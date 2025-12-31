@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Date Issue Checker</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .info { background: #f0f0f0; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .error { color: red; }
+        .success { color: green; }
+    </style>
+</head>
+<body>
+    <h1>Date Issue Diagnostic</h1>
+    
+    <div class="info">
+        <h3>Current Date/Time Information:</h3>
+        <div id="dateInfo"></div>
+    </div>
+    
+    <div class="info">
+        <h3>localStorage Date Keys:</h3>
+        <div id="storageInfo"></div>
+    </div>
+    
+    <div class="info">
+        <h3>allCheckins Dates:</h3>
+        <div id="checkinDates"></div>
+    </div>
+
+    <script>
+        // Show current date/time info
+        const now = new Date();
+        const dateInfo = document.getElementById('dateInfo');
+        dateInfo.innerHTML = `
+            <p><strong>Browser's current time:</strong> ${now.toString()}</p>
+            <p><strong>Local date (toLocaleDateString):</strong> ${now.toLocaleDateString()}</p>
+            <p><strong>Local date (en-CA):</strong> ${now.toLocaleDateString('en-CA')}</p>
+            <p><strong>ISO date:</strong> ${now.toISOString()}</p>
+            <p><strong>Date components:</strong></p>
+            <ul>
+                <li>Year: ${now.getFullYear()}</li>
+                <li>Month: ${now.getMonth() + 1} (${now.toLocaleString('default', { month: 'long' })})</li>
+                <li>Day: ${now.getDate()}</li>
+                <li>Day of week: ${now.toLocaleString('default', { weekday: 'long' })}</li>
+                <li>Hours: ${now.getHours()}</li>
+                <li>Minutes: ${now.getMinutes()}</li>
+                <li>Timezone offset: ${now.getTimezoneOffset()} minutes</li>
+            </ul>
+        `;
+        
+        // Check localStorage keys
+        const storageInfo = document.getElementById('storageInfo');
+        const datePattern = /\d{4}-\d{2}-\d{2}/;
+        const archiveKeys = [];
+        
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key && datePattern.test(key)) {
+                const dateMatch = key.match(datePattern)[0];
+                archiveKeys.push({ key, date: dateMatch });
+            }
+        }
+        
+        // Sort by date
+        archiveKeys.sort((a, b) => b.date.localeCompare(a.date));
+        
+        let storageHTML = '<ul>';
+        archiveKeys.forEach(item => {
+            const itemDate = new Date(item.date + 'T12:00:00'); // Use noon to avoid timezone issues
+            const isToday = item.date === now.toLocaleDateString('en-CA');
+            const isFuture = itemDate > now;
+            
+            storageHTML += `<li>
+                <strong>${item.key}</strong> - Date: ${item.date} 
+                ${isToday ? '<span class="success">(TODAY)</span>' : ''}
+                ${isFuture ? '<span class="error">(FUTURE DATE!)</span>' : ''}
+            </li>`;
+        });
+        storageHTML += '</ul>';
+        storageInfo.innerHTML = storageHTML;
+        
+        // Check allCheckins dates
+        const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+        const checkinDates = {};
+        
+        allCheckins.forEach(checkin => {
+            const date = checkin.dateIn || checkin.date_in;
+            if (date) {
+                checkinDates[date] = (checkinDates[date] || 0) + 1;
+            }
+        });
+        
+        const checkinDatesDiv = document.getElementById('checkinDates');
+        let checkinHTML = '<ul>';
+        Object.entries(checkinDates).sort((a, b) => b[0].localeCompare(a[0])).forEach(([date, count]) => {
+            const itemDate = new Date(date + 'T12:00:00');
+            const isToday = date === now.toLocaleDateString('en-CA');
+            const isFuture = itemDate > now;
+            
+            checkinHTML += `<li>
+                <strong>${date}</strong>: ${count} patients
+                ${isToday ? '<span class="success">(TODAY)</span>' : ''}
+                ${isFuture ? '<span class="error">(FUTURE DATE!)</span>' : ''}
+            </li>`;
+        });
+        checkinHTML += '</ul>';
+        checkinDatesDiv.innerHTML = checkinHTML;
+        
+        // Summary
+        const futureArchives = archiveKeys.filter(item => new Date(item.date + 'T12:00:00') > now);
+        if (futureArchives.length > 0) {
+            dateInfo.innerHTML += `<div class="error"><h3>⚠️ WARNING: Found ${futureArchives.length} archives with future dates!</h3></div>`;
+        }
+    </script>
+</body>
+</html>

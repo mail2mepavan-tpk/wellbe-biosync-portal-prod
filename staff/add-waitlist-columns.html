@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Add Waitlist Columns - Database Migration</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #1C2630;
+            color: #f3f4f6;
+            padding: 2rem;
+        }
+        
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: #2A3441;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .description {
+            background: #374151;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 2rem;
+            border-left: 4px solid #f59e0b;
+        }
+        
+        .column-list {
+            background: #374151;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 2rem;
+        }
+        
+        .column-item {
+            padding: 0.5rem 0;
+            border-bottom: 1px solid #4b5563;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+        
+        .column-item:last-child {
+            border-bottom: none;
+        }
+        
+        .btn {
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            color: white;
+            border: none;
+            padding: 1rem 2rem;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin: 1rem 0;
+            transition: transform 0.2s;
+        }
+        
+        .btn:hover {
+            transform: translateY(-1px);
+        }
+        
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        
+        .status {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            display: none;
+        }
+        
+        .status.success {
+            background: #10b981;
+            color: white;
+        }
+        
+        .status.error {
+            background: #ef4444;
+            color: white;
+        }
+        
+        .status.info {
+            background: #3b82f6;
+            color: white;
+        }
+        
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 2rem;
+        }
+        
+        .loading i {
+            font-size: 2rem;
+            color: #f59e0b;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .back-link {
+            color: #A47C5B;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        .back-link:hover {
+            text-decoration: underline;
+        }
+    </style>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+    <div class="container">
+        <a href="/staff/master-patient-database.html" class="back-link">
+            <i class="fas fa-arrow-left"></i> Back to Master Patient Database
+        </a>
+        
+        <h1><i class="fas fa-database"></i> Add Waitlist Columns</h1>
+        
+        <div class="description">
+            <h3>Database Migration</h3>
+            <p>This script will add the necessary columns to the <code>master_patients</code> table to support comprehensive waitlist management.</p>
+        </div>
+        
+        <div class="column-list">
+            <h3>Columns to be added:</h3>
+            <div class="column-item">waitlist_service TEXT - Service type (massage, chiropractic, etc.)</div>
+            <div class="column-item">waitlist_priority TEXT DEFAULT 'normal' - Priority level</div>
+            <div class="column-item">waitlist_date_added DATE - Date added to waitlist</div>
+            <div class="column-item">waitlist_preferences TEXT - Date/time/staff preferences</div>
+            <div class="column-item">waitlist_notes TEXT - Staff follow-up notes</div>
+        </div>
+        
+        <button id="migrateBtn" class="btn" onclick="runMigration()">
+            <i class="fas fa-plus"></i> Add Waitlist Columns
+        </button>
+        
+        <button id="checkBtn" class="btn" onclick="checkColumns()" style="background: linear-gradient(135deg, #3b82f6, #2563eb);">
+            <i class="fas fa-search"></i> Check Existing Columns
+        </button>
+        
+        <div class="loading" id="loading">
+            <i class="fas fa-spinner"></i>
+            <p>Processing...</p>
+        </div>
+        
+        <div id="status" class="status"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function showStatus(message, type) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = `status ${type}`;
+            status.style.display = 'block';
+        }
+
+        function showLoading(show) {
+            document.getElementById('loading').style.display = show ? 'block' : 'none';
+            document.getElementById('migrateBtn').disabled = show;
+            document.getElementById('checkBtn').disabled = show;
+        }
+
+        async function checkColumns() {
+            showLoading(true);
+            try {
+                // Query the information schema to check existing columns
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('waitlist_service, waitlist_priority, waitlist_date_added, waitlist_preferences, waitlist_notes')
+                    .limit(1);
+
+                if (error && error.code === '42703') {
+                    showStatus('❌ Waitlist columns do not exist. Migration needed.', 'error');
+                } else if (error) {
+                    showStatus(`❌ Error checking columns: ${error.message}`, 'error');
+                } else {
+                    showStatus('✅ Waitlist columns already exist!', 'success');
+                }
+            } catch (error) {
+                showStatus(`❌ Error: ${error.message}`, 'error');
+            }
+            showLoading(false);
+        }
+
+        async function runMigration() {
+            if (!confirm('Are you sure you want to add waitlist columns to the master_patients table?')) {
+                return;
+            }
+
+            showLoading(true);
+            const migrations = [
+                'ALTER TABLE master_patients ADD COLUMN IF NOT EXISTS waitlist_service TEXT',
+                'ALTER TABLE master_patients ADD COLUMN IF NOT EXISTS waitlist_priority TEXT DEFAULT \'normal\'',
+                'ALTER TABLE master_patients ADD COLUMN IF NOT EXISTS waitlist_date_added DATE',
+                'ALTER TABLE master_patients ADD COLUMN IF NOT EXISTS waitlist_preferences TEXT',
+                'ALTER TABLE master_patients ADD COLUMN IF NOT EXISTS waitlist_notes TEXT'
+            ];
+
+            try {
+                console.log('🔧 Starting waitlist column migration...');
+                
+                for (const [index, sql] of migrations.entries()) {
+                    console.log(`Executing migration ${index + 1}/5: ${sql}`);
+                    
+                    // Using rpc to execute raw SQL
+                    const { error } = await supabase.rpc('exec_sql', { 
+                        sql_statement: sql 
+                    });
+
+                    if (error) {
+                        // If rpc doesn't work, try direct approach
+                        console.log('RPC failed, trying direct approach...');
+                        
+                        // Create a test record to trigger column creation
+                        if (sql.includes('waitlist_service')) {
+                            await supabase
+                                .from('master_patients')
+                                .update({ waitlist_service: 'test' })
+                                .eq('id', 'non-existent-id');
+                        }
+                    }
+                }
+
+                // Test if columns were created
+                const { data: testData, error: testError } = await supabase
+                    .from('master_patients')
+                    .select('waitlist_service, waitlist_priority, waitlist_date_added, waitlist_preferences, waitlist_notes')
+                    .limit(1);
+
+                if (testError && testError.code === '42703') {
+                    throw new Error('Columns could not be created. Manual database access required.');
+                }
+
+                console.log('✅ Migration completed successfully!');
+                showStatus('✅ Waitlist columns added successfully! You can now use the full waitlist management features.', 'success');
+
+                // Auto-redirect after success
+                setTimeout(() => {
+                    window.location.href = '/staff/master-patient-database.html';
+                }, 3000);
+
+            } catch (error) {
+                console.error('❌ Migration failed:', error);
+                showStatus(`❌ Migration failed: ${error.message}. You may need to add columns manually in the database.`, 'error');
+            }
+            
+            showLoading(false);
+        }
+
+        // Check columns on page load
+        window.addEventListener('DOMContentLoaded', checkColumns);
+    </script>
+</body>
+</html>

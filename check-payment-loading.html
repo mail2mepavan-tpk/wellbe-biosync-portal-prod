@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Check Payment Loading</title>
+    <style>
+        body { font-family: Arial; margin: 20px; }
+        table { border-collapse: collapse; width: 100%; margin: 20px 0; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #f4f4f4; }
+        .found { color: green; font-weight: bold; }
+        .missing { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>Payment Data Check - Archive Viewer Loading</h1>
+    <div id="output"></div>
+
+    <script>
+        // Simulate exactly what Archive Viewer does
+        const dateKey = '2025-07-24';
+        const accountingArchiveKey = `accounting_archive_${dateKey}`;
+        const accountingArchiveData = localStorage.getItem(accountingArchiveKey);
+        
+        let html = '<h2>Step 1: Load accounting_archive_2025-07-24</h2>';
+        
+        if (accountingArchiveData) {
+            const parsed = JSON.parse(accountingArchiveData);
+            html += '<p class="found">✅ Found archive data</p>';
+            
+            if (parsed.checkins && parsed.checkins.length > 0) {
+                html += `<p>Found ${parsed.checkins.length} checkins</p>`;
+                
+                // Convert exactly like Archive Viewer does
+                html += '<h2>Step 2: Convert Data (like Archive Viewer)</h2>';
+                html += '<table><tr><th>Original Name</th><th>Converted Name</th><th>Original payment_method</th><th>Converted payment_method</th></tr>';
+                
+                const converted = parsed.checkins.map((c, index) => {
+                    const patientRecord = {
+                        id: c.id || `${dateKey}_acc_${index}`,
+                        name: c.patient_name || c.name || '',
+                        phone: c.phone || '',
+                        dateIn: dateKey,
+                        timeIn: c.check_in_time || c.timeIn || '',
+                        firstVisit: c.is_new_patient ? 'YES' : 'NO',
+                        reason: c.services && c.services[0] || c.reason || '',
+                        subReason: c.services && c.services[1] || c.service2 || '-',
+                        status: 'completed',
+                        location: parsed.location_name || c.location || 'Unknown',
+                        // Include financial data if available
+                        payment_method: c.payment_method || null,
+                        practitioner_assignments: c.practitioner_assignments || {},
+                        service_amounts: c.service_amounts || {},
+                        service_tips: c.service_tips || {},
+                        source: 'accounting_archive'
+                    };
+                    
+                    html += '<tr>';
+                    html += `<td>${c.name}</td>`;
+                    html += `<td>${patientRecord.name}</td>`;
+                    html += `<td class="${c.payment_method ? 'found' : 'missing'}">${c.payment_method || 'MISSING'}</td>`;
+                    html += `<td class="${patientRecord.payment_method ? 'found' : 'missing'}">${patientRecord.payment_method || 'NULL'}</td>`;
+                    html += '</tr>';
+                    
+                    return patientRecord;
+                });
+                
+                html += '</table>';
+                
+                // Count payment methods like Archive Viewer
+                html += '<h2>Step 3: Count Payment Methods</h2>';
+                const paymentStats = {};
+                converted.forEach(patient => {
+                    const payment = patient.payment_method || 'Not Recorded';
+                    paymentStats[payment] = (paymentStats[payment] || 0) + 1;
+                });
+                
+                html += '<table><tr><th>Payment Method</th><th>Count</th></tr>';
+                Object.entries(paymentStats).forEach(([payment, count]) => {
+                    html += `<tr><td>${payment}</td><td>${count}</td></tr>`;
+                });
+                html += '</table>';
+            }
+        } else {
+            html += '<p class="missing">❌ No archive data found</p>';
+        }
+        
+        document.getElementById('output').innerHTML = html;
+    </script>
+</body>
+</html>

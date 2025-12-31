@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Find TES Everywhere</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/bewell-config.js"></script>
+</head>
+<body>
+    <h1>Find TES in All Storage Locations</h1>
+    <button onclick="findTES()" style="padding: 20px; font-size: 18px; background: #2196F3; color: white; border: none; border-radius: 5px;">Search for TES</button>
+    <div id="results" style="margin-top: 20px; font-family: monospace; white-space: pre-wrap;"></div>
+
+    <script>
+        async function findTES() {
+            const results = document.getElementById('results');
+            results.innerHTML = '🔍 Searching for TES in all locations...\n\n';
+            
+            const tesId = '1754508846866';
+            const locations = {
+                localStorage: [],
+                supabase: []
+            };
+            
+            // Check all localStorage keys
+            results.innerHTML += '📂 Checking localStorage...\n';
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                const value = localStorage.getItem(key);
+                
+                try {
+                    // Check if value contains TES ID or name
+                    if (value && (value.includes(tesId) || value.toLowerCase().includes('tes'))) {
+                        // Try to parse and provide more details
+                        try {
+                            const data = JSON.parse(value);
+                            if (Array.isArray(data)) {
+                                const tesItems = data.filter(item => 
+                                    (item.id === tesId) || 
+                                    (item.name && item.name.toLowerCase().includes('tes'))
+                                );
+                                if (tesItems.length > 0) {
+                                    locations.localStorage.push({
+                                        key: key,
+                                        count: tesItems.length,
+                                        items: tesItems
+                                    });
+                                    results.innerHTML += `✅ Found ${tesItems.length} TES in ${key}\n`;
+                                    tesItems.forEach(item => {
+                                        results.innerHTML += `   - ID: ${item.id}, Name: ${item.name}, Location: ${item.location}\n`;
+                                    });
+                                }
+                            } else if (typeof data === 'object' && data !== null) {
+                                if (data.id === tesId || (data.name && data.name.toLowerCase().includes('tes'))) {
+                                    locations.localStorage.push({
+                                        key: key,
+                                        count: 1,
+                                        items: [data]
+                                    });
+                                    results.innerHTML += `✅ Found TES object in ${key}\n`;
+                                    results.innerHTML += `   - ID: ${data.id}, Name: ${data.name}\n`;
+                                }
+                            }
+                        } catch (e) {
+                            // Not JSON, but contains TES
+                            locations.localStorage.push({
+                                key: key,
+                                count: 1,
+                                items: [{raw: value.substring(0, 100) + '...'}]
+                            });
+                            results.innerHTML += `✅ Found TES string in ${key} (non-JSON)\n`;
+                        }
+                    }
+                } catch (e) {
+                    console.error('Error checking key:', key, e);
+                }
+            }
+            
+            // Check specific keys that might be missed
+            results.innerHTML += '\n📂 Checking specific storage keys...\n';
+            const specificKeys = [
+                'allCheckins',
+                'patientCheckins',
+                'patientCheckins_Birmingham',
+                'patientCheckins_Berkley', 
+                'patientCheckins_UWM',
+                'checkins_Birmingham_' + new Date().toISOString().split('T')[0],
+                'checkins_Berkley_' + new Date().toISOString().split('T')[0],
+                'checkins_UWM_' + new Date().toISOString().split('T')[0]
+            ];
+            
+            specificKeys.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data && !locations.localStorage.some(loc => loc.key === key)) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        if (Array.isArray(parsed)) {
+                            const tesItems = parsed.filter(item => 
+                                (item.id === tesId) || 
+                                (item.name && item.name.toLowerCase().includes('tes'))
+                            );
+                            if (tesItems.length > 0) {
+                                results.innerHTML += `✅ Found ${tesItems.length} TES in ${key}\n`;
+                            }
+                        }
+                    } catch (e) {}
+                }
+            });
+            
+            // Check Supabase
+            results.innerHTML += '\n☁️ Checking Supabase cloud database...\n';
+            try {
+                const supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                // Search by ID
+                const { data: byId, error: idError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('id', tesId);
+                
+                if (!idError && byId && byId.length > 0) {
+                    locations.supabase.push(...byId);
+                    results.innerHTML += `✅ Found ${byId.length} TES by ID in Supabase\n`;
+                    byId.forEach(item => {
+                        results.innerHTML += `   - ${item.name} at ${item.location} on ${item.date_in}\n`;
+                    });
+                }
+                
+                // Search by name
+                const { data: byName, error: nameError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .ilike('name', '%tes%');
+                
+                if (!nameError && byName && byName.length > 0) {
+                    const newItems = byName.filter(item => 
+                        !locations.supabase.some(existing => existing.id === item.id)
+                    );
+                    if (newItems.length > 0) {
+                        locations.supabase.push(...newItems);
+                        results.innerHTML += `✅ Found ${newItems.length} additional TES by name in Supabase\n`;
+                        newItems.forEach(item => {
+                            results.innerHTML += `   - ${item.name} (ID: ${item.id}) at ${item.location}\n`;
+                        });
+                    }
+                }
+            } catch (e) {
+                results.innerHTML += `❌ Error checking Supabase: ${e.message}\n`;
+            }
+            
+            // Summary
+            results.innerHTML += '\n📊 SUMMARY:\n';
+            results.innerHTML += `localStorage: ${locations.localStorage.length} keys contain TES\n`;
+            results.innerHTML += `Supabase: ${locations.supabase.length} TES records found\n`;
+            
+            // Check deleted lists
+            results.innerHTML += '\n🗑️ Checking deletion status...\n';
+            const deletedPatients = JSON.parse(localStorage.getItem('deletedPatients') || '[]');
+            const deletedToday = JSON.parse(localStorage.getItem('deletedToday') || '[]');
+            
+            if (deletedPatients.includes(tesId)) {
+                results.innerHTML += '✅ TES is in deletedPatients list\n';
+            } else {
+                results.innerHTML += '❌ TES is NOT in deletedPatients list\n';
+            }
+            
+            if (deletedToday.includes(tesId)) {
+                results.innerHTML += '✅ TES is in deletedToday list\n';
+            } else {
+                results.innerHTML += '❌ TES is NOT in deletedToday list\n';
+            }
+            
+            // Recommendations
+            results.innerHTML += '\n💡 RECOMMENDATIONS:\n';
+            if (locations.localStorage.length > 0) {
+                results.innerHTML += '1. TES is still in localStorage - needs removal\n';
+            }
+            if (locations.supabase.length > 0) {
+                results.innerHTML += '2. TES is still in Supabase - needs cloud deletion\n';
+            }
+            if (!deletedPatients.includes(tesId) || !deletedToday.includes(tesId)) {
+                results.innerHTML += '3. TES is not properly marked as deleted\n';
+            }
+        }
+    </script>
+</body>
+</html>

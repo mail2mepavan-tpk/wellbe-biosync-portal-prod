@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug POS Thermal Printing</title>
+    <script src="../js/star-webprnt-loader.js?v=20251105-1400-browser-compat"></script>
+    <script src="../js/star-bluetooth-direct.js?v=20251105-1400-browser-compat"></script>
+    <script src="../js/star-thermal-printer.js?v=20251105-1400-browser-compat"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 2rem;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .test-section {
+            margin: 2rem 0;
+            padding: 1rem;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 1rem 2rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            margin: 0.5rem;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success { background: #28a745; }
+        .warning { background: #ffc107; color: #212529; }
+        .error { background: #dc3545; }
+        #output {
+            background: #f8f9fa;
+            padding: 1rem;
+            border-radius: 6px;
+            margin: 1rem 0;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>🖨️ Debug POS Thermal Printing</h1>
+    <p>This page helps debug why thermal printing isn't working from the POS system.</p>
+
+    <div class="test-section">
+        <h3>1. Service Status Check</h3>
+        <button onclick="checkThermalPrinterService()">Check Thermal Printer Service</button>
+        <div id="service-status"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>2. Simulate POS Order</h3>
+        <button onclick="simulatePOSOrder()" class="success">🛒 Simulate Complete POS Order</button>
+        <div id="pos-simulation"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>3. Direct Receipt Test</h3>
+        <button onclick="testDirectReceipt()" class="warning">📄 Test printReceiptIfAvailable Function</button>
+        <div id="direct-test"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>4. Browser Compatibility</h3>
+        <button onclick="checkBrowserCompat()">Check Browser Compatibility</button>
+        <div id="browser-compat"></div>
+    </div>
+
+    <div id="output"></div>
+
+    <script>
+        function log(message) {
+            const output = document.getElementById('output');
+            const timestamp = new Date().toLocaleTimeString();
+            output.textContent += `[${timestamp}] ${message}\n`;
+            console.log(message);
+            output.scrollTop = output.scrollHeight;
+        }
+
+        function checkThermalPrinterService() {
+            const statusDiv = document.getElementById('service-status');
+            
+            log('🔍 Checking thermal printer service...');
+            
+            if (typeof window.thermalPrinter === 'undefined') {
+                statusDiv.innerHTML = '<p style="color: red;">❌ window.thermalPrinter is undefined</p>';
+                log('❌ window.thermalPrinter is undefined');
+                return;
+            }
+
+            const printer = window.thermalPrinter;
+            const config = printer.getConfiguration();
+            
+            statusDiv.innerHTML = `
+                <div style="background: #f8f9fa; padding: 1rem; border-radius: 6px;">
+                    <p><strong>Service Available:</strong> ${printer.isAvailable ? '✅ Yes' : '❌ No'}</p>
+                    <p><strong>Current Location:</strong> ${config.currentLocation || 'Unknown'}</p>
+                    <p><strong>Initialized:</strong> ${config.isInitialized ? '✅ Yes' : '❌ No'}</p>
+                    <p><strong>Fallback Mode:</strong> ${printer.fallbackMode ? '✅ Yes' : '❌ No'}</p>
+                    <p><strong>Connected Printers:</strong> ${config.connectedPrinters.join(', ') || 'None'}</p>
+                    <p><strong>Printer Configs:</strong></p>
+                    <pre style="font-size: 0.8rem;">${JSON.stringify(config.printerConfigs, null, 2)}</pre>
+                </div>
+            `;
+            
+            log(`✅ Service Status: Available=${printer.isAvailable}, Location=${config.currentLocation}, Initialized=${config.isInitialized}`);
+        }
+
+        async function simulatePOSOrder() {
+            const simDiv = document.getElementById('pos-simulation');
+            
+            try {
+                log('🛒 Simulating complete POS order...');
+                simDiv.innerHTML = '<p>⏳ Simulating POS order with payment...</p>';
+                
+                // Create a realistic order object like the POS would
+                const mockOrder = {
+                    id: 'SIM-' + Date.now(),
+                    order_number: 'SIM-' + Date.now(),
+                    customer_name: 'Debug Customer',
+                    items: [
+                        {
+                            name: 'Test Smoothie',
+                            quantity: 1,
+                            price: 8.99,
+                            total_price: 8.99
+                        },
+                        {
+                            name: 'Protein Bowl',
+                            quantity: 1,
+                            price: 12.50,
+                            total_price: 12.50,
+                            modifiers: [
+                                { name: 'Extra Chicken', price: 3.00 }
+                            ]
+                        }
+                    ],
+                    subtotal: 21.49,
+                    subtotal_cents: 2149,
+                    tax: 1.72,
+                    tax_cents: 172,
+                    total: 23.21,
+                    total_cents: 2321
+                };
+
+                // Create mock payment intent like Stripe would
+                const mockPaymentIntent = {
+                    id: 'pi_test_' + Date.now(),
+                    status: 'succeeded',
+                    payment_method: {
+                        type: 'card'
+                    }
+                };
+
+                log(`🖨️ Attempting to print receipt for order: ${mockOrder.id}`);
+                
+                // Call the same function the POS uses
+                const result = await printReceiptIfAvailable(mockOrder, mockPaymentIntent);
+                
+                if (result.success) {
+                    simDiv.innerHTML = '<p style="color: green;">✅ POS order simulation successful! Receipt should have printed.</p>';
+                    log('✅ POS simulation completed successfully');
+                } else {
+                    simDiv.innerHTML = `<p style="color: orange;">⚠️ POS simulation completed but printing failed: ${result.error || result.reason}</p>`;
+                    log(`⚠️ POS simulation printing failed: ${result.error || result.reason}`);
+                }
+            } catch (error) {
+                simDiv.innerHTML = `<p style="color: red;">❌ POS simulation error: ${error.message}</p>`;
+                log(`❌ POS simulation error: ${error.message}`);
+            }
+        }
+
+        async function testDirectReceipt() {
+            const testDiv = document.getElementById('direct-test');
+            
+            if (!window.thermalPrinter) {
+                testDiv.innerHTML = '<p style="color: red;">❌ Thermal printer service not available</p>';
+                return;
+            }
+
+            try {
+                log('📄 Testing direct receipt printing...');
+                testDiv.innerHTML = '<p>⏳ Testing direct thermal receipt...</p>';
+                
+                const testOrder = {
+                    id: 'DIRECT-TEST-' + Date.now(),
+                    customer_name: 'Direct Test Customer',
+                    items: [
+                        {
+                            name: 'Test Receipt Item',
+                            quantity: 1,
+                            price: 5.99
+                        }
+                    ],
+                    subtotal: 5.99,
+                    tax: 0.48,
+                    total: 6.47
+                };
+
+                const testPayment = {
+                    payment_method: 'Test Payment',
+                    payment_status: 'succeeded',
+                    payment_intent_id: 'pi_direct_test_123'
+                };
+
+                const result = await window.thermalPrinter.printOrderReceipt(testOrder, testPayment);
+                
+                if (result.success) {
+                    testDiv.innerHTML = '<p style="color: green;">✅ Direct receipt test successful!</p>';
+                    log('✅ Direct receipt test completed successfully');
+                } else {
+                    testDiv.innerHTML = `<p style="color: orange;">⚠️ Direct receipt test failed: ${result.error || result.reason}</p>`;
+                    log(`⚠️ Direct receipt test failed: ${result.error || result.reason}`);
+                }
+            } catch (error) {
+                testDiv.innerHTML = `<p style="color: red;">❌ Direct receipt test error: ${error.message}</p>`;
+                log(`❌ Direct receipt test error: ${error.message}`);
+            }
+        }
+
+        function checkBrowserCompat() {
+            const compatDiv = document.getElementById('browser-compat');
+            
+            log('🔍 Checking browser compatibility...');
+            
+            const userAgent = navigator.userAgent;
+            const browserName = getBrowserName();
+            const bluetoothSupported = 'bluetooth' in navigator;
+            const isHttps = location.protocol === 'https:' || location.hostname === 'localhost';
+            
+            compatDiv.innerHTML = `
+                <div style="background: #f8f9fa; padding: 1rem; border-radius: 6px;">
+                    <p><strong>Browser:</strong> ${browserName}</p>
+                    <p><strong>Web Bluetooth API:</strong> ${bluetoothSupported ? '✅ Supported' : '❌ Not Supported'}</p>
+                    <p><strong>HTTPS/Localhost:</strong> ${isHttps ? '✅ Yes' : '❌ No'}</p>
+                    <p><strong>User Agent:</strong> <small>${userAgent}</small></p>
+                    <p><strong>Direct Bluetooth Available:</strong> ${bluetoothSupported && isHttps ? '✅ Yes' : '❌ No'}</p>
+                </div>
+            `;
+            
+            log(`🌐 Browser: ${browserName}, Bluetooth: ${bluetoothSupported}, HTTPS: ${isHttps}`);
+        }
+
+        function getBrowserName() {
+            const userAgent = navigator.userAgent;
+            if (userAgent.includes('Chrome')) return 'Chrome';
+            if (userAgent.includes('Firefox')) return 'Firefox';
+            if (userAgent.includes('Safari') && !userAgent.includes('Chrome')) return 'Safari';
+            if (userAgent.includes('Edge')) return 'Edge';
+            if (userAgent.includes('Opera')) return 'Opera';
+            return 'Unknown';
+        }
+
+        // Copy the printReceiptIfAvailable function from POS for testing
+        async function printReceiptIfAvailable(order, paymentIntent) {
+            try {
+                // Check if thermal printer service is available
+                if (!window.thermalPrinter) {
+                    console.log('🖨️ Thermal printer service not available');
+                    return { success: false, reason: 'service_not_available' };
+                }
+
+                // Prepare order data for printing
+                const orderData = {
+                    id: order.id || order.order_number,
+                    customer_name: order.customer_name || 'Staff Order',
+                    items: order.items || [],
+                    subtotal: order.subtotal_cents ? (order.subtotal_cents / 100) : order.subtotal,
+                    tax: order.tax_cents ? (order.tax_cents / 100) : order.tax,
+                    total: order.total_cents ? (order.total_cents / 100) : order.total
+                };
+
+                // Prepare payment data
+                const paymentData = {
+                    payment_intent_id: paymentIntent?.id,
+                    payment_status: paymentIntent?.status || 'succeeded',
+                    payment_method: paymentIntent?.payment_method?.type || 'card'
+                };
+
+                console.log('🖨️ Attempting to print receipt for order:', orderData.id);
+
+                // Attempt to print receipt
+                const printResult = await window.thermalPrinter.printOrderReceipt(orderData, paymentData);
+
+                if (printResult.success) {
+                    console.log('✅ Receipt printed successfully');
+                } else if (printResult.reason === 'printer_not_available') {
+                    console.log('🖨️ Thermal printer not available, continuing without receipt');
+                } else {
+                    console.warn('⚠️ Receipt printing failed:', printResult.error);
+                }
+
+                return printResult;
+
+            } catch (error) {
+                console.error('❌ Thermal printer error:', error);
+                return { success: false, error: error.message };
+            }
+        }
+
+        // Initialize when page loads
+        window.addEventListener('load', () => {
+            log('🚀 Debug page loaded');
+            log('⏳ Waiting for thermal printer service to initialize...');
+            
+            // Check service after a short delay
+            setTimeout(() => {
+                checkThermalPrinterService();
+                checkBrowserCompat();
+            }, 2000);
+        });
+    </script>
+</body>
+</html>

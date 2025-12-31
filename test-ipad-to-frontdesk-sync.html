@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test iPad to Front Desk Sync</title>
+    <style>
+        body {
+            font-family: -apple-system, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .test-section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        h2 { color: #666; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #0056b3; }
+        .success { color: green; }
+        .error { color: red; }
+        .info { color: blue; }
+        .log {
+            background: #f8f9fa;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            font-family: monospace;
+            white-space: pre-wrap;
+        }
+        .status-box {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            border: 2px solid;
+        }
+        .status-box.success { border-color: green; background: #d4edda; }
+        .status-box.error { border-color: red; background: #f8d7da; }
+        .status-box.info { border-color: blue; background: #d1ecf1; }
+    </style>
+</head>
+<body>
+    <h1>iPad to Front Desk Sync Test</h1>
+    
+    <div class="test-section">
+        <h2>1. Simulate iPad Check-in</h2>
+        <p>This will save a check-in to Supabase cloud (like the iPad does)</p>
+        <button onclick="simulateIpadCheckin()">Create iPad Check-in</button>
+        <div id="ipadResult"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>2. Check Cloud for New Check-ins</h2>
+        <p>This simulates what the front desk does when checking for new checkins</p>
+        <button onclick="checkCloudForNewCheckins()">Check Cloud</button>
+        <div id="cloudResult"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>3. Local Storage Status</h2>
+        <button onclick="checkLocalStorage()">Check Local Storage</button>
+        <div id="localResult"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>4. Complete Sync Test</h2>
+        <p>Runs a full sync test: creates check-in → waits → checks cloud → verifies local</p>
+        <button onclick="runFullSyncTest()">Run Full Test</button>
+        <div id="fullTestResult"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const FUNCTION_URL = '/.netlify/functions/checkin-sync-supabase';
+        
+        async function simulateIpadCheckin() {
+            const resultDiv = document.getElementById('ipadResult');
+            resultDiv.innerHTML = '<div class="info log">Creating iPad check-in...</div>';
+            
+            const testCheckin = {
+                id: `test_${Date.now()}`,
+                name: `Test Patient ${new Date().toLocaleTimeString()}`,
+                phone: '(555) 123-4567',
+                firstVisit: 'NO',
+                reason: 'Chiropractic',
+                subReason: 'Test sync',
+                dateIn: new Date().toLocaleDateString('en-CA'),
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+                source: 'iPad Kiosk',
+                location: 'Birmingham',
+                status: 'waiting',
+                timestamp: new Date().toISOString()
+            };
+            
+            try {
+                const response = await fetch(FUNCTION_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(testCheckin)
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    resultDiv.innerHTML += `
+                        <div class="status-box success">
+                            <strong>✅ SUCCESS:</strong> Check-in saved to cloud
+                            <div class="log">ID: ${result.id}
+Name: ${testCheckin.name}
+Time: ${testCheckin.timeIn}
+Location: ${testCheckin.location}</div>
+                        </div>
+                    `;
+                    
+                    // Store the ID for later verification
+                    window.lastTestCheckinId = result.id;
+                } else {
+                    resultDiv.innerHTML += `<div class="status-box error">❌ ERROR: ${result.error}</div>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML += `<div class="status-box error">❌ ERROR: ${error.message}</div>`;
+            }
+        }
+        
+        async function checkCloudForNewCheckins() {
+            const resultDiv = document.getElementById('cloudResult');
+            resultDiv.innerHTML = '<div class="info log">Checking cloud for today\'s check-ins...</div>';
+            
+            const today = new Date().toLocaleDateString('en-CA');
+            const location = 'Birmingham';
+            
+            try {
+                const response = await fetch(`${FUNCTION_URL}?date=${today}&location=${location}`);
+                const result = await response.json();
+                
+                if (result.success && result.checkins) {
+                    resultDiv.innerHTML += `
+                        <div class="status-box info">
+                            <strong>📋 Found ${result.checkins.length} check-ins in cloud</strong>
+                        </div>
+                    `;
+                    
+                    // Show recent checkins
+                    const recentCheckins = result.checkins.slice(-5);
+                    recentCheckins.forEach(checkin => {
+                        const isTestCheckin = window.lastTestCheckinId && checkin.id === window.lastTestCheckinId;
+                        resultDiv.innerHTML += `
+                            <div class="log ${isTestCheckin ? 'success' : ''}">
+${isTestCheckin ? '➡️ ' : ''}${checkin.name} - ${checkin.timeIn} - ${checkin.location} - ${checkin.status}
+                            </div>
+                        `;
+                    });
+                    
+                    if (window.lastTestCheckinId) {
+                        const found = result.checkins.find(c => c.id === window.lastTestCheckinId);
+                        if (found) {
+                            resultDiv.innerHTML += '<div class="status-box success">✅ Test check-in found in cloud!</div>';
+                        } else {
+                            resultDiv.innerHTML += '<div class="status-box error">❌ Test check-in NOT found in cloud</div>';
+                        }
+                    }
+                } else {
+                    resultDiv.innerHTML += `<div class="status-box error">No check-ins found or error: ${result.error}</div>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML += `<div class="status-box error">❌ ERROR: ${error.message}</div>`;
+            }
+        }
+        
+        function checkLocalStorage() {
+            const resultDiv = document.getElementById('localResult');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            const todayCheckins = allCheckins.filter(c => c.dateIn === today);
+            
+            resultDiv.innerHTML = `
+                <div class="status-box info">
+                    <strong>Local Storage Status:</strong>
+                    <div class="log">Total check-ins: ${allCheckins.length}
+Today's check-ins: ${todayCheckins.length}
+Dashboard Location: ${localStorage.getItem('dashboardLocation') || 'Not set'}
+Cloud Sync Disabled: ${localStorage.getItem('DISABLE_CLOUD_SYNC') || 'false'}</div>
+                </div>
+            `;
+            
+            if (todayCheckins.length > 0) {
+                resultDiv.innerHTML += '<div class="log"><strong>Recent Local Check-ins:</strong></div>';
+                todayCheckins.slice(-3).forEach(checkin => {
+                    resultDiv.innerHTML += `<div class="log">${checkin.name} - ${checkin.timeIn} - ${checkin.location}</div>`;
+                });
+            }
+        }
+        
+        async function runFullSyncTest() {
+            const resultDiv = document.getElementById('fullTestResult');
+            resultDiv.innerHTML = '<div class="info log">Starting full sync test...</div>';
+            
+            // Step 1: Create check-in
+            resultDiv.innerHTML += '<div class="log">Step 1: Creating iPad check-in...</div>';
+            await simulateIpadCheckin();
+            
+            // Step 2: Wait a moment
+            resultDiv.innerHTML += '<div class="log">Step 2: Waiting 2 seconds...</div>';
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            
+            // Step 3: Check cloud
+            resultDiv.innerHTML += '<div class="log">Step 3: Checking cloud for new check-ins...</div>';
+            await checkCloudForNewCheckins();
+            
+            // Step 4: Simulate front desk sync
+            resultDiv.innerHTML += '<div class="log">Step 4: Simulating front desk sync logic...</div>';
+            
+            const currentCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const beforeCount = currentCheckins.length;
+            
+            try {
+                const today = new Date().toLocaleDateString('en-CA');
+                const response = await fetch(`${FUNCTION_URL}?date=${today}&location=Birmingham`);
+                const data = await response.json();
+                
+                if (data.success && data.checkins) {
+                    let newCheckinsAdded = 0;
+                    
+                    data.checkins.forEach(cloudCheckin => {
+                        if (!currentCheckins.find(c => c.id === cloudCheckin.id)) {
+                            currentCheckins.push(cloudCheckin);
+                            newCheckinsAdded++;
+                            console.log('➕ New check-in from cloud:', cloudCheckin.name);
+                        }
+                    });
+                    
+                    if (newCheckinsAdded > 0) {
+                        localStorage.setItem('allCheckins', JSON.stringify(currentCheckins));
+                        resultDiv.innerHTML += `
+                            <div class="status-box success">
+                                ✅ Sync successful! Added ${newCheckinsAdded} new check-ins to local storage
+                                <div class="log">Before: ${beforeCount} check-ins
+After: ${currentCheckins.length} check-ins</div>
+                            </div>
+                        `;
+                    } else {
+                        resultDiv.innerHTML += '<div class="status-box info">No new check-ins to sync (all already in local storage)</div>';
+                    }
+                }
+            } catch (error) {
+                resultDiv.innerHTML += `<div class="status-box error">❌ Sync error: ${error.message}</div>`;
+            }
+            
+            // Step 5: Verify
+            resultDiv.innerHTML += '<div class="log">Step 5: Final verification...</div>';
+            checkLocalStorage();
+        }
+        
+        // Initial check on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkLocalStorage();
+        });
+    </script>
+</body>
+</html>

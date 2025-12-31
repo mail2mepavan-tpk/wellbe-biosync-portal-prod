@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Master Patient Lookup Test</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f8f9fa;
+        }
+        
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #3E5B3D;
+            margin-bottom: 30px;
+        }
+        
+        .test-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+        }
+        
+        .test-section h3 {
+            color: #374151;
+            margin-bottom: 15px;
+        }
+        
+        input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            font-size: 16px;
+            margin-bottom: 15px;
+        }
+        
+        button {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        
+        button:hover {
+            background: #2c4a2c;
+        }
+        
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 6px;
+            white-space: pre-wrap;
+            font-family: 'Monaco', 'Consolas', monospace;
+            font-size: 14px;
+        }
+        
+        .success {
+            background: #d1fae5;
+            border: 1px solid #10b981;
+            color: #065f46;
+        }
+        
+        .error {
+            background: #fee2e2;
+            border: 1px solid #ef4444;
+            color: #991b1b;
+        }
+        
+        .info {
+            background: #dbeafe;
+            border: 1px solid #3b82f6;
+            color: #1e40af;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Master Patient Database Lookup Test</h1>
+        <p>This tool tests the master patient lookup functionality that's integrated into the check-in system.</p>
+        
+        <div class="test-section">
+            <h3>Test Phone Number Lookup</h3>
+            <p>Enter a phone number to test if it exists in the master patient database:</p>
+            <input type="tel" id="phoneInput" placeholder="Enter phone number (e.g., 248-555-0123)" />
+            <button onclick="testPhoneLookup()">Test Phone Lookup</button>
+            <div id="phoneResult"></div>
+        </div>
+        
+        <div class="test-section">
+            <h3>Test Email Lookup</h3>
+            <p>Enter an email to test if it exists in the master patient database:</p>
+            <input type="email" id="emailInput" placeholder="Enter email address" />
+            <button onclick="testEmailLookup()">Test Email Lookup</button>
+            <div id="emailResult"></div>
+        </div>
+        
+        <div class="test-section">
+            <h3>Test Client ID Lookup</h3>
+            <p>Enter a client ID to test if it exists in the master patient database:</p>
+            <input type="text" id="clientIdInput" placeholder="Enter client ID (e.g., BW-2025-001)" />
+            <button onclick="testClientIdLookup()">Test Client ID Lookup</button>
+            <div id="clientIdResult"></div>
+        </div>
+        
+        <div class="test-section">
+            <h3>System Status</h3>
+            <button onclick="checkSystemStatus()">Check System Status</button>
+            <div id="statusResult"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize patient lookup (same as production check-in)
+        class PatientLookupIntegration {
+            constructor() {
+                this.apiEndpoint = '/.netlify/functions/patient-lookup';
+                this.cache = new Map();
+                this.cacheTimeout = 5 * 60 * 1000; // 5 minutes
+            }
+
+            async lookupPatient(identifier) {
+                if (!identifier) return null;
+
+                const cacheKey = identifier.toLowerCase();
+                const cached = this.cache.get(cacheKey);
+                if (cached && cached.timestamp > Date.now() - this.cacheTimeout) {
+                    console.log('Cache hit:', cacheKey);
+                    return cached.data;
+                }
+
+                try {
+                    const response = await fetch(this.apiEndpoint, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({ identifier })
+                    });
+
+                    if (!response.ok) {
+                        if (response.status === 404) {
+                            return null;
+                        }
+                        throw new Error(`Lookup failed: ${response.status} ${response.statusText}`);
+                    }
+
+                    const result = await response.json();
+                    
+                    if (result.success && result.patient) {
+                        this.cache.set(cacheKey, {
+                            data: result.patient,
+                            timestamp: Date.now()
+                        });
+                        return result.patient;
+                    }
+                    
+                    return null;
+                } catch (error) {
+                    console.error('Patient lookup error:', error);
+                    throw error;
+                }
+            }
+        }
+
+        const patientLookup = new PatientLookupIntegration();
+
+        async function testPhoneLookup() {
+            const phone = document.getElementById('phoneInput').value.trim();
+            const resultEl = document.getElementById('phoneResult');
+            
+            if (!phone) {
+                showResult(resultEl, 'Please enter a phone number', 'error');
+                return;
+            }
+
+            showResult(resultEl, 'Testing phone lookup...', 'info');
+
+            try {
+                const result = await patientLookup.lookupPatient(phone);
+                
+                if (result) {
+                    showResult(resultEl, `SUCCESS: Patient found!
+                    
+ID: ${result.id}
+Name: ${result.first_name} ${result.last_name}
+Email: ${result.email || 'Not provided'}
+Phone: ${result.phone || 'Not provided'}
+Client ID: ${result.client_id || 'Not provided'}
+Created: ${result.created_at ? new Date(result.created_at).toLocaleDateString() : 'Unknown'}
+
+✅ This patient will be automatically linked during check-in!`, 'success');
+                } else {
+                    showResult(resultEl, `NOT FOUND: No patient found with phone "${phone}"
+                    
+This means:
+• Patient would be treated as new during check-in
+• No master patient ID would be assigned
+• Patient profile would need to be created manually`, 'info');
+                }
+            } catch (error) {
+                showResult(resultEl, `ERROR: ${error.message}
+
+This could indicate:
+• Network connectivity issues
+• Server configuration problems
+• Database access issues`, 'error');
+            }
+        }
+
+        async function testEmailLookup() {
+            const email = document.getElementById('emailInput').value.trim();
+            const resultEl = document.getElementById('emailResult');
+            
+            if (!email) {
+                showResult(resultEl, 'Please enter an email address', 'error');
+                return;
+            }
+
+            showResult(resultEl, 'Testing email lookup...', 'info');
+
+            try {
+                const result = await patientLookup.lookupPatient(email);
+                
+                if (result) {
+                    showResult(resultEl, `SUCCESS: Patient found!
+                    
+ID: ${result.id}
+Name: ${result.first_name} ${result.last_name}
+Email: ${result.email || 'Not provided'}
+Phone: ${result.phone || 'Not provided'}
+Client ID: ${result.client_id || 'Not provided'}
+
+✅ This patient will be automatically linked during check-in!`, 'success');
+                } else {
+                    showResult(resultEl, `NOT FOUND: No patient found with email "${email}"`, 'info');
+                }
+            } catch (error) {
+                showResult(resultEl, `ERROR: ${error.message}`, 'error');
+            }
+        }
+
+        async function testClientIdLookup() {
+            const clientId = document.getElementById('clientIdInput').value.trim();
+            const resultEl = document.getElementById('clientIdResult');
+            
+            if (!clientId) {
+                showResult(resultEl, 'Please enter a client ID', 'error');
+                return;
+            }
+
+            showResult(resultEl, 'Testing client ID lookup...', 'info');
+
+            try {
+                const result = await patientLookup.lookupPatient(clientId);
+                
+                if (result) {
+                    showResult(resultEl, `SUCCESS: Patient found!
+                    
+ID: ${result.id}
+Name: ${result.first_name} ${result.last_name}
+Email: ${result.email || 'Not provided'}
+Phone: ${result.phone || 'Not provided'}
+Client ID: ${result.client_id || 'Not provided'}
+
+✅ This patient will be automatically linked during check-in!`, 'success');
+                } else {
+                    showResult(resultEl, `NOT FOUND: No patient found with client ID "${clientId}"`, 'info');
+                }
+            } catch (error) {
+                showResult(resultEl, `ERROR: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkSystemStatus() {
+            const resultEl = document.getElementById('statusResult');
+            showResult(resultEl, 'Checking system status...', 'info');
+
+            try {
+                // Test the API endpoint directly
+                const response = await fetch('/.netlify/functions/patient-lookup', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ identifier: 'test-connectivity' })
+                });
+
+                let status = `System Status Check:
+
+API Endpoint: /.netlify/functions/patient-lookup
+Response Status: ${response.status} ${response.statusText}
+`;
+
+                if (response.ok) {
+                    const data = await response.json();
+                    status += `Response: ${JSON.stringify(data, null, 2)}
+
+✅ API is responding correctly!
+✅ Master patient lookup system is operational!`;
+                    showResult(resultEl, status, 'success');
+                } else {
+                    status += `
+❌ API returned an error status.
+This may indicate server configuration issues.`;
+                    showResult(resultEl, status, 'error');
+                }
+            } catch (error) {
+                showResult(resultEl, `❌ SYSTEM ERROR: ${error.message}
+
+This indicates a critical system issue:
+• API endpoint not accessible
+• Network connectivity problems
+• Server configuration errors`, 'error');
+            }
+        }
+
+        function showResult(element, message, type) {
+            element.innerHTML = `<div class="result ${type}">${message}</div>`;
+        }
+
+        // Auto-focus first input
+        document.getElementById('phoneInput').focus();
+    </script>
+</body>
+</html>

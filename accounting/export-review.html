@@ -1,0 +1,2093 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Export Review - Assign Practitioners</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/accounting-fixes.js"></script>
+    <script src="../archive-bucket-manager.js?v=3.8.0"></script>
+    <script src="../js/accounting-database-integration.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            max-width: 1600px; 
+            margin: 0 auto; 
+            padding: 20px; 
+            background: #f5f5f5;
+        }
+        .header {
+            background: #28a745;
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .patient-card {
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 15px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            position: relative;
+        }
+        .patient-card.selected {
+            background: #e3f2fd;
+            border-color: #2196f3;
+        }
+        .select-checkbox {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
+        }
+        .patient-info {
+            display: grid;
+            grid-template-columns: 0.8fr 0.8fr 1.4fr;
+            gap: 15px;
+            align-items: center;
+        }
+        .patient-info h3 {
+            font-size: 1.1rem;
+            margin: 0 0 5px 0;
+        }
+        .service-assignment {
+            margin-top: 10px;
+            padding: 10px 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        .service-row {
+            display: grid;
+            grid-template-columns: 200px 0.6fr 600px;
+            gap: 15px;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        select {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        input[type="number"] {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 100%;
+        }
+        .button-group {
+            margin-top: 30px;
+            text-align: center;
+        }
+        button {
+            padding: 12px 30px;
+            margin: 0 10px;
+            font-size: 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+        button:hover {
+            opacity: 0.9;
+        }
+        .summary {
+            background: #e9ecef;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+        }
+        .required-error {
+            border: 2px solid red !important;
+            background-color: #ffe6e6;
+        }
+        .date-wrapper {
+            position: relative;
+            display: inline-block;
+        }
+        .date-label {
+            position: absolute;
+            top: -18px;
+            left: 2px;
+            font-size: 10px;
+            color: #666;
+            background: white;
+            padding: 0 4px;
+        }
+        .time-wrapper {
+            position: relative;
+            display: inline-block;
+        }
+        .time-label {
+            position: absolute;
+            top: -18px;
+            left: 2px;
+            font-size: 10px;
+            color: #666;
+            background: white;
+            padding: 0 4px;
+            white-space: nowrap;
+        }
+        .field-wrapper {
+            position: relative;
+            display: inline-block;
+        }
+        .field-label {
+            position: absolute;
+            top: -18px;
+            left: 2px;
+            font-size: 10px;
+            color: #666;
+            background: white;
+            padding: 0 4px;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h1>Export Review - Assign Practitioners</h1>
+                <p>Review and assign practitioners before sending to accounting</p>
+            </div>
+            <div style="text-align: right;">
+                <label style="color: white; margin-right: 10px;">Location:</label>
+                <span id="locationDisplay" style="color: white; font-size: 18px; font-weight: bold;">Birmingham</span>
+            </div>
+        </div>
+    </div>
+    
+    <div class="button-group" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+        <div style="display: flex; gap: 10px; align-items: center;">
+            <select id="sortBy" onchange="sortPatients()" style="padding: 8px; border: 1px solid #007bff; border-radius: 4px;">
+                <option value="">Sort by...</option>
+                <option value="time">Check-in Time</option>
+                <option value="name">Patient Name</option>
+                <option value="service">Service</option>
+                <option value="newPatient">New Patients First</option>
+            </select>
+            <select id="filterService" onchange="filterPatients()" style="padding: 8px; border: 1px solid #007bff; border-radius: 4px;">
+                <option value="">All Services</option>
+                <option value="Chiropractic">Chiropractic</option>
+                <option value="Massage">Massage</option>
+                <option value="Dry Needling">Dry Needling</option>
+                <option value="Cupping">Cupping</option>
+                <option value="IV Therapy">IV Therapy</option>
+                <option value="Vitamin Injections">Vitamin Injections</option>
+                <option value="Blood Labs">Blood Labs</option>
+                <option value="Colon Hydrotherapy">Colon Hydrotherapy</option>
+                <option value="Consultations">Consultations</option>
+                <option value="Other">Other</option>
+            </select>
+        </div>
+        <div style="display: flex; gap: 10px;">
+            <button class="btn-primary" onclick="selectAll()">Select All</button>
+            <button class="btn-primary" onclick="deselectAll()">Deselect All</button>
+            <button class="btn-primary" onclick="deleteSelected()" style="background: #dc3545;">Delete Selected</button>
+            <button class="btn-primary" onclick="clearAndReload()" style="background: #ff9800;" title="Clear all data and reload">Clear & Reload</button>
+            <button class="btn-success" onclick="exportToAccounting()">Export Data and Open Accounting Dashboard</button>
+            <button class="btn-success" onclick="manualExport()" style="background: #ff9800; margin-left: 10px;">Manual Export (If Button Not Working)</button>
+            <button class="btn-secondary" onclick="openSettlementReport()" style="background: #17a2b8; margin-left: 10px;">Daily Settlement Report</button>
+            <button class="btn-primary" onclick="openUnifiedReport()" style="background: #8e44ad; margin-left: 10px;">Unified Revenue Report</button>
+        </div>
+    </div>
+
+    <!-- Bulk Edit Section -->
+    <div style="background: #f0f8ff; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 2px solid #2196f3; display: none;" id="bulkEditSection">
+        <h3 style="margin: 0 0 15px 0; color: #1976d2;">Bulk Edit Selected Patients</h3>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; align-items: end;">
+            <div>
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Practitioner:</label>
+                <select id="bulkPractitioner" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px;">
+                    <option value="">-- Select Practitioner --</option>
+                </select>
+            </div>
+            <div>
+                <label style="display: block; margin-bottom: 5px; font-weight: 600;">Payment Method:</label>
+                <select id="bulkPaymentMethod" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px;">
+                    <option value="">-- Select Payment --</option>
+                    <option value="Insurance">Insurance</option>
+                    <option value="Cash/Card">Cash/Card</option>
+                    <option value="Membership">Membership</option>
+                    <option value="Package">Package</option>
+                    <option value="No Charge">No Charge</option>
+                </select>
+            </div>
+            <div>
+                <button onclick="applyBulkEdit()" class="btn-primary" style="background: #2196f3; padding: 10px 20px;">
+                    Apply to Selected
+                </button>
+            </div>
+        </div>
+        <p style="margin: 10px 0 0 0; color: #666; font-size: 12px;">
+            <strong>Smart Update:</strong> Practitioners will only be assigned to services they can provide. For example, if you select a massage therapist, they will only be assigned to massage services.
+        </p>
+        <div id="bulkEditPreview" style="margin-top: 10px; padding: 10px; background: #e3f2fd; border-radius: 4px; display: none;">
+            <strong>Preview:</strong> <span id="bulkEditPreviewText"></span>
+        </div>
+    </div>
+
+    <!-- Daily Notes Section -->
+    <div style="background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); border: 1px solid #ddd;">
+        <h3 style="color: #333; margin-bottom: 15px; font-size: 1.3em;">
+            <i class="fas fa-sticky-note" style="color: #ffc107; margin-right: 8px;"></i>Daily Notes / Miscellaneous Items
+        </h3>
+        <textarea 
+            id="dailyNotes"
+            style="width: 100%; min-height: 100px; padding: 10px; border: 2px solid #ddd; border-radius: 5px; font-size: 14px; resize: vertical; font-family: Arial, sans-serif;"
+            placeholder="Enter any special notes, adjustments, or miscellaneous items for today's report..."
+        ></textarea>
+        <p style="font-size: 12px; color: #666; margin-top: 5px; margin-bottom: 0;">
+            These notes will appear in the daily summary report under the Practitioner Summary section.
+        </p>
+    </div>
+
+    <div id="patientsContainer"></div>
+
+    <div class="summary">
+        <h3>Summary</h3>
+        <p>Total Patients: <span id="totalPatients">0</span></p>
+        <p>Date: <span id="exportDate"></span></p>
+    </div>
+
+    <!-- Note about Comprehensive Reporting -->
+    <div class="report-section" style="background: #d1ecf1; border: 1px solid #bee5eb; border-radius: 8px; padding: 15px; margin-top: 20px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <i class="fas fa-info-circle" style="color: #0c5460; font-size: 20px;"></i>
+            <div>
+                <strong style="color: #0c5460;">Note: This is the Daily Entry System for Manual Service Entry</strong><br>
+                <span style="color: #0c5460;">For comprehensive revenue reports including automatic cafe, retail, and shop sales data, use the 
+                <a href="/accounting/unified-revenue-report.html" style="color: #0056b3; font-weight: bold;">Unified Revenue Report</a></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Café and Retail Sales Section -->
+    <div class="report-section" style="background: white; border: 1px solid #ddd; border-radius: 8px; padding: 20px; margin-top: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+        <h3 style="margin-top: 0; color: #333;">Additional Revenue (Auto-populated)</h3>
+        <div style="background: #e8f5e9; border: 1px solid #a5d6a7; border-radius: 6px; padding: 10px; margin-bottom: 15px;">
+            <i class="fas fa-check-circle" style="color: #388e3c;"></i>
+            <span style="color: #388e3c; font-weight: 500;">Cafe and retail/shop sales are automatically loaded from the database</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 500px;">
+            <div>
+                <label for="cafeSales" style="display: block; margin-bottom: 5px; font-weight: 600;">Café Sales:</label>
+                <div style="display: flex; align-items: center;">
+                    <span style="margin-right: 5px;">$</span>
+                    <input type="number" id="cafeSales" step="0.01" min="0" value="0" 
+                           style="padding: 8px; border: 1px solid #ddd; border-radius: 4px; width: 100%;"
+                           onchange="updateRetailCafeTotal()">
+                </div>
+            </div>
+            <div>
+                <label for="retailSales" style="display: block; margin-bottom: 5px; font-weight: 600;">Retail/Shop Sales:</label>
+                <div style="display: flex; align-items: center;">
+                    <span style="margin-right: 5px;">$</span>
+                    <input type="number" id="retailSales" step="0.01" min="0" value="0" 
+                           style="padding: 8px; border: 1px solid #ddd; border-radius: 4px; width: 100%;"
+                           onchange="updateRetailCafeTotal()">
+                </div>
+            </div>
+        </div>
+        <div style="margin-top: 20px; padding-top: 15px; border-top: 2px solid #ddd;">
+            <div style="display: flex; justify-content: space-between; align-items: center; max-width: 500px;">
+                <span style="font-weight: 600; font-size: 1.1rem;">Gross Retail/Café Collections:</span>
+                <span id="retailCafeTotal" style="font-weight: 600; font-size: 1.1rem; color: #28a745;">$0.00</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Report Preview Section -->
+    <div class="report-section" id="reportPreview" style="display: none; background: white; border: 1px solid #ddd; border-radius: 8px; padding: 20px; margin-top: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+        <h2 class="section-title" style="cursor: pointer; background: #007bff; color: white; padding: 10px 15px; margin: -20px -20px 20px -20px; border-radius: 8px 8px 0 0;" onclick="toggleReportPreview()">
+            <span id="reportToggleIcon">▶</span> Report Preview
+        </h2>
+        <div id="reportPreviewContent" style="display: none;">
+            <!-- Daily Summary -->
+            <div class="report-subsection">
+                <h3 style="color: #333; margin-bottom: 15px;">Daily Summary</h3>
+                <div class="summary-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 20px;">
+                    <div class="summary-card" style="background: #e9ecef; padding: 15px; border-radius: 5px; text-align: center;">
+                        <h4 style="margin: 0 0 5px 0; font-size: 0.9em; color: #6c757d;">Total Patients</h4>
+                        <div id="previewTotalPatients" style="font-size: 1.8em; font-weight: bold; color: #28a745;">0</div>
+                    </div>
+                    <div class="summary-card" style="background: #e9ecef; padding: 15px; border-radius: 5px; text-align: center;">
+                        <h4 style="margin: 0 0 5px 0; font-size: 0.9em; color: #6c757d;">Total Pay Amt</h4>
+                        <div id="previewTotalRevenue" style="font-size: 1.8em; font-weight: bold; color: #28a745;">$0.00</div>
+                    </div>
+                    <div class="summary-card" style="background: #e9ecef; padding: 15px; border-radius: 5px; text-align: center;">
+                        <h4 style="margin: 0 0 5px 0; font-size: 0.9em; color: #6c757d;">Total Tips</h4>
+                        <div id="previewTotalTips" style="font-size: 1.8em; font-weight: bold; color: #28a745;">$0.00</div>
+                    </div>
+                    <div class="summary-card" style="background: #e9ecef; padding: 15px; border-radius: 5px; text-align: center;">
+                        <h4 style="margin: 0 0 5px 0; font-size: 0.9em; color: #6c757d;">Grand Total</h4>
+                        <div id="previewGrandTotal" style="font-size: 1.8em; font-weight: bold; color: #28a745;">$0.00</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Service Summary -->
+            <div class="report-subsection">
+                <h3 style="color: #333; margin-bottom: 15px;">Service Summary</h3>
+                <table class="data-table" style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Service</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Patient Count</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Pay Amt</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Tips</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody id="previewServiceSummary"></tbody>
+                </table>
+            </div>
+
+            <!-- Practitioner Summary -->
+            <div class="report-subsection" style="margin-top: 20px;">
+                <h3 style="color: #333; margin-bottom: 15px;">Practitioner Summary</h3>
+                <table class="data-table" style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Practitioner</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Services Provided</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Patient Count</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Pay Amt</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Tips</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody id="previewPractitionerSummary"></tbody>
+                </table>
+            </div>
+
+            <!-- Payment Method Breakdown -->
+            <div class="report-subsection" style="margin-top: 20px;">
+                <h3 style="color: #333; margin-bottom: 15px;">Payment Method Breakdown</h3>
+                <div id="previewPaymentBreakdown" style="background: #f8f9fa; padding: 15px; border-radius: 5px;"></div>
+            </div>
+
+            <!-- Patient Details -->
+            <div class="report-subsection" style="margin-top: 20px;">
+                <h3 style="color: #333; margin-bottom: 15px;">Patient Details</h3>
+                <table class="data-table" style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Time</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Patient</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Service</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Practitioner</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Treat Time</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Pay Date</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Pay Type</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Pay Amt</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Tip</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #dee2e6;">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody id="previewPatientDetails"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        // Available services list (same as practitioners keys)
+        const availableServices = [
+            'Chiropractic',
+            'Massage',
+            'Missed Massage - Filled',
+            'Missed Massage - Not Filled',
+            'Dry Needling',
+            'Cupping',
+            'Colon Hydrotherapy',
+            'IV Therapy',
+            'Blood Work',
+            'Shots',
+            'Blood Labs',
+            'Supplement',
+            'Misc'
+        ];
+
+        // Practitioner mapping
+        const practitioners = {
+            'Chiropractic': [
+                { value:'dr_silvio', name:'Dr. Silvio Cozzetto' },
+                { value:'dr_kenneth', name:'Dr. Thomas Kopsch' },
+                { value:'dr_melanie', name:'Dr. Melanie' }
+            ],
+            'Massage': [
+                { value:'pontip', name:'PONTIP' },
+                { value:'dim', name:'DIM' },
+                { value:'supranee', name:'SUPRANEE' },
+                { value:'noi', name:'NOI' }
+            ],
+            'Missed Massage - Filled': [
+                { value:'pontip', name:'PONTIP' },
+                { value:'dim', name:'DIM' },
+                { value:'supranee', name:'SUPRANEE' },
+                { value:'noi', name:'NOI' }
+            ],
+            'Missed Massage - Not Filled': [
+                { value:'pontip', name:'PONTIP' },
+                { value:'dim', name:'DIM' },
+                { value:'supranee', name:'SUPRANEE' },
+                { value:'noi', name:'NOI' }
+            ],
+            'Dry Needling': [
+                { value:'dr_silvio', name:'Dr. Silvio Cozzetto' },
+                { value:'dr_kenneth', name:'Dr. Thomas Kopsch' },
+                { value:'dr_melanie', name:'Dr. Melanie' }
+            ],
+            'Cupping': [
+                { value:'silvio', name:'Silvio' },
+                { value:'pontip', name:'PONTIP' }
+            ],
+            'Colon Hydrotherapy': [
+                { value:'silvio', name:'Silvio' }
+            ],
+            'IV Therapy': [
+                { value:'marisa', name:'Marisa (Nurse)' }
+            ],
+            'Blood Work': [
+                { value:'marisa', name:'Marisa (Nurse)' }
+            ],
+            'Shots': [
+                { value:'marisa', name:'Marisa (Nurse)' }
+            ],
+            'Injections': [
+                { value:'marisa', name:'Marisa (Nurse)' }
+            ],
+            'Vitamin Injections': [
+                { value:'marisa', name:'Marisa (Nurse)' },
+                { value:'dr_silvio', name:'Dr. Silvio Cozzetto' }
+            ],
+            'Peptides': [
+                { value:'marisa', name:'Marisa (Nurse)' }
+            ],
+            'Blood Lab': [
+                { value:'marisa', name:'Marisa (Nurse)' }
+            ],
+            'Blood Labs': [
+                { value:'marisa', name:'Marisa (Nurse)' }
+            ],
+            'Consultation': [
+                { value:'no_provider', name:'No Provider Required' }
+            ],
+            'Consultations': [
+                { value:'no_provider', name:'No Provider Required' }
+            ],
+            'BioSync Consultation': [
+                { value:'dr_silvio', name:'Dr. Silvio Cozzetto' }
+            ],
+            'Total Transformation Visit': [
+                { value:'dr_silvio', name:'Dr. Silvio Cozzetto' }
+            ],
+            'Other': [
+                { value:'dr_silvio', name:'Dr. Silvio Cozzetto' },
+                { value:'dr_kenneth', name:'Dr. Thomas Kopsch' },
+                { value:'marisa', name:'Marisa (Nurse)' }
+            ]
+        };
+
+        let exportData = null;
+
+        
+        function removeService(patientIndex, serviceId) {
+            const serviceRow = document.querySelector(`#practitioner_${patientIndex}_${serviceId}`).closest('.service-row');
+            if (confirm('Remove this service?')) {
+                // Get the service name being removed
+                const serviceSelect = document.querySelector(`#serviceType_${patientIndex}_${serviceId}`);
+                const serviceName = serviceSelect ? serviceSelect.value : exportData.checkins[patientIndex].services[serviceId];
+                
+                // Remove from data structure
+                const serviceIndex = exportData.checkins[patientIndex].services.indexOf(serviceName);
+                if (serviceIndex > -1) {
+                    exportData.checkins[patientIndex].services.splice(serviceIndex, 1);
+                }
+                
+                // Remove all associated data for this service
+                if (exportData.checkins[patientIndex].practitioner_assignments) {
+                    delete exportData.checkins[patientIndex].practitioner_assignments[serviceName];
+                }
+                if (exportData.checkins[patientIndex].service_amounts) {
+                    delete exportData.checkins[patientIndex].service_amounts[serviceName];
+                }
+                if (exportData.checkins[patientIndex].service_tips) {
+                    delete exportData.checkins[patientIndex].service_tips[serviceName];
+                }
+                if (exportData.checkins[patientIndex].service_payments) {
+                    delete exportData.checkins[patientIndex].service_payments[serviceName];
+                }
+                if (exportData.checkins[patientIndex].payment_dates) {
+                    delete exportData.checkins[patientIndex].payment_dates[serviceName];
+                }
+                if (exportData.checkins[patientIndex].treatment_times) {
+                    delete exportData.checkins[patientIndex].treatment_times[serviceName];
+                }
+                if (exportData.checkins[patientIndex].accounting_notes) {
+                    delete exportData.checkins[patientIndex].accounting_notes[serviceName];
+                }
+                
+                serviceRow.remove();
+                saveExportData();
+                updateReportPreview();
+            }
+        }
+        
+        function addService(patientIndex) {
+            // Find the first available service not already assigned to this patient
+            const currentServices = exportData.checkins[patientIndex].services || [];
+            const availableService = availableServices.find(s => !currentServices.includes(s)) || 'Misc';
+            
+            // Add to services array
+            exportData.checkins[patientIndex].services.push(availableService);
+            
+            // Get the services container
+            const container = document.getElementById(`services_container_${patientIndex}`);
+            const serviceIndex = exportData.checkins[patientIndex].services.length - 1;
+            const rowIndex = `${serviceIndex}`;
+            const serviceNum = exportData.checkins[patientIndex].services.length > 1 ? `Service ${serviceIndex + 1}: ` : '';
+            
+            // Create new service row HTML
+            const newServiceRow = document.createElement('div');
+            newServiceRow.innerHTML = `
+                <div class="service-row">
+                    <strong>${serviceNum}</strong>
+                    <select id="serviceType_${patientIndex}_${rowIndex}" 
+                            onchange="updateServiceType(${patientIndex}, '${rowIndex}', this.value)" 
+                            style="margin-right: 10px; font-weight: bold;">
+                        ${availableServices.map(s => 
+                            `<option value="${s}" ${s === availableService ? 'selected' : ''}>${s}</option>`
+                        ).join('')}
+                    </select>
+                    <select id="practitioner_${patientIndex}_${rowIndex}" data-patient="${patientIndex}" data-service="${rowIndex}" 
+                            onchange="updatePractitioner(${patientIndex}, '${rowIndex}', this.value)" required>
+                        <option value="">-- Select (Required) --</option>
+                        ${(practitioners[availableService] || []).map(p => 
+                            `<option value="${p.value}">${p.name}</option>`
+                        ).join('')}
+                    </select>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <div class="time-wrapper">
+                            <span class="time-label">Treat Time</span>
+                            <input type="number" id="treatmentTime_${patientIndex}_${rowIndex}"
+                                   placeholder="Min" min="0" step="5"
+                                   style="width: 60px; font-size: 12px;"
+                                   title="Treatment time in minutes"
+                                   onchange="updateTreatmentTime(${patientIndex}, '${rowIndex}', '${availableService}', this.value)">
+                        </div>
+                        <div class="date-wrapper">
+                            <span class="date-label">Pay Date</span>
+                            <input type="date" id="paymentDate_${patientIndex}_${rowIndex}"
+                                   style="width: 130px; font-size: 12px;"
+                                   title="Date of Payment"
+                                   onchange="updatePaymentDate(${patientIndex}, '${rowIndex}', '${availableService}', this.value)">
+                        </div>
+                        <div class="field-wrapper">
+                            <span class="field-label">Pay Type</span>
+                            <select id="payment_${patientIndex}_${rowIndex}" style="width: 100px; font-size: 12px;"
+                                    onchange="updateServicePayment(${patientIndex}, '${rowIndex}', '${availableService}', this.value)">
+                                <option value="">-- Select --</option>
+                                <option value="Cash">Cash</option>
+                                <option value="Card">Credit Card</option>
+                                <option value="Insurance">Insurance</option>
+                                <option value="HSA">HSA</option>
+                                <option value="N/A">N/A</option>
+                            </select>
+                        </div>
+                        <div class="field-wrapper">
+                            <span class="field-label">Pay Amt</span>
+                            <input type="number" id="amount_${patientIndex}_${rowIndex}" 
+                                   placeholder="$" min="0" step="0.01"
+                                   style="width: 80px;"
+                                   onchange="updateAmount(${patientIndex}, '${rowIndex}', '${availableService}', this.value)">
+                        </div>
+                        <div class="field-wrapper">
+                            <span class="field-label">Tip</span>
+                            <input type="number" id="tip_${patientIndex}_${rowIndex}" 
+                                   placeholder="$" min="0" step="0.01"
+                                   style="width: 70px;"
+                                   onchange="updateTip(${patientIndex}, '${rowIndex}', '${availableService}', this.value)">
+                        </div>
+                        <div class="field-wrapper">
+                            <span class="field-label">Notes</span>
+                            <input type="text" 
+                                   id="notes_${patientIndex}_${rowIndex}" 
+                                   placeholder="Accounting notes"
+                                   style="width: 150px; padding: 5px; border: 1px solid #ddd; 
+                                          border-radius: 4px; font-size: 12px;"
+                                   onchange="updateNotes(${patientIndex}, '${rowIndex}', this.value)">
+                        </div>
+                        <button type="button" onclick="removeService(${patientIndex}, '${rowIndex}')" 
+                                style="background: #dc3545; color: white; border: none; padding: 5px 10px; 
+                                       border-radius: 4px; cursor: pointer; font-size: 12px;">
+                            Remove
+                        </button>
+                    </div>
+                </div>
+            `;
+            
+            container.appendChild(newServiceRow.firstElementChild);
+            saveExportData();
+            updateReportPreview();
+        }
+        
+        function updateServiceType(patientIndex, serviceIndex, newServiceType) {
+            const oldService = exportData.checkins[patientIndex].services[serviceIndex];
+            
+            // Update the service in the array
+            exportData.checkins[patientIndex].services[serviceIndex] = newServiceType;
+            
+            // Transfer all data from old service to new service
+            if (oldService !== newServiceType) {
+                // Transfer practitioner assignment
+                if (exportData.checkins[patientIndex].practitioner_assignments) {
+                    const practValue = exportData.checkins[patientIndex].practitioner_assignments[oldService];
+                    if (practValue) {
+                        exportData.checkins[patientIndex].practitioner_assignments[newServiceType] = practValue;
+                        delete exportData.checkins[patientIndex].practitioner_assignments[oldService];
+                    }
+                }
+                
+                // Transfer all other service-specific data
+                const dataFields = ['service_amounts', 'service_tips', 'service_payments', 'payment_dates', 'treatment_times', 'accounting_notes'];
+                dataFields.forEach(field => {
+                    if (exportData.checkins[patientIndex][field] && exportData.checkins[patientIndex][field][oldService] !== undefined) {
+                        exportData.checkins[patientIndex][field][newServiceType] = exportData.checkins[patientIndex][field][oldService];
+                        delete exportData.checkins[patientIndex][field][oldService];
+                    }
+                });
+                
+                // Update practitioner dropdown with new service's practitioners
+                const practSelect = document.getElementById(`practitioner_${patientIndex}_${serviceIndex}`);
+                if (practSelect) {
+                    const currentValue = practSelect.value;
+                    practSelect.innerHTML = `
+                        <option value="">-- Select (Required) --</option>
+                        ${(practitioners[newServiceType] || []).map(p => 
+                            `<option value="${p.value}" ${p.value === currentValue ? 'selected' : ''}>${p.name}</option>`
+                        ).join('')}
+                    `;
+                }
+                
+                // Update all the onchange handlers to use the new service name
+                const fields = ['treatmentTime', 'paymentDate', 'payment', 'amount', 'tip'];
+                fields.forEach(field => {
+                    const element = document.getElementById(`${field}_${patientIndex}_${serviceIndex}`);
+                    if (element && element.getAttribute('onchange')) {
+                        const newOnchange = element.getAttribute('onchange').replace(`'${oldService}'`, `'${newServiceType}'`);
+                        element.setAttribute('onchange', newOnchange);
+                    }
+                });
+            }
+            
+            saveExportData();
+            updateReportPreview();
+        }
+
+        // Payment method and payer name removed - now handled per service
+        
+        function updateNotes(patientIndex, serviceIndex, value) {
+            if (!exportData || !exportData.checkins[patientIndex]) return;
+            
+            const serviceName = exportData.checkins[patientIndex].services[serviceIndex];
+            if (!serviceName) return;
+            
+            if (!exportData.checkins[patientIndex].accounting_notes) {
+                exportData.checkins[patientIndex].accounting_notes = {};
+            }
+            
+            exportData.checkins[patientIndex].accounting_notes[serviceName] = value;
+            saveExportData();
+            console.log(`Updated accounting notes for patient ${patientIndex}, service ${serviceName}: ${value}`);
+        }
+        
+        function updatePractitioner(patientIndex, serviceIndex, value) {
+            if (exportData && exportData.checkins[patientIndex]) {
+                const serviceName = exportData.checkins[patientIndex].services[serviceIndex];
+                if (!exportData.checkins[patientIndex].practitioner_assignments) {
+                    exportData.checkins[patientIndex].practitioner_assignments = {};
+                }
+                exportData.checkins[patientIndex].practitioner_assignments[serviceName] = value;
+                saveExportData();
+                console.log(`✅ Updated practitioner for ${serviceName} to ${value}`);
+            }
+        }
+        
+        function updateAmount(patientIndex, serviceIndex, serviceName, value) {
+            if (exportData && exportData.checkins[patientIndex]) {
+                if (!exportData.checkins[patientIndex].service_amounts) {
+                    exportData.checkins[patientIndex].service_amounts = {};
+                }
+                exportData.checkins[patientIndex].service_amounts[serviceName] = parseFloat(value) || 0;
+                saveExportData();
+                console.log(`✅ Updated amount for ${serviceName} to $${value}`);
+            }
+        }
+        
+        function updateTip(patientIndex, serviceIndex, serviceName, value) {
+            if (exportData && exportData.checkins[patientIndex]) {
+                if (!exportData.checkins[patientIndex].service_tips) {
+                    exportData.checkins[patientIndex].service_tips = {};
+                }
+                exportData.checkins[patientIndex].service_tips[serviceName] = parseFloat(value) || 0;
+                saveExportData();
+                console.log(`✅ Updated tip for ${serviceName} to $${value}`);
+            }
+        }
+        
+        function updatePaymentDate(patientIndex, serviceIndex, serviceName, value) {
+            if (exportData && exportData.checkins[patientIndex]) {
+                if (!exportData.checkins[patientIndex].payment_dates) {
+                    exportData.checkins[patientIndex].payment_dates = {};
+                }
+                exportData.checkins[patientIndex].payment_dates[serviceName] = value;
+                saveExportData();
+                console.log(`📅 Updated payment date for ${serviceName} to ${value}`);
+            }
+        }
+        
+        function updateTreatmentTime(patientIndex, serviceIndex, serviceName, value) {
+            if (exportData && exportData.checkins[patientIndex]) {
+                if (!exportData.checkins[patientIndex].treatment_times) {
+                    exportData.checkins[patientIndex].treatment_times = {};
+                }
+                exportData.checkins[patientIndex].treatment_times[serviceName] = parseInt(value) || 0;
+                saveExportData();
+                console.log(`⏱️ Updated treatment time for ${serviceName} to ${value} minutes`);
+            }
+        }
+        
+        function updateServicePayment(patientIndex, serviceIndex, serviceName, value) {
+            if (exportData && exportData.checkins[patientIndex]) {
+                if (!exportData.checkins[patientIndex].service_payments) {
+                    exportData.checkins[patientIndex].service_payments = {};
+                }
+                exportData.checkins[patientIndex].service_payments[serviceName] = value;
+                
+                // If Insurance is selected, automatically set amount to 0
+                if (value === 'Insurance') {
+                    const amountInput = document.getElementById(`amount_${patientIndex}_${serviceIndex}`);
+                    if (amountInput) {
+                        // Only auto-fill if empty or user manually cleared it
+                        if (amountInput.value === '' || amountInput.value === null) {
+                            amountInput.value = '0';
+                            // Also update the stored amount
+                            if (!exportData.checkins[patientIndex].service_amounts) {
+                                exportData.checkins[patientIndex].service_amounts = {};
+                            }
+                            exportData.checkins[patientIndex].service_amounts[serviceName] = 0;
+                            console.log(`💰 Auto-set amount to $0 for Insurance payment`);
+                        }
+                        // Add visual indicator
+                        amountInput.style.backgroundColor = '#e8f5e9';
+                        amountInput.title = 'Insurance payment - defaults to $0';
+                    }
+                } else {
+                    // Reset visual indicator if not Insurance
+                    const amountInput = document.getElementById(`amount_${patientIndex}_${serviceIndex}`);
+                    if (amountInput) {
+                        amountInput.style.backgroundColor = '';
+                        amountInput.title = '';
+                    }
+                }
+                
+                saveExportData();
+                console.log(`✅ Updated payment method for ${serviceName} to ${value}`);
+            }
+        }
+        
+
+        function updateRetailCafeTotal() {
+            const cafeSales = parseFloat(document.getElementById('cafeSales').value) || 0;
+            const retailSales = parseFloat(document.getElementById('retailSales').value) || 0;
+            const total = cafeSales + retailSales;
+            document.getElementById('retailCafeTotal').textContent = `$${total.toFixed(2)}`;
+        }
+
+        // Fetch cafe and retail data from database
+        async function fetchCafeRetailData(date, location) {
+            console.log('🍔 Fetching cafe data for date:', date, 'location:', location);
+            
+            try {
+                const startOfDay = date + 'T00:00:00';
+                const endOfDay = date + 'T23:59:59';
+                
+                // Fetch cafe orders with location join
+                let cafeQuery = supabaseClient
+                    .from('cafe_orders')
+                    .select('total_cents, cafe_locations(name, code)')
+                    .gte('created_at', startOfDay)
+                    .lte('created_at', endOfDay)
+                    .in('status', ['paid', 'completed']);
+                
+                const { data: allCafeOrders, error: cafeError } = await cafeQuery;
+                
+                if (cafeError) {
+                    console.error('❌ Error fetching cafe orders:', cafeError);
+                } else {
+                    console.log(`📊 Found ${allCafeOrders?.length || 0} total cafe orders`);
+                }
+                
+                // Filter by location if specified
+                let cafeOrders = allCafeOrders || [];
+                if (location && location !== 'all' && cafeOrders.length > 0) {
+                    cafeOrders = cafeOrders.filter(order => {
+                        return order.cafe_locations && 
+                               (order.cafe_locations.name === location || 
+                                order.cafe_locations.code === location.toUpperCase());
+                    });
+                    console.log(`📍 Filtered to ${cafeOrders.length} cafe orders for ${location}`);
+                }
+                
+                // Calculate cafe total
+                let cafeTotal = 0;
+                if (cafeOrders) {
+                    cafeTotal = cafeOrders.reduce((sum, order) => sum + (order.total_cents || 0), 0) / 100;
+                }
+                
+                // Fetch retail/shop orders
+                const { data: shopOrders, error: shopError } = await supabaseClient
+                    .from('shop_orders')
+                    .select('subtotal, sales_tax, shipping_cost')
+                    .gte('created_at', startOfDay)
+                    .lte('created_at', endOfDay)
+                    .in('status', ['paid', 'shipped', 'delivered']);
+                
+                if (shopError) {
+                    console.error('Error fetching shop orders:', shopError);
+                }
+                
+                // Calculate retail total
+                let retailTotal = 0;
+                if (shopOrders) {
+                    retailTotal = shopOrders.reduce((sum, order) => {
+                        const subtotal = parseFloat(order.subtotal) || 0;
+                        const tax = parseFloat(order.sales_tax) || 0;
+                        const shipping = parseFloat(order.shipping_cost) || 0;
+                        return sum + subtotal + tax + shipping;
+                    }, 0);
+                }
+                
+                // Update the input fields
+                document.getElementById('cafeSales').value = cafeTotal.toFixed(2);
+                document.getElementById('retailSales').value = retailTotal.toFixed(2);
+                updateRetailCafeTotal();
+                
+                console.log(`✅ Fetched cafe data: $${cafeTotal.toFixed(2)}, retail data: $${retailTotal.toFixed(2)}`);
+                
+            } catch (error) {
+                console.error('Error fetching cafe/retail data:', error);
+            }
+        }
+
+        function loadExportData() {
+            console.log('📥 Loading export data...');
+            
+            // Read location & date from URL parameters
+            const params = new URLSearchParams(window.location.search);
+            const office = params.get('location') || localStorage.getItem('selectedLocationName') || 'Birmingham';
+            const date = params.get('date') || new Date().toLocaleDateString('en-CA');
+            const isAutoImport = params.get('autoImport') === '1';
+            
+            console.log(`📍 Loading data for location: ${office}, date: ${date}`);
+            
+            let data = localStorage.getItem(`accounting_export_${date}`);
+            
+            if (!data && !isAutoImport) {
+                // Don't automatically load yesterday's data - it causes confusion
+                console.log(`No data found for ${date}. User must export from Front Desk first.`);
+            }
+            
+            if (!data) {
+                alert('No export data found. Please export from Front Desk first.');
+                return;
+            }
+            
+            exportData = JSON.parse(data);
+            console.log(`📊 Loaded ${exportData.checkins.length} patients for ${exportData.date}`);
+            console.log('📋 Export data:', exportData);
+            if (exportData.checkins.length > 0) {
+                console.log('📋 First patient:', exportData.checkins[0]);
+            }
+            
+            // Filter data by location
+            if (office && office !== 'all') {
+                exportData.checkins = exportData.checkins.filter(c => 
+                    c.location === office || 
+                    (office === 'Berkeley' && c.location === 'Berkley') // Handle spelling variations
+                );
+                console.log(`📍 Filtered to ${exportData.checkins.length} patients for ${office}`);
+            }
+            
+            // Verify this is the correct date
+            const loadedDate = exportData.date;
+            if (loadedDate !== date && isAutoImport) {
+                console.warn(`⚠️ Export data is from ${loadedDate}, but requested date is ${date}`);
+                alert(`Warning: The export data is from ${loadedDate}, but requested date is ${date}.\n\nYou may need to create a fresh export from the Front Desk.`);
+            }
+            
+            document.getElementById('totalPatients').textContent = exportData.checkins.length;
+            document.getElementById('exportDate').textContent = exportData.date;
+            
+            // Display location (read-only)
+            const locationDisplay = document.getElementById('locationDisplay');
+            locationDisplay.textContent = office;
+            
+            // Ensure export data has the correct location
+            if (exportData) {
+                const locationMap = { 'Birmingham': '1', 'Berkeley': '2', 'Berkley': '2', 'UWM': '3' };
+                exportData.location_id = locationMap[office] || '1';
+                exportData.location_name = office;
+            }
+            
+            displayPatients();
+            populateBulkPractitioners();
+            
+            // Automatically fetch cafe and retail data for this date and location
+            fetchCafeRetailData(date, office);
+        }
+
+        function displayPatients() {
+            const container = document.getElementById('patientsContainer');
+            container.innerHTML = '';
+            
+            exportData.checkins.forEach((checkin, index) => {
+                const card = document.createElement('div');
+                card.className = 'patient-card';
+                card.id = `patient-card-${index}`;
+                
+                // Handle time-only format (like "09:00") or full datetime
+                let timeStr = checkin.check_in_time;
+                if (checkin.check_in_time && checkin.check_in_time.includes(':')) {
+                    // If it's already a time string, use it as-is
+                    if (checkin.check_in_time.length <= 5) {
+                        timeStr = checkin.check_in_time;
+                    } else {
+                        // Try to parse as full datetime
+                        const checkInTime = new Date(checkin.check_in_time);
+                        if (!isNaN(checkInTime.getTime())) {
+                            timeStr = checkInTime.toLocaleTimeString('en-US', { 
+                                hour: '2-digit', 
+                                minute: '2-digit' 
+                            });
+                        }
+                    }
+                }
+                
+                card.innerHTML = `
+                    <input type="checkbox" class="select-checkbox" id="select-${index}" onchange="toggleSelection(${index})">
+                    <div class="patient-info">
+                        <div>
+                            <h3 contenteditable="true" onblur="updatePatientName(${index}, this.textContent)" style="border: 1px solid transparent; padding: 2px 4px; border-radius: 4px;" onfocus="this.style.border='1px solid #007bff'" onmouseout="this.style.border='1px solid transparent'">${checkin.patient_name}</h3>
+                            <p>Check-in: ${timeStr.includes('AM') || timeStr.includes('PM') ? timeStr.replace(/\s+(AM|PM)\s+(AM|PM)/, ' $1') : convertTo12Hour(timeStr)}</p>
+                            <p>Phone: ${checkin.phone || 'N/A'}</p>
+                        </div>
+                        <div>
+                            <select onchange="updateNewPatientStatus(${index}, this.value)" style="padding: 5px; border: 1px solid #ddd; border-radius: 4px; font-weight: bold; margin-bottom: 5px;">
+                                <option value="false" ${!checkin.is_new_patient ? 'selected' : ''}>Returning</option>
+                                <option value="true" ${checkin.is_new_patient ? 'selected' : ''}>NEW PATIENT</option>
+                            </select>
+                            <input type="text" placeholder="Cardholder name" 
+                                   id="cardholder_${index}"
+                                   value="${checkin.cardholder_name || ''}"
+                                   onchange="updateCardholderName(${index}, this.value)"
+                                   style="padding: 5px; border: 1px solid #ddd; border-radius: 4px; font-size: 12px; width: 100%;">
+                        </div>
+                        <div style="display: flex; align-items: baseline; gap: 30px; flex: 1;">
+                            <div>Services: ${checkin.services.length}</div>
+                            ${checkin.comment ? `<div style="flex: 1; padding-left: 10px;"><span style="font-weight: bold;">Comment:</span> <span style="color: #333; font-weight: bold;">${checkin.comment}</span></div>` : ''}
+                        </div>
+                    </div>
+                    <div class="service-assignment">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <h4 style="margin: 0;">Assign Practitioners & Payment:</h4>
+                            <button type="button" onclick="addService(${index})" 
+                                    style="background: #28a745; color: white; border: none; padding: 6px 12px; 
+                                           border-radius: 4px; cursor: pointer; font-size: 13px;">
+                                <i class="fas fa-plus"></i> Add Service
+                            </button>
+                        </div>
+                        <div id="services_container_${index}">
+                        ${checkin.services.map((service, sIndex) => {
+                            // Services should already be individual from front desk
+                            const serviceNum = checkin.services.length > 1 ? `Service ${sIndex + 1}: ` : '';
+                            const rowIndex = `${sIndex}`;
+                            
+                            return `
+                            <div class="service-row">
+                                <strong>${serviceNum}</strong>
+                                    <select id="serviceType_${index}_${rowIndex}" 
+                                            onchange="updateServiceType(${index}, '${rowIndex}', this.value)" 
+                                            style="margin-right: 10px; font-weight: bold;">
+                                        ${availableServices.map(s => 
+                                            `<option value="${s}" ${s === service ? 'selected' : ''}>${s}</option>`
+                                        ).join('')}
+                                    </select>
+                                    <select id="practitioner_${index}_${rowIndex}" data-patient="${index}" data-service="${rowIndex}" 
+                                            onchange="updatePractitioner(${index}, '${rowIndex}', this.value)" required>
+                                        <option value="">-- Select (Required) --</option>
+                                        ${(practitioners[service] || []).map(p => 
+                                            `<option value="${p.value}">${p.name}</option>`
+                                        ).join('')}
+                                    </select>
+                                    <div style="display: flex; align-items: center; gap: 10px;">
+                                        <div class="time-wrapper">
+                                            <span class="time-label">Treat Time</span>
+                                            <input type="number" id="treatmentTime_${index}_${rowIndex}"
+                                                   placeholder="Min" min="0" step="5"
+                                                   style="width: 60px; font-size: 12px;"
+                                                   title="Treatment time in minutes"
+                                                   onchange="updateTreatmentTime(${index}, '${rowIndex}', '${service}', this.value)">
+                                        </div>
+                                        <div class="date-wrapper">
+                                            <span class="date-label">Pay Date</span>
+                                            <input type="date" id="paymentDate_${index}_${rowIndex}"
+                                                   style="width: 130px; font-size: 12px;"
+                                                   title="Date of Payment"
+                                                   onchange="updatePaymentDate(${index}, '${rowIndex}', '${service}', this.value)">
+                                        </div>
+                                        <div class="field-wrapper">
+                                            <span class="field-label">Pay Type</span>
+                                            <select id="payment_${index}_${rowIndex}" style="width: 100px; font-size: 12px;"
+                                                    onchange="updateServicePayment(${index}, '${rowIndex}', '${service}', this.value)">
+                                                <option value="">-- Select --</option>
+                                                <option value="Cash">Cash</option>
+                                                <option value="Card">Credit Card</option>
+                                                <option value="Insurance">Insurance</option>
+                                                <option value="HSA">HSA</option>
+                                                <option value="N/A">N/A</option>
+                                            </select>
+                                        </div>
+                                        <div class="field-wrapper">
+                                            <span class="field-label">Pay Amt</span>
+                                            <input type="number" id="amount_${index}_${rowIndex}" 
+                                                   placeholder="$" min="0" step="0.01"
+                                                   style="width: 80px;"
+                                                   onchange="updateAmount(${index}, '${rowIndex}', '${service}', this.value)">
+                                        </div>
+                                        <div class="field-wrapper">
+                                            <span class="field-label">Tip</span>
+                                            <input type="number" id="tip_${index}_${rowIndex}" 
+                                                   placeholder="$" min="0" step="0.01"
+                                                   style="width: 70px;"
+                                                   onchange="updateTip(${index}, '${rowIndex}', '${service}', this.value)">
+                                        </div>
+                                        <div class="field-wrapper">
+                                            <span class="field-label">Notes</span>
+                                            <input type="text" 
+                                                   id="notes_${index}_${rowIndex}" 
+                                                   placeholder="Accounting notes"
+                                                   style="width: 150px; padding: 5px; border: 1px solid #ddd; 
+                                                          border-radius: 4px; font-size: 12px;"
+                                                   onchange="updateNotes(${index}, '${rowIndex}', this.value)">
+                                        </div>
+                                        <button type="button" onclick="removeService(${index}, '${rowIndex}')" 
+                                                style="background: #dc3545; color: white; border: none; padding: 5px 10px; 
+                                                       border-radius: 4px; cursor: pointer; font-size: 12px;">
+                                            Remove
+                                        </button>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                        </div>
+                    </div>
+                `;
+                
+                container.appendChild(card);
+                
+                // Set existing values after card is created
+                checkin.services.forEach((service, sIndex) => {
+                    const rowIndex = `${sIndex}`;
+                    
+                    // Set practitioner
+                    if (checkin.practitioner_assignments && checkin.practitioner_assignments[service]) {
+                        const practSelect = document.getElementById(`practitioner_${index}_${rowIndex}`);
+                        if (practSelect) practSelect.value = checkin.practitioner_assignments[service];
+                    }
+                    
+                    // Set amount
+                    if (checkin.service_amounts && checkin.service_amounts[service] !== undefined) {
+                        const amountInput = document.getElementById(`amount_${index}_${rowIndex}`);
+                        if (amountInput) amountInput.value = checkin.service_amounts[service];
+                    }
+                    
+                    // Set tip
+                    if (checkin.service_tips && checkin.service_tips[service] !== undefined) {
+                        const tipInput = document.getElementById(`tip_${index}_${rowIndex}`);
+                        if (tipInput) tipInput.value = checkin.service_tips[service];
+                    }
+                    
+                    // Set accounting notes (separate from service_notes which come from front desk)
+                    if (checkin.accounting_notes && checkin.accounting_notes[service]) {
+                        const notesInput = document.getElementById(`notes_${index}_${rowIndex}`);
+                        if (notesInput) notesInput.value = checkin.accounting_notes[service];
+                    }
+                    
+                    // Set treatment time
+                    if (checkin.treatment_times && checkin.treatment_times[service]) {
+                        const timeInput = document.getElementById(`treatmentTime_${index}_${rowIndex}`);
+                        if (timeInput) timeInput.value = checkin.treatment_times[service];
+                    }
+                    
+                    // Set payment date
+                    if (checkin.payment_dates && checkin.payment_dates[service]) {
+                        const dateInput = document.getElementById(`paymentDate_${index}_${rowIndex}`);
+                        if (dateInput) dateInput.value = checkin.payment_dates[service];
+                    }
+                    
+                    // Set service payment method
+                    if (checkin.service_payments && checkin.service_payments[service]) {
+                        const paymentSelect = document.getElementById(`payment_${index}_${rowIndex}`);
+                        if (paymentSelect) paymentSelect.value = checkin.service_payments[service];
+                    }
+                });
+            });
+        }
+
+
+        async function exportToAccounting() {
+            try {
+                console.log('📤 Starting exportToAccounting...');
+                alert('Export button clicked - Starting process...');
+                
+                // Fix timezone issue - ensure we're using Eastern Time
+                const easternNow = new Date().toLocaleString("en-US", { timeZone: "America/New_York" });
+                const easternDate = new Date(easternNow);
+                const date = easternDate.toLocaleDateString('en-CA'); // YYYY-MM-DD format
+                console.log('Date (Eastern Time):', date);
+                
+                const dataStr = localStorage.getItem(`accounting_export_${date}`);
+                console.log('Raw data:', dataStr ? 'Found' : 'Not found');
+                
+                if (!dataStr) {
+                    alert(`No export data found for ${date}`);
+                    return;
+                }
+                
+                const data = JSON.parse(dataStr);
+                console.log('Parsed data:', data);
+            
+            const missing = [], missingAmt = [];
+            
+            data.checkins.forEach((c,pIndex) => {
+                
+                // Process all service rows for this patient
+                const patientCard = document.querySelectorAll(`[id^="practitioner_${pIndex}_"]`);
+                const processedServices = [];
+                
+                patientCard.forEach(practitionerSelect => {
+                    const serviceId = practitionerSelect.id.split('_').slice(2).join('_');
+                    const serviceRow = practitionerSelect.closest('.service-row');
+                    
+                    // Get service name from the dropdown value, not from DOM text
+                    const serviceTypeSelect = document.getElementById(`serviceType_${pIndex}_${serviceId}`);
+                    const serviceName = serviceTypeSelect ? serviceTypeSelect.value : 
+                                      serviceRow.querySelector('strong').textContent.replace(/Service \d+: /, '').replace(':', '');
+                    
+                    const inp = document.getElementById(`amount_${pIndex}_${serviceId}`);
+                    const tipInp = document.getElementById(`tip_${pIndex}_${serviceId}`);
+                    
+                    if (!practitionerSelect.value) { 
+                        practitionerSelect.classList.add('required-error'); 
+                        missing.push(`${c.patient_name} - ${serviceName}`); 
+                    } else {
+                        practitionerSelect.classList.remove('required-error');
+                    }
+                    
+                    // Check if Insurance or N/A is selected for this service
+                    const paymentSelect = document.getElementById(`payment_${pIndex}_${serviceId}`);
+                    const isInsurance = paymentSelect && paymentSelect.value === 'Insurance';
+                    const isNA = paymentSelect && paymentSelect.value === 'N/A';
+                    
+                    // If Insurance or N/A, auto-set to 0 if empty
+                    if ((isInsurance || isNA) && !inp.value) {
+                        inp.value = '0';
+                        if (!c.service_amounts) c.service_amounts = {};
+                        c.service_amounts[serviceName] = 0;
+                    }
+                    
+                    // Only require amount if payment method is not N/A
+                    if (!isNA && (!inp.value || +inp.value < 0)) { 
+                        inp.classList.add('required-error'); 
+                        missingAmt.push(`${c.patient_name} - ${serviceName} (Pay Amt)`); 
+                    } else {
+                        inp.classList.remove('required-error');
+                    }
+                    
+                    // Save assignments if valid
+                    if (practitionerSelect.value) {
+                        if (!c.practitioner_assignments) c.practitioner_assignments = {};
+                        c.practitioner_assignments[serviceName] = practitionerSelect.value;
+                    }
+                    if (inp.value !== '') {
+                        if (!c.service_amounts) c.service_amounts = {};
+                        c.service_amounts[serviceName] = parseFloat(inp.value) || 0;
+                    }
+                    if (tipInp.value !== '') {
+                        if (!c.service_tips) c.service_tips = {};
+                        c.service_tips[serviceName] = parseFloat(tipInp.value) || 0;
+                    }
+                    
+                    // Save service payment method
+                    const servicePaymentSelect = document.getElementById(`payment_${pIndex}_${serviceId}`);
+                    if (servicePaymentSelect && servicePaymentSelect.value) {
+                        if (!c.service_payments) c.service_payments = {};
+                        c.service_payments[serviceName] = servicePaymentSelect.value;
+                    }
+                    
+                    // Save accounting notes separately from service_notes
+                    const notesInput = document.getElementById(`notes_${pIndex}_${serviceId}`);
+                    if (notesInput && notesInput.value) {
+                        if (!c.accounting_notes) c.accounting_notes = {};
+                        c.accounting_notes[serviceName] = notesInput.value;
+                    }
+                    
+                    processedServices.push(serviceName);
+                });
+                
+                // Update services array with individual services
+                c.services = processedServices;
+            });
+            
+            // Payment method validation removed - now handled per service
+            
+            // Show validation errors in order of importance (no payer name check)
+            if (missing.length) return alert('❌ Assign practitioners for:\n'+missing.join('\n'));
+            if (missingAmt.length) return alert('❌ Enter amounts for:\n'+missingAmt.join('\n'));
+            
+            // Save reviewed data
+            data.reviewed = true;
+            
+            // Add café and retail sales to the data
+            data.cafe_sales = parseFloat(document.getElementById('cafeSales').value) || 0;
+            data.retail_sales = parseFloat(document.getElementById('retailSales').value) || 0;
+            data.gross_retail_cafe_total = data.cafe_sales + data.retail_sales;
+            
+            // Add daily notes
+            data.daily_notes = document.getElementById('dailyNotes').value || '';
+            
+            localStorage.setItem(`accounting_export_${date}`, JSON.stringify(data));
+            localStorage.setItem(`accounting_review_${date}`, JSON.stringify(data));
+            localStorage.setItem(`accounting_final_${date}`, JSON.stringify(data));
+            
+            // Update accounting_archive_ with the complete financial data
+            const archiveData = {
+                ...data,
+                archivedAt: new Date().toISOString(),
+                source: 'accounting_export',
+                exported_by: localStorage.getItem('currentStaffName') || 'Unknown',
+                export_timestamp: new Date().toISOString(),
+                includes_assignments: true, // Now includes all financial data
+                stats: {
+                    total_patients: data.checkins.length,
+                    new_patients: data.checkins.filter(c => c.is_new_patient).length,
+                    returning_patients: data.checkins.filter(c => !c.is_new_patient).length,
+                    services_count: data.checkins.reduce((acc, c) => acc + c.services.length, 0),
+                    unique_services: [...new Set(data.checkins.flatMap(c => c.services))].length
+                }
+            };
+            localStorage.setItem(`accounting_archive_${date}`, JSON.stringify(archiveData));
+            
+            // Save to Supabase bucket as well
+            if (window.archiveBucketManager) {
+                try {
+                    const bucketResult = await window.archiveBucketManager.saveArchive(
+                        date, 
+                        data.location_name || 'Birmingham', 
+                        'accounting_final', 
+                        archiveData
+                    );
+                    if (bucketResult.success) {
+                        console.log('☁️ Archive saved to Supabase bucket:', bucketResult.path);
+                    }
+                } catch (bucketError) {
+                    console.error('Bucket save error:', bucketError);
+                }
+            }
+            
+            // NEW: Save to accounting database (dual save)
+            if (window.accountingDatabase) {
+                try {
+                    console.log('💾 Saving to accounting database...');
+                    const dbResult = await window.accountingDatabase.dualSaveAccountingData(data);
+                    if (dbResult.success) {
+                        console.log('✅ Successfully saved to accounting database');
+                    } else {
+                        console.warn('⚠️ Database save had issues:', dbResult.results);
+                    }
+                } catch (dbError) {
+                    console.error('Database save error:', dbError);
+                    // Don't block the process - database is optional
+                }
+            }
+            
+            console.log(`✅ Saved reviewed data to accounting_final_${date} and updated accounting_archive_${date}`);
+            alert('Review complete for '+date+'. Opening Daily Accounting Entry...');
+            
+            // Navigate to daily accounting entry with location and date parameters
+            const params = new URLSearchParams(window.location.search);
+            const office = params.get('location') || localStorage.getItem('selectedLocationName') || 'Birmingham';
+            
+            // Try different navigation methods
+            const targetUrl = `daily-entry.html?autoImport=1&location=${office}&date=${date}`;
+            console.log('Attempting to navigate to:', targetUrl);
+            
+            // Method 1: Direct navigation
+            window.location.href = targetUrl;
+            
+            // If that doesn't work after 2 seconds, try opening in new window
+            setTimeout(() => {
+                console.log('Trying window.open as fallback...');
+                const newWindow = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                if (!newWindow) {
+                    alert('Navigation failed. Please manually open: ' + targetUrl);
+                }
+            }, 2000);
+            
+            } catch (error) {
+                console.error('Error in exportToAccounting:', error);
+                alert('Error: ' + error.message + '\n\nPlease check the console for details.');
+            }
+        }
+
+        // Manual export function as fallback
+        async function manualExport() {
+            try {
+                const date = new Date().toLocaleDateString('en-CA');
+                const params = new URLSearchParams(window.location.search);
+                const office = params.get('location') || localStorage.getItem('selectedLocationName') || 'Birmingham';
+                
+                // Create a visible link
+                const container = document.createElement('div');
+                container.style.cssText = 'position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 30px; border: 2px solid #28a745; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); z-index: 9999;';
+                
+                container.innerHTML = `
+                    <h3 style="margin-top: 0;">Manual Navigation Options</h3>
+                    <p>Click one of these links to continue:</p>
+                    <div style="display: flex; flex-direction: column; gap: 10px;">
+                        <a href="daily-entry.html?autoImport=1&location=${office}&date=${date}" 
+                           target="_blank" rel="noopener noreferrer" 
+                           style="padding: 10px 20px; background: #28a745; color: white; text-decoration: none; border-radius: 5px; text-align: center;" rel="noopener noreferrer" rel="noopener noreferrer">
+                           Open Daily Entry (New Tab)
+                        </a>
+                        <a href="daily-entry.html?autoImport=1&location=${office}&date=${date}" 
+                           style="padding: 10px 20px; background: #007bff; color: white; text-decoration: none; border-radius: 5px; text-align: center;">
+                           Open Daily Entry (Same Tab)
+                        </a>
+                        <button onclick="this.parentElement.parentElement.remove()" 
+                                style="padding: 10px 20px; background: #dc3545; color: white; border: none; border-radius: 5px; cursor: pointer;">
+                           Close
+                        </button>
+                    </div>
+                    <p style="margin-top: 15px; font-size: 12px; color: #666;">
+                        URL: daily-entry.html?autoImport=1&location=${office}&date=${date}
+                    </p>
+                `;
+                
+                document.body.appendChild(container);
+                
+                // Also save the data
+                const data = JSON.parse(localStorage.getItem(`accounting_export_${date}`) || '{}');
+                data.reviewed = true;
+                
+                // Add café and retail sales to the data
+                data.cafe_sales = parseFloat(document.getElementById('cafeSales').value) || 0;
+                data.retail_sales = parseFloat(document.getElementById('retailSales').value) || 0;
+                data.gross_retail_cafe_total = data.cafe_sales + data.retail_sales;
+                
+                // Add daily notes
+                data.daily_notes = document.getElementById('dailyNotes').value || '';
+                
+                localStorage.setItem(`accounting_export_${date}`, JSON.stringify(data));
+                localStorage.setItem(`accounting_review_${date}`, JSON.stringify(data));
+                localStorage.setItem(`accounting_final_${date}`, JSON.stringify(data));
+                
+                // Update accounting_archive_ with the complete financial data
+                const archiveData = {
+                    ...data,
+                    archivedAt: new Date().toISOString(),
+                    source: 'accounting_export',
+                    exported_by: localStorage.getItem('currentStaffName') || 'Unknown',
+                    export_timestamp: new Date().toISOString(),
+                    includes_assignments: true, // Now includes all financial data
+                    stats: {
+                        total_patients: data.checkins.length,
+                        new_patients: data.checkins.filter(c => c.is_new_patient).length,
+                        returning_patients: data.checkins.filter(c => !c.is_new_patient).length,
+                        services_count: data.checkins.reduce((acc, c) => acc + c.services.length, 0),
+                        unique_services: [...new Set(data.checkins.flatMap(c => c.services))].length
+                    }
+                };
+                localStorage.setItem(`accounting_archive_${date}`, JSON.stringify(archiveData));
+                
+                // Save to Supabase bucket as well
+                if (window.archiveBucketManager) {
+                    try {
+                        const bucketResult = await window.archiveBucketManager.saveArchive(
+                            date, 
+                            data.location_name || 'Birmingham', 
+                            'accounting_final', 
+                            archiveData
+                        );
+                        if (bucketResult.success) {
+                            console.log('☁️ Archive saved to Supabase bucket:', bucketResult.path);
+                        }
+                    } catch (bucketError) {
+                        console.error('Bucket save error:', bucketError);
+                    }
+                }
+                
+                console.log('Manual export completed. Data saved to all accounting keys including archive.');
+                
+            } catch (error) {
+                alert('Error in manual export: ' + error.message);
+            }
+        }
+        
+        // Open Settlement Report
+        function openSettlementReport() {
+            const reportDate = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD format
+            const url = `daily-settlement-report.html?date=${reportDate}`;
+            window.open(url, '_blank');
+        }
+        
+        // Open Unified Revenue Report
+        function openUnifiedReport() {
+            const reportDate = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD format
+            const url = `unified-revenue-report.html?date=${reportDate}`;
+            window.open(url, '_blank');
+        }
+        
+        // Toggle selection for a patient
+        function toggleSelection(index) {
+            const card = document.getElementById(`patient-card-${index}`);
+            const checkbox = document.getElementById(`select-${index}`);
+            
+            if (checkbox.checked) {
+                card.classList.add('selected');
+            } else {
+                card.classList.remove('selected');
+            }
+            
+            // Show/hide bulk edit section based on selections
+            updateBulkEditVisibility();
+        }
+        
+        // Select all patients
+        function selectAll() {
+            exportData.checkins.forEach((_, index) => {
+                const checkbox = document.getElementById(`select-${index}`);
+                const card = document.getElementById(`patient-card-${index}`);
+                if (checkbox && card) {
+                    checkbox.checked = true;
+                    card.classList.add('selected');
+                }
+            });
+            updateBulkEditVisibility();
+        }
+        
+        // Deselect all patients
+        function deselectAll() {
+            exportData.checkins.forEach((_, index) => {
+                const checkbox = document.getElementById(`select-${index}`);
+                const card = document.getElementById(`patient-card-${index}`);
+                if (checkbox && card) {
+                    checkbox.checked = false;
+                    card.classList.remove('selected');
+                }
+            });
+            updateBulkEditVisibility();
+        }
+        
+        // Delete selected patients
+        function deleteSelected() {
+            const selectedIndices = [];
+            exportData.checkins.forEach((_, index) => {
+                const checkbox = document.getElementById(`select-${index}`);
+                if (checkbox && checkbox.checked) {
+                    selectedIndices.push(index);
+                }
+            });
+            
+            if (selectedIndices.length === 0) {
+                alert('Please select patients to delete');
+                return;
+            }
+            
+            const confirmMsg = selectedIndices.length === 1 
+                ? 'Delete 1 selected patient?' 
+                : `Delete ${selectedIndices.length} selected patients?`;
+                
+            if (confirm(confirmMsg)) {
+                // Remove selected patients (reverse order to maintain indices)
+                selectedIndices.sort((a, b) => b - a);
+                selectedIndices.forEach(index => {
+                    exportData.checkins.splice(index, 1);
+                });
+                
+                // Save updated data
+                const date = new Date().toLocaleDateString('en-CA');
+                localStorage.setItem(`accounting_export_${date}`, JSON.stringify(exportData));
+                
+                // Refresh display
+                document.getElementById('totalPatients').textContent = exportData.checkins.length;
+                displayPatients();
+                
+                alert(`Deleted ${selectedIndices.length} patient(s). ${exportData.checkins.length} patients remaining.`);
+            }
+        }
+
+        // Additional functions for editing
+        function updatePatientName(index, newName) {
+            if (exportData && exportData.checkins[index]) {
+                exportData.checkins[index].patient_name = newName.trim();
+                // Save immediately
+                const date = exportData.date;
+                localStorage.setItem(`accounting_export_${date}`, JSON.stringify(exportData));
+            }
+        }
+        
+        function updateNewPatientStatus(index, value) {
+            if (exportData && exportData.checkins[index]) {
+                exportData.checkins[index].is_new_patient = value === 'true';
+                // Save immediately
+                const date = exportData.date;
+                localStorage.setItem(`accounting_export_${date}`, JSON.stringify(exportData));
+            }
+        }
+        
+        // Bulk Edit Functions
+        function updateBulkEditVisibility() {
+            const selectedCount = getSelectedIndices().length;
+            const bulkEditSection = document.getElementById('bulkEditSection');
+            if (bulkEditSection) {
+                bulkEditSection.style.display = selectedCount > 0 ? 'block' : 'none';
+            }
+        }
+        
+        function getSelectedIndices() {
+            const selectedIndices = [];
+            exportData.checkins.forEach((_, index) => {
+                const checkbox = document.getElementById(`select-${index}`);
+                if (checkbox && checkbox.checked) {
+                    selectedIndices.push(index);
+                }
+            });
+            return selectedIndices;
+        }
+        
+        function populateBulkPractitioners() {
+            const bulkPractitionerSelect = document.getElementById('bulkPractitioner');
+            if (!bulkPractitionerSelect) return;
+            
+            // Clear existing options
+            bulkPractitionerSelect.innerHTML = '<option value="">-- Select Practitioner --</option>';
+            
+            // Get unique practitioners from all services
+            const allPractitioners = new Set();
+            Object.values(practitioners).forEach(practList => {
+                practList.forEach(pract => {
+                    allPractitioners.add(JSON.stringify({value: pract.value, name: pract.name}));
+                });
+            });
+            
+            // Add unique practitioners to dropdown
+            Array.from(allPractitioners).forEach(practStr => {
+                const pract = JSON.parse(practStr);
+                const option = document.createElement('option');
+                option.value = pract.value;
+                option.textContent = pract.name;
+                bulkPractitionerSelect.appendChild(option);
+            });
+        }
+        
+        function applyBulkEdit() {
+            const selectedIndices = getSelectedIndices();
+            if (selectedIndices.length === 0) {
+                alert('No patients selected');
+                return;
+            }
+            
+            const bulkPractitioner = document.getElementById('bulkPractitioner').value;
+            const bulkPaymentMethod = document.getElementById('bulkPaymentMethod').value;
+            
+            if (!bulkPractitioner && !bulkPaymentMethod) {
+                alert('Please select at least one value to apply');
+                return;
+            }
+            
+            let updatedCount = 0;
+            let serviceUpdateCount = 0;
+            let skippedServices = [];
+            
+            selectedIndices.forEach(index => {
+                const patient = exportData.checkins[index];
+                if (!patient) return;
+                
+                let patientUpdated = false;
+                
+                // Apply to all services for this patient
+                patient.services.forEach(service => {
+                    // Update practitioner if selected
+                    if (bulkPractitioner) {
+                        // Check if this practitioner can provide this service
+                        let canProvideService = false;
+                        let practitionerName = bulkPractitioner;
+                        
+                        // Find the service in the practitioners mapping
+                        const servicePractitioners = practitioners[service] || practitioners['Other'] || [];
+                        const practMatch = servicePractitioners.find(p => p.value === bulkPractitioner);
+                        
+                        if (practMatch) {
+                            canProvideService = true;
+                            practitionerName = practMatch.name;
+                        }
+                        
+                        // Only update if practitioner can provide this service
+                        if (canProvideService) {
+                            if (!patient.practitioner_assignments) {
+                                patient.practitioner_assignments = {};
+                            }
+                            patient.practitioner_assignments[service] = practitionerName;
+                            
+                            // Update the dropdown if visible
+                            const serviceIndex = patient.services.indexOf(service);
+                            const practSelect = document.getElementById(`practitioner_${index}_${serviceIndex}`);
+                            if (practSelect) {
+                                practSelect.value = bulkPractitioner;
+                            }
+                            
+                            serviceUpdateCount++;
+                            patientUpdated = true;
+                        } else {
+                            // Track services that couldn't be updated
+                            if (!skippedServices.includes(service)) {
+                                skippedServices.push(service);
+                            }
+                        }
+                    }
+                    
+                    // Update payment method if selected
+                    if (bulkPaymentMethod) {
+                        if (!patient.service_payments) {
+                            patient.service_payments = {};
+                        }
+                        patient.service_payments[service] = bulkPaymentMethod;
+                        
+                        // Update the dropdown if visible
+                        const serviceIndex = patient.services.indexOf(service);
+                        const paymentSelect = document.getElementById(`payment_${index}_${serviceIndex}`);
+                        if (paymentSelect) {
+                            paymentSelect.value = bulkPaymentMethod;
+                        }
+                        
+                        serviceUpdateCount++;
+                        patientUpdated = true;
+                    }
+                });
+                
+                if (patientUpdated) {
+                    updatedCount++;
+                }
+            });
+            
+            // Save the updated data
+            saveExportData();
+            
+            // Update report preview
+            updateReportPreview();
+            
+            // Show detailed success message
+            let message = `Successfully updated ${updatedCount} patients (${serviceUpdateCount} services total)`;
+            
+            if (bulkPractitioner && skippedServices.length > 0) {
+                const practName = document.getElementById('bulkPractitioner').selectedOptions[0].text;
+                message += `\n\n${practName} was assigned to applicable services only.`;
+                message += `\nSkipped services: ${skippedServices.join(', ')}`;
+                message += `\n(${practName} cannot provide these services)`;
+            }
+            
+            alert(message);
+            
+            // Reset selections
+            document.getElementById('bulkPractitioner').value = '';
+            document.getElementById('bulkPaymentMethod').value = '';
+        }
+        
+        // Sorting function
+        function sortPatients() {
+            const sortBy = document.getElementById('sortBy').value;
+            if (!sortBy || !exportData) return;
+            
+            exportData.checkins.sort((a, b) => {
+                switch(sortBy) {
+                    case 'time':
+                        const timeA = parseTime(a.check_in_time);
+                        const timeB = parseTime(b.check_in_time);
+                        return timeA - timeB;
+                    case 'name':
+                        return a.patient_name.localeCompare(b.patient_name);
+                    case 'service':
+                        return (a.services[0] || '').localeCompare(b.services[0] || '');
+                    case 'newPatient':
+                        return b.is_new_patient - a.is_new_patient;
+                    default:
+                        return 0;
+                }
+            });
+            
+            displayPatients();
+        }
+        
+        // Filtering function
+        function filterPatients() {
+            const filterService = document.getElementById('filterService').value;
+            const container = document.getElementById('patientsContainer');
+            const cards = container.querySelectorAll('.patient-card');
+            
+            cards.forEach((card, index) => {
+                if (!filterService) {
+                    card.style.display = '';
+                } else {
+                    const checkin = exportData.checkins[index];
+                    const hasService = checkin.services.includes(filterService);
+                    card.style.display = hasService ? '' : 'none';
+                }
+            });
+        }
+        
+        // Sort patients function
+        function sortPatients() {
+            const sortBy = document.getElementById('sortBy').value;
+            const filterService = document.getElementById('filterService')?.value || '';
+            
+            if (!exportData || !exportData.checkins) return;
+            
+            let sorted = [...exportData.checkins];
+            
+            // Apply filter first
+            if (filterService) {
+                sorted = sorted.filter(c => 
+                    c.services.some(s => s === filterService)
+                );
+            }
+            
+            // Then sort
+            switch(sortBy) {
+                case 'time':
+                    sorted.sort((a, b) => {
+                        const timeA = new Date(`2000-01-01 ${a.check_in_time}`);
+                        const timeB = new Date(`2000-01-01 ${b.check_in_time}`);
+                        return timeA - timeB;
+                    });
+                    break;
+                case 'name':
+                    sorted.sort((a, b) => a.patient_name.localeCompare(b.patient_name));
+                    break;
+                case 'service':
+                    sorted.sort((a, b) => (a.services[0] || '').localeCompare(b.services[0] || ''));
+                    break;
+                case 'new':
+                    sorted.sort((a, b) => {
+                        if (a.is_new_patient && !b.is_new_patient) return -1;
+                        if (!a.is_new_patient && b.is_new_patient) return 1;
+                        return 0;
+                    });
+                    break;
+            }
+            
+            // Update display with sorted data
+            exportData.checkins = sorted;
+            displayPatients();
+        }
+        
+        // Convert military time to 12-hour format
+        function convertTo12Hour(time24) {
+            if (!time24) return '';
+            const [hours, minutes] = time24.split(':');
+            const hour = parseInt(hours);
+            const ampm = hour >= 12 ? 'PM' : 'AM';
+            const hour12 = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
+            return `${hour12}:${minutes} ${ampm}`;
+        }
+        
+        // Save data whenever it changes
+        function saveExportData() {
+            if (exportData) {
+                const date = exportData.date || new Date().toLocaleDateString('en-CA');
+                localStorage.setItem(`accounting_export_${date}`, JSON.stringify(exportData));
+            }
+        }
+        
+        // Update patient name when edited
+        function updatePatientName(index, newName) {
+            if (exportData && exportData.checkins[index]) {
+                exportData.checkins[index].patient_name = newName.trim();
+                saveExportData();
+            }
+        }
+        
+        // Update new patient status when changed
+        function updateNewPatientStatus(index, value) {
+            if (exportData && exportData.checkins[index]) {
+                exportData.checkins[index].is_new_patient = value === 'true';
+                saveExportData();
+            }
+        }
+        
+        function updateCardholderName(index, value) {
+            if (exportData && exportData.checkins[index]) {
+                exportData.checkins[index].cardholder_name = value;
+                saveExportData();
+                console.log(`✅ Updated cardholder name for patient ${index} to ${value}`);
+            }
+        }
+
+        // Clear all export data and reload
+        function clearAndReload() {
+            if (confirm('This will clear all export data for today. Are you sure?')) {
+                const today = new Date().toLocaleDateString('en-CA');
+                localStorage.removeItem(`accounting_export_${today}`);
+                localStorage.removeItem(`accounting_final_${today}`);
+                localStorage.removeItem(`accounting_review_${today}`);
+                console.log('✅ Cleared all export data');
+                alert('Export data cleared. Please return to Front Desk to create a new export.');
+                window.location.reload();
+            }
+        }
+        
+        // Toggle report preview
+        function toggleReportPreview() {
+            const content = document.getElementById('reportPreviewContent');
+            const icon = document.getElementById('reportToggleIcon');
+            
+            if (content.style.display === 'none') {
+                content.style.display = 'block';
+                icon.textContent = '▼';
+                generateReportPreview();
+            } else {
+                content.style.display = 'none';
+                icon.textContent = '▶';
+            }
+        }
+        
+        // Generate report preview
+        function generateReportPreview() {
+            if (!exportData || !exportData.checkins) return;
+            
+            let totalRevenue = 0;
+            let totalTips = 0;
+            const serviceSummary = {};
+            const practitionerSummary = {};
+            const paymentSummary = {};
+            
+            // Process each check-in
+            exportData.checkins.forEach(checkin => {
+                checkin.services.forEach(service => {
+                    const amount = checkin.service_amounts?.[service] || 0;
+                    const tip = checkin.service_tips?.[service] || 0;
+                    const practitioner = checkin.practitioner_assignments?.[service] || 'Unassigned';
+                    const payment = checkin.service_payments?.[service] || checkin.payment_method || 'Not Specified';
+                    
+                    totalRevenue += amount;
+                    totalTips += tip;
+                    
+                    // Update service summary
+                    if (!serviceSummary[service]) {
+                        serviceSummary[service] = { count: 0, revenue: 0, tips: 0 };
+                    }
+                    serviceSummary[service].count++;
+                    serviceSummary[service].revenue += amount;
+                    serviceSummary[service].tips += tip;
+                    
+                    // Update practitioner summary
+                    if (!practitionerSummary[practitioner]) {
+                        practitionerSummary[practitioner] = { 
+                            services: new Set(), 
+                            count: 0, 
+                            revenue: 0, 
+                            tips: 0 
+                        };
+                    }
+                    practitionerSummary[practitioner].services.add(service);
+                    practitionerSummary[practitioner].count++;
+                    practitionerSummary[practitioner].revenue += amount;
+                    practitionerSummary[practitioner].tips += tip;
+                    
+                    // Update payment summary
+                    if (!paymentSummary[payment]) {
+                        paymentSummary[payment] = 0;
+                    }
+                    paymentSummary[payment] += (amount + tip);
+                });
+            });
+            
+            // Update summary cards
+            document.getElementById('previewTotalPatients').textContent = exportData.checkins.length;
+            document.getElementById('previewTotalRevenue').textContent = `$${totalRevenue.toFixed(2)}`;
+            document.getElementById('previewTotalTips').textContent = `$${totalTips.toFixed(2)}`;
+            document.getElementById('previewGrandTotal').textContent = `$${(totalRevenue + totalTips).toFixed(2)}`;
+            
+            // Update service summary table
+            const serviceTableBody = document.getElementById('previewServiceSummary');
+            serviceTableBody.innerHTML = '';
+            Object.entries(serviceSummary).forEach(([service, data]) => {
+                const row = serviceTableBody.insertRow();
+                row.innerHTML = `
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${service}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${data.count}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">$${data.revenue.toFixed(2)}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">$${data.tips.toFixed(2)}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6; font-weight: bold;">$${(data.revenue + data.tips).toFixed(2)}</td>
+                `;
+            });
+            
+            // Update practitioner summary table
+            const practitionerTableBody = document.getElementById('previewPractitionerSummary');
+            practitionerTableBody.innerHTML = '';
+            Object.entries(practitionerSummary).forEach(([practitioner, data]) => {
+                const row = practitionerTableBody.insertRow();
+                row.innerHTML = `
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${practitioner}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${Array.from(data.services).join(', ')}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${data.count}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">$${data.revenue.toFixed(2)}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">$${data.tips.toFixed(2)}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6; font-weight: bold;">$${(data.revenue + data.tips).toFixed(2)}</td>
+                `;
+            });
+            
+            // Update payment breakdown
+            const paymentBreakdownDiv = document.getElementById('previewPaymentBreakdown');
+            paymentBreakdownDiv.innerHTML = '';
+            let paymentTotal = 0;
+            Object.entries(paymentSummary).forEach(([method, amount]) => {
+                paymentTotal += amount;
+                const item = document.createElement('div');
+                item.style.cssText = 'display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #e9ecef;';
+                item.innerHTML = `
+                    <span>${method}</span>
+                    <span style="font-weight: 600;">$${amount.toFixed(2)}</span>
+                `;
+                paymentBreakdownDiv.appendChild(item);
+            });
+            // Add total
+            const totalItem = document.createElement('div');
+            totalItem.style.cssText = 'display: flex; justify-content: space-between; padding: 8px 0 0 0; font-weight: bold; border-top: 2px solid #333;';
+            totalItem.innerHTML = `
+                <span>Total</span>
+                <span>$${paymentTotal.toFixed(2)}</span>
+            `;
+            paymentBreakdownDiv.appendChild(totalItem);
+            
+            // Update patient details table
+            const patientTableBody = document.getElementById('previewPatientDetails');
+            patientTableBody.innerHTML = '';
+            
+            let previousPatientName = null;
+            let patientGroupIndex = 0;
+            
+            exportData.checkins.forEach(checkin => {
+                const isNewPatientGroup = checkin.patient_name !== previousPatientName;
+                if (isNewPatientGroup) {
+                    patientGroupIndex++;
+                    previousPatientName = checkin.patient_name;
+                }
+                
+                const groupClass = patientGroupIndex % 2 === 0 ? '#f8f9fa' : '#ffffff';
+                
+                checkin.services.forEach((service, serviceIndex) => {
+                    const row = patientTableBody.insertRow();
+                    row.style.backgroundColor = groupClass;
+                    
+                    const amount = checkin.service_amounts?.[service] || 0;
+                    const tip = checkin.service_tips?.[service] || 0;
+                    const practitioner = checkin.practitioner_assignments?.[service] || 'Unassigned';
+                    const payment = checkin.service_payments?.[service] || checkin.payment_method || 'Not Specified';
+                    const paymentDate = checkin.payment_dates?.[service] || '';
+                    const treatmentTime = checkin.treatment_times?.[service] ? checkin.treatment_times[service] + ' min' : '';
+                    
+                    const showPatientInfo = serviceIndex === 0;
+                    
+                    row.innerHTML = `
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${showPatientInfo ? (checkin.check_in_time || 'N/A') : ''}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">
+                            ${showPatientInfo ? 
+                                `${checkin.patient_name}
+                                ${checkin.is_new_patient ? ' <span style="color: #28a745; font-weight: bold;">(NEW)</span>' : ' <span style="color: #6c757d;">(Returning)</span>'}`
+                                : ''}
+                        </td>
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${service}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${practitioner}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${treatmentTime}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">${paymentDate}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">
+                            ${payment}
+                            ${payment === 'Card' && checkin.cardholder_name ? '<br><small>Card: ' + checkin.cardholder_name + '</small>' : ''}
+                        </td>
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">$${amount.toFixed(2)}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">$${tip.toFixed(2)}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #dee2e6; font-weight: bold;">$${(amount + tip).toFixed(2)}</td>
+                    `;
+                });
+            });
+            
+            // Show the report preview section
+            document.getElementById('reportPreview').style.display = 'block';
+        }
+        
+        // Load data on page load
+        window.addEventListener('DOMContentLoaded', loadExportData);
+        
+        // Navigation functions for new reports
+        function openSettlementReport() {
+            window.open('/accounting/daily-settlement-report.html', '_blank');
+        }
+        
+        function openUnifiedReport() {
+            const reportDate = new Date().toLocaleDateString('en-CA');
+            const url = `unified-revenue-report.html?date=${reportDate}`;
+            window.open(url, '_blank');
+        }
+        
+        function openWalletReports() {
+            window.open('/accounting/wallet-financial-reports.html', '_blank');
+        }
+    </script>
+    
+    <!-- Version Display -->
+    <div style="position: fixed; bottom: 5px; left: 10px; font-size: 11px; color: rgba(0, 0, 0, 0.4); font-family: monospace; pointer-events: none; z-index: 9999;">
+        v3.4.20
+    </div>
+    
+    <!-- Be Well Archive Fix - Prevents location data loss -->
+    <script src="/bewell-archive-fix-implementation.js"></script>
+    
+    <!-- Service Catalog and Data Validation -->
+    <script src="../js/service-catalog.js"></script>
+    <script src="../js/data-validation-helper.js"></script>
+</body>
+</html>

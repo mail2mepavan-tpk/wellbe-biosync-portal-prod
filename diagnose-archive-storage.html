@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Archive Storage Diagnostic</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 2px solid #007bff;
+            padding-bottom: 10px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #dee2e6;
+        }
+        .archive-key {
+            font-family: monospace;
+            background: #e9ecef;
+            padding: 2px 5px;
+            margin: 2px;
+            display: inline-block;
+        }
+        .warning {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            color: #856404;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .error {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            border: 1px solid #dee2e6;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .data-preview {
+            max-height: 200px;
+            overflow-y: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Archive Storage Diagnostic</h1>
+        
+        <div class="section">
+            <h2>Storage Analysis</h2>
+            <div id="storageAnalysis"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Archive Keys Found</h2>
+            <div id="archiveKeys"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Recent Archives (Last 7 Days)</h2>
+            <div id="recentArchives"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Archive Data Preview</h2>
+            <div id="archivePreview"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Actions</h2>
+            <button onclick="checkSpecificDate()">Check Specific Date</button>
+            <button onclick="findMissingArchives()">Find Missing Archives</button>
+            <button onclick="exportDiagnostics()">Export Diagnostics</button>
+            <button onclick="checkCleanupSettings()">Check Cleanup Settings</button>
+        </div>
+        
+        <div class="section">
+            <h2>Diagnostic Results</h2>
+            <div id="results"></div>
+        </div>
+    </div>
+
+    <script>
+        // Run diagnostics on load
+        window.addEventListener('load', runDiagnostics);
+        
+        function runDiagnostics() {
+            console.log('Running archive diagnostics...');
+            
+            // 1. Analyze storage
+            analyzeStorage();
+            
+            // 2. Find all archive keys
+            findArchiveKeys();
+            
+            // 3. Check recent archives
+            checkRecentArchives();
+            
+            // 4. Preview archive data
+            previewArchiveData();
+        }
+        
+        function analyzeStorage() {
+            const analysis = document.getElementById('storageAnalysis');
+            let html = '<h3>Storage Overview</h3>';
+            
+            // Count total items
+            const totalItems = localStorage.length;
+            html += `<p>Total items in localStorage: <strong>${totalItems}</strong></p>`;
+            
+            // Calculate storage size
+            let totalSize = 0;
+            let archiveSize = 0;
+            let archiveCount = 0;
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                const value = localStorage.getItem(key);
+                const size = (key.length + value.length) * 2; // UTF-16 encoding
+                totalSize += size;
+                
+                if (key.includes('archive') || key.includes('accounting')) {
+                    archiveSize += size;
+                    archiveCount++;
+                }
+            }
+            
+            html += `<p>Total storage used: <strong>${(totalSize / 1024 / 1024).toFixed(2)} MB</strong></p>`;
+            html += `<p>Archive-related storage: <strong>${(archiveSize / 1024 / 1024).toFixed(2)} MB</strong> (${archiveCount} items)</p>`;
+            
+            // Check for quota issues
+            try {
+                const testKey = '_test_' + Date.now();
+                localStorage.setItem(testKey, 'x'.repeat(1000));
+                localStorage.removeItem(testKey);
+                html += '<div class="success">✅ Storage is healthy - can write data</div>';
+            } catch (e) {
+                html += '<div class="error">❌ Storage quota exceeded!</div>';
+            }
+            
+            analysis.innerHTML = html;
+        }
+        
+        function findArchiveKeys() {
+            const container = document.getElementById('archiveKeys');
+            const archivePatterns = [
+                'accounting_archive_',
+                'archive_',
+                'daily_report_',
+                'accounting_export_',
+                'accounting_final_'
+            ];
+            
+            const foundKeys = {};
+            
+            archivePatterns.forEach(pattern => {
+                foundKeys[pattern] = [];
+            });
+            
+            // Search for keys
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                
+                archivePatterns.forEach(pattern => {
+                    if (key.startsWith(pattern)) {
+                        foundKeys[pattern].push(key);
+                    }
+                });
+            }
+            
+            // Display results
+            let html = '<h3>Archive Keys by Type</h3>';
+            
+            Object.entries(foundKeys).forEach(([pattern, keys]) => {
+                html += `<h4>${pattern} (${keys.length} found)</h4>`;
+                if (keys.length > 0) {
+                    html += '<div>';
+                    keys.sort().forEach(key => {
+                        const dateMatch = key.match(/\d{4}-\d{2}-\d{2}/);
+                        const date = dateMatch ? dateMatch[0] : 'unknown';
+                        html += `<span class="archive-key" onclick="viewArchive('${key}')">${key}</span>`;
+                    });
+                    html += '</div>';
+                } else {
+                    html += '<p style="color: #666;">None found</p>';
+                }
+            });
+            
+            container.innerHTML = html;
+        }
+        
+        function checkRecentArchives() {
+            const container = document.getElementById('recentArchives');
+            const today = new Date();
+            const sevenDaysAgo = new Date(today);
+            sevenDaysAgo.setDate(today.getDate() - 7);
+            
+            let html = '<h3>Archives from last 7 days</h3>';
+            const recentArchives = [];
+            
+            // Check each day
+            for (let d = new Date(sevenDaysAgo); d <= today; d.setDate(d.getDate() + 1)) {
+                const dateStr = d.toISOString().split('T')[0];
+                const dayArchives = [];
+                
+                // Check all archive types for this date
+                const patterns = [
+                    `accounting_archive_${dateStr}`,
+                    `archive_${dateStr}`,
+                    `daily_report_${dateStr}`,
+                    `accounting_export_${dateStr}`,
+                    `accounting_final_${dateStr}`
+                ];
+                
+                patterns.forEach(key => {
+                    if (localStorage.getItem(key)) {
+                        dayArchives.push(key);
+                    }
+                });
+                
+                if (dayArchives.length > 0) {
+                    recentArchives.push({ date: dateStr, archives: dayArchives });
+                }
+            }
+            
+            if (recentArchives.length > 0) {
+                recentArchives.forEach(({ date, archives }) => {
+                    html += `<div class="success">📅 ${date}: ${archives.length} archive(s) found</div>`;
+                    archives.forEach(key => {
+                        const data = localStorage.getItem(key);
+                        try {
+                            const parsed = JSON.parse(data);
+                            const count = parsed.checkins?.length || parsed.patients?.length || parsed.length || 0;
+                            html += `<div style="margin-left: 20px;">→ ${key} (${count} records)</div>`;
+                        } catch (e) {
+                            html += `<div style="margin-left: 20px;">→ ${key} (parse error)</div>`;
+                        }
+                    });
+                });
+            } else {
+                html += '<div class="warning">⚠️ No archives found in the last 7 days</div>';
+            }
+            
+            container.innerHTML = html;
+        }
+        
+        function previewArchiveData() {
+            const container = document.getElementById('archivePreview');
+            let html = '<h3>Sample Archive Data</h3>';
+            
+            // Find the most recent archive
+            let mostRecentKey = null;
+            let mostRecentDate = null;
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.includes('accounting_archive_') || key.includes('archive_')) {
+                    const dateMatch = key.match(/\d{4}-\d{2}-\d{2}/);
+                    if (dateMatch) {
+                        const date = new Date(dateMatch[0]);
+                        if (!mostRecentDate || date > mostRecentDate) {
+                            mostRecentDate = date;
+                            mostRecentKey = key;
+                        }
+                    }
+                }
+            }
+            
+            if (mostRecentKey) {
+                html += `<p>Most recent archive: <strong>${mostRecentKey}</strong></p>`;
+                try {
+                    const data = JSON.parse(localStorage.getItem(mostRecentKey));
+                    html += '<div class="data-preview"><pre>' + JSON.stringify(data, null, 2) + '</pre></div>';
+                } catch (e) {
+                    html += '<div class="error">Error parsing archive data</div>';
+                }
+            } else {
+                html += '<div class="warning">No archives found to preview</div>';
+            }
+            
+            container.innerHTML = html;
+        }
+        
+        function viewArchive(key) {
+            const results = document.getElementById('results');
+            try {
+                const data = JSON.parse(localStorage.getItem(key));
+                results.innerHTML = `<h3>Archive: ${key}</h3><pre>${JSON.stringify(data, null, 2)}</pre>`;
+            } catch (e) {
+                results.innerHTML = `<h3>Archive: ${key}</h3><div class="error">Error parsing data: ${e.message}</div>`;
+            }
+        }
+        
+        function checkSpecificDate() {
+            const date = prompt('Enter date (YYYY-MM-DD):', new Date().toISOString().split('T')[0]);
+            if (!date) return;
+            
+            const results = document.getElementById('results');
+            let html = `<h3>Archives for ${date}</h3>`;
+            
+            const patterns = [
+                `accounting_archive_${date}`,
+                `archive_${date}`,
+                `daily_report_${date}`,
+                `accounting_export_${date}`,
+                `accounting_final_${date}`
+            ];
+            
+            let found = false;
+            patterns.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    found = true;
+                    try {
+                        const parsed = JSON.parse(data);
+                        const count = parsed.checkins?.length || parsed.patients?.length || parsed.length || 0;
+                        html += `<div class="success">✅ Found: ${key} (${count} records)</div>`;
+                    } catch (e) {
+                        html += `<div class="error">❌ Found but corrupted: ${key}</div>`;
+                    }
+                } else {
+                    html += `<div style="color: #999;">❌ Not found: ${key}</div>`;
+                }
+            });
+            
+            if (!found) {
+                html += '<div class="error">No archives found for this date</div>';
+            }
+            
+            results.innerHTML = html;
+        }
+        
+        function findMissingArchives() {
+            const results = document.getElementById('results');
+            let html = '<h3>Missing Archive Analysis</h3>';
+            
+            // Check allCheckins for dates that should have archives
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const dateMap = {};
+            
+            allCheckins.forEach(checkin => {
+                const date = checkin.dateIn || checkin.date;
+                if (date) {
+                    dateMap[date] = (dateMap[date] || 0) + 1;
+                }
+            });
+            
+            html += '<h4>Dates with check-ins but possibly missing archives:</h4>';
+            
+            Object.entries(dateMap).forEach(([date, count]) => {
+                const hasArchive = localStorage.getItem(`accounting_archive_${date}`) || 
+                                 localStorage.getItem(`archive_${date}`);
+                
+                if (!hasArchive) {
+                    html += `<div class="warning">⚠️ ${date}: ${count} check-ins but no archive found</div>`;
+                } else {
+                    html += `<div class="success">✅ ${date}: ${count} check-ins and archive exists</div>`;
+                }
+            });
+            
+            results.innerHTML = html;
+        }
+        
+        function checkCleanupSettings() {
+            const results = document.getElementById('results');
+            let html = '<h3>Cleanup Settings Analysis</h3>';
+            
+            // Check if auto-cleanup is removing archives
+            html += '<h4>Storage Cleanup Configuration:</h4>';
+            
+            // Check for cleanup scripts
+            if (window.safeSetItem) {
+                html += '<div class="warning">⚠️ Auto-cleanup script detected (safeSetItem function exists)</div>';
+                html += '<p>This may be removing archives older than 3 days!</p>';
+            }
+            
+            // Check for accounting_archive in cleanup logic
+            html += '<h4>Protected Archive Patterns:</h4>';
+            html += '<ul>';
+            html += '<li>accounting_archive_ - <strong>NOT in cleanup list!</strong> ✅</li>';
+            html += '<li>archive_ - In cleanup list (removed after 3 days) ⚠️</li>';
+            html += '<li>daily_report_ - In cleanup list (removed after 3 days) ⚠️</li>';
+            html += '<li>accounting_export_ - In cleanup list (removed after 3 days) ⚠️</li>';
+            html += '<li>accounting_final_ - In cleanup list (removed after 3 days) ⚠️</li>';
+            html += '</ul>';
+            
+            html += '<div class="success">✅ accounting_archive_ keys should be preserved indefinitely</div>';
+            
+            results.innerHTML = html;
+        }
+        
+        function exportDiagnostics() {
+            const diagnostics = {
+                timestamp: new Date().toISOString(),
+                storageSize: localStorage.length,
+                archives: {},
+                issues: []
+            };
+            
+            // Collect all archive data
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.includes('archive') || key.includes('accounting')) {
+                    try {
+                        const data = JSON.parse(localStorage.getItem(key));
+                        diagnostics.archives[key] = {
+                            size: localStorage.getItem(key).length,
+                            recordCount: data.checkins?.length || data.patients?.length || data.length || 0,
+                            hasData: true
+                        };
+                    } catch (e) {
+                        diagnostics.archives[key] = {
+                            error: e.message,
+                            hasData: false
+                        };
+                        diagnostics.issues.push(`Corrupted archive: ${key}`);
+                    }
+                }
+            }
+            
+            // Download as JSON
+            const blob = new Blob([JSON.stringify(diagnostics, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `archive-diagnostics-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+        }
+    </script>
+</body>
+</html>

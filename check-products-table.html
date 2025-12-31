@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Products Table - Database Investigation</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            margin: 0;
+            padding: 2rem;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 2rem;
+        }
+        .section {
+            margin-bottom: 2rem;
+            padding: 1rem;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .section h2 {
+            margin-top: 0;
+            color: #555;
+        }
+        pre {
+            background: #f8f8f8;
+            padding: 1rem;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 0.5rem 0.5rem 0.5rem 0;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Products Table Investigation</h1>
+        
+        <div class="section">
+            <h2>Connection Status</h2>
+            <div id="connectionStatus">Checking Supabase connection...</div>
+        </div>
+
+        <div class="section">
+            <h2>Products Table Structure</h2>
+            <button onclick="checkTableStructure()">Check Table Structure</button>
+            <div id="tableStructure"></div>
+        </div>
+
+        <div class="section">
+            <h2>Existing Products</h2>
+            <button onclick="loadProducts()">Load Products</button>
+            <div id="productsData"></div>
+        </div>
+
+        <div class="section">
+            <h2>RLS Policies Check</h2>
+            <button onclick="checkRLSPolicies()">Check RLS Policies</button>
+            <div id="rlsPolicies"></div>
+        </div>
+
+        <div class="section">
+            <h2>Insert Test Product</h2>
+            <button onclick="testInsertProduct()">Test Insert Product</button>
+            <div id="insertResult"></div>
+        </div>
+
+        <div class="section">
+            <h2>Raw SQL Query Results</h2>
+            <button onclick="runRawQueries()">Run Raw Queries</button>
+            <div id="rawResults"></div>
+        </div>
+    </div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        // Check connection
+        async function checkConnection() {
+            try {
+                const { data, error } = await supabase.from('products').select('count', { count: 'exact', head: true });
+                if (error) {
+                    document.getElementById('connectionStatus').innerHTML = `<span class="error">Connection Error: ${error.message}</span>`;
+                    return false;
+                } else {
+                    document.getElementById('connectionStatus').innerHTML = `<span class="success">✓ Connected to Supabase. Products table appears to exist.</span>`;
+                    return true;
+                }
+            } catch (e) {
+                document.getElementById('connectionStatus').innerHTML = `<span class="error">Connection Failed: ${e.message}</span>`;
+                return false;
+            }
+        }
+
+        async function checkTableStructure() {
+            const resultDiv = document.getElementById('tableStructure');
+            resultDiv.innerHTML = 'Checking table structure...';
+            
+            try {
+                // Try to get table information via a simple query
+                const { data, error } = await supabase
+                    .from('products')
+                    .select('*')
+                    .limit(1);
+
+                if (error) {
+                    resultDiv.innerHTML = `<span class="error">Table Structure Check Failed: ${error.message}</span>`;
+                } else {
+                    resultDiv.innerHTML = `
+                        <span class="success">✓ Products table exists and is accessible</span>
+                        <pre>Sample structure: ${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (e) {
+                resultDiv.innerHTML = `<span class="error">Error checking table: ${e.message}</span>`;
+            }
+        }
+
+        async function loadProducts() {
+            const resultDiv = document.getElementById('productsData');
+            resultDiv.innerHTML = 'Loading products...';
+            
+            try {
+                const { data: products, error } = await supabase
+                    .from('products')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                if (error) {
+                    resultDiv.innerHTML = `<span class="error">Error loading products: ${error.message}</span>`;
+                } else {
+                    resultDiv.innerHTML = `
+                        <span class="success">✓ Found ${products.length} products</span>
+                        <pre>${JSON.stringify(products, null, 2)}</pre>
+                    `;
+                }
+            } catch (e) {
+                resultDiv.innerHTML = `<span class="error">Error: ${e.message}</span>`;
+            }
+        }
+
+        async function checkRLSPolicies() {
+            const resultDiv = document.getElementById('rlsPolicies');
+            resultDiv.innerHTML = 'Checking RLS policies...';
+            
+            try {
+                // Try different access patterns
+                const tests = [];
+                
+                // Test 1: Anonymous read
+                try {
+                    const { data, error } = await supabase.from('products').select('id, name').limit(1);
+                    tests.push(`Anonymous read: ${error ? 'FAILED - ' + error.message : 'SUCCESS'}`);
+                } catch (e) {
+                    tests.push(`Anonymous read: ERROR - ${e.message}`);
+                }
+
+                // Test 2: Insert test (should fail for anon)
+                try {
+                    const { error } = await supabase
+                        .from('products')
+                        .insert([{ name: 'test', price_cents: 100, description: 'test' }]);
+                    tests.push(`Anonymous insert: ${error ? 'BLOCKED (expected) - ' + error.message : 'ALLOWED (unexpected)'}`);
+                } catch (e) {
+                    tests.push(`Anonymous insert: ERROR - ${e.message}`);
+                }
+
+                resultDiv.innerHTML = `
+                    <h3>RLS Policy Test Results:</h3>
+                    <pre>${tests.join('\n')}</pre>
+                `;
+            } catch (e) {
+                resultDiv.innerHTML = `<span class="error">Error testing RLS: ${e.message}</span>`;
+            }
+        }
+
+        async function testInsertProduct() {
+            const resultDiv = document.getElementById('insertResult');
+            resultDiv.innerHTML = 'Testing product insert...';
+            
+            try {
+                const testProduct = {
+                    name: 'Test Product - Investigation',
+                    description: 'This is a test product created during database investigation',
+                    price_cents: 1999,
+                    member_price_cents: 1599,
+                    category: 'test',
+                    inventory_count: 0,
+                    active: false // Inactive so it doesn't show in shop
+                };
+
+                const { data, error } = await supabase
+                    .from('products')
+                    .insert([testProduct])
+                    .select();
+
+                if (error) {
+                    resultDiv.innerHTML = `<span class="error">Insert failed (expected for anon user): ${error.message}</span>`;
+                } else {
+                    resultDiv.innerHTML = `
+                        <span class="warning">⚠ Insert succeeded unexpectedly:</span>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (e) {
+                resultDiv.innerHTML = `<span class="error">Insert test error: ${e.message}</span>`;
+            }
+        }
+
+        async function runRawQueries() {
+            const resultDiv = document.getElementById('rawResults');
+            resultDiv.innerHTML = 'Running raw queries...';
+            
+            try {
+                // Query 1: Count products
+                const { count, error: countError } = await supabase
+                    .from('products')
+                    .select('*', { count: 'exact', head: true });
+
+                // Query 2: Get active products only
+                const { data: activeProducts, error: activeError } = await supabase
+                    .from('products')
+                    .select('id, name, price_cents, active')
+                    .eq('active', true);
+
+                // Query 3: Check for specific products mentioned in shop.html
+                const { data: specificProducts, error: specificError } = await supabase
+                    .from('products')
+                    .select('*')
+                    .in('name', ['Glycine Supplement', 'Magnesium Complex', 'Gift Card']);
+
+                const results = {
+                    totalCount: countError ? `Error: ${countError.message}` : count,
+                    activeProducts: activeError ? `Error: ${activeError.message}` : activeProducts,
+                    specificProducts: specificError ? `Error: ${specificError.message}` : specificProducts
+                };
+
+                resultDiv.innerHTML = `
+                    <h3>Query Results:</h3>
+                    <pre>${JSON.stringify(results, null, 2)}</pre>
+                `;
+            } catch (e) {
+                resultDiv.innerHTML = `<span class="error">Raw query error: ${e.message}</span>`;
+            }
+        }
+
+        // Run initial connection check
+        document.addEventListener('DOMContentLoaded', checkConnection);
+    </script>
+</body>
+</html>

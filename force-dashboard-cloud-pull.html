@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Force Dashboard Cloud Pull</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        button {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #218838;
+        }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning { color: #ffc107; font-weight: bold; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔄 Force Dashboard to Pull from Cloud</h1>
+        
+        <p>This tool will pull all UWM check-ins from the cloud and add them to your local Front Desk Dashboard.</p>
+        
+        <button onclick="pullAndMerge()">Pull All UWM Check-ins from Cloud</button>
+        
+        <div id="result"></div>
+        
+        <hr style="margin: 30px 0;">
+        
+        <h2>After pulling, open the dashboard:</h2>
+        <button onclick="openDashboard()">Open UWM Front Desk Dashboard</button>
+    </div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const today = new Date().toISOString().split('T')[0];
+        
+        async function pullAndMerge() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<p>Pulling from cloud...</p>';
+            
+            try {
+                // Get all today's UWM check-ins from cloud
+                const { data: cloudData, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .eq('location', 'UWM')
+                    .order('time_in', { ascending: true });
+                
+                if (error) {
+                    resultDiv.innerHTML = `<p class="error">❌ Cloud error: ${error.message}</p>`;
+                    return;
+                }
+                
+                resultDiv.innerHTML = `<p class="success">✅ Found ${cloudData.length} UWM check-ins in cloud</p>`;
+                
+                // Get current localStorage data
+                const localCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const localIds = new Set(localCheckins.map(c => c.id));
+                
+                let addedCount = 0;
+                let updatedCount = 0;
+                
+                // Process each cloud check-in
+                cloudData.forEach(cloudCheckin => {
+                    // Convert cloud format to local format
+                    const localFormat = {
+                        id: cloudCheckin.id,
+                        name: cloudCheckin.name,
+                        patient_name: cloudCheckin.name,
+                        phone: cloudCheckin.phone || '',
+                        firstVisit: cloudCheckin.first_visit || 'NO',
+                        reason: cloudCheckin.reason || '',
+                        subReason: cloudCheckin.sub_reason || '',
+                        dateIn: cloudCheckin.date_in,
+                        date_in: cloudCheckin.date_in,
+                        timeIn: cloudCheckin.time_in,
+                        check_in_time: cloudCheckin.time_in,
+                        source: cloudCheckin.source || 'Kiosk',
+                        status: cloudCheckin.status || 'waiting',
+                        location: cloudCheckin.location,
+                        comment: cloudCheckin.comment || '',
+                        timestamp: cloudCheckin.timestamp || cloudCheckin.created_at,
+                        services: [cloudCheckin.reason, cloudCheckin.sub_reason].filter(Boolean),
+                        ackTime: cloudCheckin.ack_time || '',
+                        ackBy: cloudCheckin.ack_by || '',
+                        outTime: cloudCheckin.out_time || '',
+                        outBy: cloudCheckin.out_by || ''
+                    };
+                    
+                    if (localIds.has(cloudCheckin.id)) {
+                        // Update existing
+                        const index = localCheckins.findIndex(c => c.id === cloudCheckin.id);
+                        if (index !== -1) {
+                            localCheckins[index] = localFormat;
+                            updatedCount++;
+                        }
+                    } else {
+                        // Add new
+                        localCheckins.push(localFormat);
+                        addedCount++;
+                    }
+                });
+                
+                // Save back to localStorage
+                localStorage.setItem('allCheckins', JSON.stringify(localCheckins));
+                
+                // Also set dashboard location to UWM
+                localStorage.setItem('dashboardLocation', 'UWM');
+                localStorage.setItem('selectedLocation', 'UWM');
+                
+                resultDiv.innerHTML += `
+                    <p>✅ Added: ${addedCount} new check-ins</p>
+                    <p>✅ Updated: ${updatedCount} existing check-ins</p>
+                    <p class="success">✅ Total in localStorage now: ${localCheckins.length}</p>
+                    <br>
+                    <p><strong>All UWM check-ins have been pulled from cloud!</strong></p>
+                    <p>Now click "Open UWM Front Desk Dashboard" below to see them.</p>
+                `;
+                
+                // List the check-ins
+                const uwmToday = localCheckins.filter(c => 
+                    (c.dateIn === today || c.date_in === today) && c.location === 'UWM'
+                );
+                
+                if (uwmToday.length > 0) {
+                    resultDiv.innerHTML += '<h3>UWM Check-ins for today:</h3>';
+                    resultDiv.innerHTML += '<ul>';
+                    uwmToday.forEach(c => {
+                        resultDiv.innerHTML += `<li>${c.timeIn || c.check_in_time} - ${c.name} (${c.status})</li>`;
+                    });
+                    resultDiv.innerHTML += '</ul>';
+                }
+                
+            } catch (err) {
+                resultDiv.innerHTML = `<p class="error">❌ Error: ${err.message}</p>`;
+            }
+        }
+        
+        function openDashboard() {
+            // Set UWM location and open dashboard
+            localStorage.setItem('dashboardLocation', 'UWM');
+            localStorage.setItem('selectedLocation', 'UWM');
+            window.open('front-desk-dashboard.html', '_blank');
+        }
+    </script>
+</body>
+</html>

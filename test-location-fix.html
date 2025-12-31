@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Location Fix</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .test-section {
+            background: #f0f0f0;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+        .success {
+            color: #22c55e;
+            font-weight: bold;
+        }
+        .error {
+            color: #ef4444;
+            font-weight: bold;
+        }
+        .debug {
+            background: #333;
+            color: #fff;
+            padding: 10px;
+            font-family: monospace;
+            font-size: 14px;
+            margin: 10px 0;
+            border-radius: 4px;
+            white-space: pre-wrap;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+    </style>
+</head>
+<body>
+    <h1>Location Normalization Test</h1>
+    
+    <div class="test-section">
+        <h2>Test 1: Check Current Data</h2>
+        <button onclick="checkCurrentData()">Check localStorage Data</button>
+        <div id="currentData" class="debug"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>Test 2: Test Normalization Function</h2>
+        <button onclick="testNormalization()">Test normalizeLocation</button>
+        <div id="normalizationTest" class="debug"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>Test 3: Test Location Filtering</h2>
+        <button onclick="testFiltering()">Test Dashboard Filtering</button>
+        <div id="filteringTest" class="debug"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>Test 4: Create Test Check-in</h2>
+        <input type="text" id="testLocation" placeholder="Enter location (e.g. unknown, UWM, uwm)" style="padding: 8px; margin-right: 10px;">
+        <button onclick="createTestCheckin()">Create Test Check-in</button>
+        <div id="testCheckinResult" class="debug"></div>
+    </div>
+
+    <script>
+        // Copy of normalizeLocation from dashboard
+        function normalizeLocation(location) {
+            const locationMap = {
+                'BHAM': 'Birmingham',
+                'Birmingham': 'Birmingham',
+                'BERK': 'Berkley',
+                'Berkley': 'Berkley',
+                'UWM': 'UWM'
+            };
+            
+            if (!location || location === 'Unknown' || location === 'unknown' || location === '') {
+                console.warn(`Invalid location "${location}" detected, defaulting to Birmingham`);
+                return 'Birmingham';
+            }
+            
+            const mapped = locationMap[location];
+            if (mapped) return mapped;
+            
+            const VALID_LOCATIONS = ['Birmingham', 'Berkley', 'UWM'];
+            if (VALID_LOCATIONS.includes(location)) {
+                return location;
+            }
+            
+            const normalized = location.toString().trim();
+            if (normalized.toLowerCase() === 'birmingham') return 'Birmingham';
+            if (normalized.toLowerCase() === 'berkley') return 'Berkley';
+            if (normalized.toUpperCase() === 'UWM') return 'UWM';
+            
+            console.warn(`Unknown location "${location}" detected, defaulting to Birmingham`);
+            return 'Birmingham';
+        }
+        
+        function checkCurrentData() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const locationAnalysis = {};
+            
+            allCheckins.forEach(c => {
+                const loc = c.location || 'NO_LOCATION';
+                const normalized = normalizeLocation(loc);
+                const key = `"${loc}" → "${normalized}"`;
+                locationAnalysis[key] = (locationAnalysis[key] || 0) + 1;
+            });
+            
+            let output = `Total check-ins: ${allCheckins.length}\n\n`;
+            output += `Location Distribution (Raw → Normalized):\n`;
+            output += `${'='.repeat(50)}\n`;
+            
+            Object.entries(locationAnalysis).forEach(([key, count]) => {
+                output += `${key}: ${count} patients\n`;
+            });
+            
+            // Show today's UWM check-ins specifically
+            const today = new Date().toLocaleDateString('en-CA');
+            const todayUWM = allCheckins.filter(c => {
+                const dateMatch = (c.dateIn === today || c.date_in === today);
+                const normalizedLoc = normalizeLocation(c.location);
+                return dateMatch && normalizedLoc === 'UWM';
+            });
+            
+            output += `\n\nToday's UWM Check-ins (${todayUWM.length}):\n`;
+            output += `${'='.repeat(50)}\n`;
+            todayUWM.forEach(c => {
+                output += `${c.name || c.patient_name}: Location="${c.location}" → "${normalizeLocation(c.location)}"\n`;
+            });
+            
+            document.getElementById('currentData').textContent = output;
+        }
+        
+        function testNormalization() {
+            const testCases = [
+                'Birmingham',
+                'birmingham',
+                'BIRMINGHAM',
+                'Berkley',
+                'berkley',
+                'BERKLEY',
+                'UWM',
+                'uwm',
+                'Uwm',
+                'Unknown',
+                'unknown',
+                '',
+                null,
+                undefined,
+                'BHAM',
+                'BERK',
+                'InvalidLocation'
+            ];
+            
+            let output = 'Normalization Test Results:\n';
+            output += `${'='.repeat(50)}\n`;
+            
+            testCases.forEach(testCase => {
+                const result = normalizeLocation(testCase);
+                const status = result ? '✓' : '✗';
+                output += `${status} "${testCase}" → "${result}"\n`;
+            });
+            
+            document.getElementById('normalizationTest').textContent = output;
+        }
+        
+        function testFiltering() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            const selectedLocation = localStorage.getItem('selectedLocation') || 'Birmingham';
+            
+            // Test both old and new filtering logic
+            const oldFilter = allCheckins.filter(c => {
+                const dateMatch = c.dateIn === today || c.date_in === today;
+                const locationMatch = selectedLocation === 'all' || c.location === selectedLocation;
+                return dateMatch && locationMatch;
+            });
+            
+            const newFilter = allCheckins.filter(c => {
+                const dateMatch = c.dateIn === today || c.date_in === today;
+                const normalizedLocation = normalizeLocation(c.location);
+                const locationMatch = selectedLocation === 'all' || normalizedLocation === selectedLocation;
+                return dateMatch && locationMatch;
+            });
+            
+            let output = `Filtering Test for Location: "${selectedLocation}"\n`;
+            output += `${'='.repeat(50)}\n`;
+            output += `Today's Date: ${today}\n\n`;
+            output += `OLD Filter (exact match): ${oldFilter.length} patients\n`;
+            output += `NEW Filter (normalized): ${newFilter.length} patients\n\n`;
+            
+            if (newFilter.length > oldFilter.length) {
+                output += `\n✅ FIXED! Found ${newFilter.length - oldFilter.length} additional patients with normalization!\n\n`;
+                output += `Additional patients found:\n`;
+                const additionalPatients = newFilter.filter(p => !oldFilter.includes(p));
+                additionalPatients.forEach(p => {
+                    output += `- ${p.name || p.patient_name}: Location="${p.location}" → "${normalizeLocation(p.location)}"\n`;
+                });
+            } else if (newFilter.length === oldFilter.length) {
+                output += `\n✓ Same results - all locations were already normalized\n`;
+            }
+            
+            document.getElementById('filteringTest').textContent = output;
+        }
+        
+        function createTestCheckin() {
+            const testLocation = document.getElementById('testLocation').value || 'unknown';
+            const checkin = {
+                id: 'TEST_' + Date.now(),
+                name: 'Test Patient ' + new Date().toLocaleTimeString(),
+                phone: '248-555-0000',
+                dateIn: new Date().toLocaleDateString('en-CA'),
+                timeIn: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true 
+                }),
+                location: testLocation, // Raw location as entered
+                reason: 'Test Service',
+                status: 'waiting',
+                firstVisit: 'YES'
+            };
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(checkin);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            let output = `Created test check-in:\n`;
+            output += `${'='.repeat(50)}\n`;
+            output += `Name: ${checkin.name}\n`;
+            output += `Raw Location: "${checkin.location}"\n`;
+            output += `Normalized Location: "${normalizeLocation(checkin.location)}"\n`;
+            output += `Date: ${checkin.dateIn}\n`;
+            output += `Time: ${checkin.timeIn}\n\n`;
+            output += `✓ Check-in saved to localStorage\n`;
+            output += `✓ Refresh the dashboard to see if it appears`;
+            
+            document.getElementById('testCheckinResult').textContent = output;
+        }
+        
+        // Auto-run check on load
+        window.addEventListener('load', () => {
+            checkCurrentData();
+        });
+    </script>
+</body>
+</html>

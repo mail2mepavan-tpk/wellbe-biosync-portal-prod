@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test BioSync File Upload</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .test-section {
+            background: #f5f5f5;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        input[type="file"] {
+            margin: 10px 0;
+        }
+        .file-list {
+            background: white;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+        .file-item {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+        }
+        .file-item:last-child {
+            border-bottom: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>BioSync File Upload Test</h1>
+    
+    <div class="test-section">
+        <h2>1. Test File Upload Function</h2>
+        <p>Select a file to upload to test the new upload functionality:</p>
+        <input type="file" id="testFile" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx">
+        <br>
+        <button onclick="testFileUpload()">Upload Test File</button>
+        <div id="uploadResult"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>2. View Uploaded Files</h2>
+        <p>Enter a report ID to view uploaded files:</p>
+        <input type="text" id="reportId" placeholder="Report ID (UUID)">
+        <button onclick="viewFiles()">View Files</button>
+        <div id="filesResult"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>3. Test Database Connection</h2>
+        <button onclick="testDatabase()">Test Database</button>
+        <div id="dbResult"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        // Test file upload
+        async function testFileUpload() {
+            const fileInput = document.getElementById('testFile');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('Please select a file');
+                return;
+            }
+            
+            const resultDiv = document.getElementById('uploadResult');
+            resultDiv.innerHTML = '<div class="info">Uploading...</div>';
+            
+            try {
+                // First, try to get a report ID from the database
+                const { data: reports, error: fetchError } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('id, patient_email, patient_name')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (fetchError) {
+                    throw new Error('Failed to fetch reports: ' + fetchError.message);
+                }
+                
+                if (!reports || reports.length === 0) {
+                    // Show available reports or create instructions
+                    resultDiv.innerHTML = `
+                        <div class="error">
+                            <strong>No BioSync reports found in database</strong><br><br>
+                            To test file upload, you need to:<br>
+                            1. Go to <a href="/biosync.html" target="_blank" rel="noopener noreferrer">BioSync Intake Form</a><br>
+                            2. Submit a test form to create a report<br>
+                            3. Come back here to test file upload<br><br>
+                            OR<br><br>
+                            Use the "View Uploaded Files" section below with a known report ID
+                        </div>
+                    `;
+                    return;
+                }
+                
+                // Show available reports to choose from
+                resultDiv.innerHTML = `
+                    <div class="info">
+                        <strong>Select a report to upload file to:</strong><br><br>
+                        ${reports.map((r, i) => `
+                            <button onclick="uploadToReport('${r.id}', '${r.patient_email || ''}', '${file.name}')" 
+                                    style="display: block; margin: 5px 0; padding: 10px; text-align: left; width: 100%;">
+                                ${i + 1}. ${r.patient_name || 'Anonymous'} - ${r.id.substring(0, 8)}...
+                            </button>
+                        `).join('')}
+                    </div>
+                `;
+                
+                // Store file reference for later use
+                window.selectedFile = file;
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        // Upload to specific report
+        async function uploadToReport(reportId, patientEmail, fileName) {
+            const file = window.selectedFile;
+            if (!file) {
+                alert('File reference lost. Please select the file again.');
+                return;
+            }
+            
+            const resultDiv = document.getElementById('uploadResult');
+            resultDiv.innerHTML = '<div class="info">Uploading to report...</div>';
+            
+            try {
+                // Create form data
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('reportId', reportId);
+                formData.append('patientId', patientEmail); // Using email as patient identifier
+                formData.append('fileType', file.type.includes('pdf') ? 'bloodwork' : 'imaging');
+                formData.append('uploadedBy', 'Test User');
+                
+                // Upload file
+                const response = await fetch('/.netlify/functions/biosync-upload-file', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    resultDiv.innerHTML = `
+                        <div class="success">
+                            <strong>Upload Successful!</strong><br>
+                            Message: ${result.message}<br>
+                            Files uploaded: ${result.files.length}<br>
+                            Report ID: ${reportId}<br><br>
+                            <button onclick="viewFiles('${reportId}')">View Uploaded Files</button>
+                        </div>
+                    `;
+                    
+                    // Clear the file input
+                    document.getElementById('testFile').value = '';
+                    window.selectedFile = null;
+                } else {
+                    throw new Error(result.error || 'Upload failed');
+                }
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        // View files for a report
+        async function viewFiles() {
+            const reportId = document.getElementById('reportId').value.trim();
+            const resultDiv = document.getElementById('filesResult');
+            
+            if (!reportId) {
+                // Get sample report with files
+                try {
+                    const { data: reports } = await supabaseClient
+                        .from('biosync_reports')
+                        .select('id, patient_name')
+                        .gt('file_count', 0)
+                        .limit(1);
+                    
+                    if (reports && reports.length > 0) {
+                        document.getElementById('reportId').value = reports[0].id;
+                        resultDiv.innerHTML = `<div class="info">Found report with files: ${reports[0].patient_name}</div>`;
+                        return;
+                    }
+                } catch (error) {
+                    console.error('Error finding reports:', error);
+                }
+                
+                alert('Please enter a report ID');
+                return;
+            }
+            
+            resultDiv.innerHTML = '<div class="info">Loading files...</div>';
+            
+            try {
+                const { data: files, error } = await supabaseClient
+                    .from('biosync_uploaded_files')
+                    .select('*')
+                    .eq('report_id', reportId);
+                
+                if (error) throw error;
+                
+                if (!files || files.length === 0) {
+                    resultDiv.innerHTML = '<div class="info">No files found for this report</div>';
+                    return;
+                }
+                
+                resultDiv.innerHTML = `
+                    <div class="file-list">
+                        <h3>Files (${files.length})</h3>
+                        ${files.map(file => `
+                            <div class="file-item">
+                                <strong>${file.file_name}</strong><br>
+                                Type: ${file.file_type}<br>
+                                Size: ${file.file_size ? (file.file_size / 1024).toFixed(1) + ' KB' : 'Unknown'}<br>
+                                Uploaded: ${new Date(file.created_at).toLocaleString()}<br>
+                                By: ${file.uploaded_by || 'Unknown'}<br>
+                                ${file.metadata?.url ? `<a href="${file.metadata.url}" target="_blank" rel="noopener noreferrer">View File</a>` : ''}
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        // Test database connection
+        async function testDatabase() {
+            const resultDiv = document.getElementById('dbResult');
+            resultDiv.innerHTML = '<div class="info">Testing database...</div>';
+            
+            try {
+                // Check if table exists
+                const { data: tables, error: tableError } = await supabaseClient
+                    .from('biosync_uploaded_files')
+                    .select('id')
+                    .limit(1);
+                
+                if (tableError && tableError.code === '42P01') {
+                    resultDiv.innerHTML = `
+                        <div class="error">
+                            Table 'biosync_uploaded_files' does not exist.<br>
+                            Please run the SQL migration script first.
+                        </div>
+                    `;
+                    return;
+                }
+                
+                // Count files
+                const { count, error: countError } = await supabaseClient
+                    .from('biosync_uploaded_files')
+                    .select('*', { count: 'exact', head: true });
+                
+                // Get reports with file counts
+                const { data: reports } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('id, patient_name, file_count')
+                    .gt('file_count', 0)
+                    .limit(5);
+                
+                resultDiv.innerHTML = `
+                    <div class="success">
+                        <strong>Database Connection Successful!</strong><br>
+                        Total files in database: ${count || 0}<br>
+                        ${reports && reports.length > 0 ? `
+                            <br><strong>Reports with files:</strong><br>
+                            ${reports.map(r => `${r.patient_name}: ${r.file_count} files`).join('<br>')}
+                        ` : ''}
+                    </div>
+                `;
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Database Error: ${error.message}</div>`;
+            }
+        }
+        
+        // Test on load
+        window.addEventListener('DOMContentLoaded', () => {
+            testDatabase();
+        });
+    </script>
+</body>
+</html>

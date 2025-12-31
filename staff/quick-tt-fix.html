@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quick TT Fix</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .section {
+            background: #f8f9fa;
+            padding: 1rem;
+            margin: 1rem 0;
+            border-radius: 8px;
+        }
+        .success {
+            color: green;
+        }
+        .error {
+            color: red;
+        }
+        button {
+            padding: 0.5rem 1rem;
+            background: #A47C5B;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 0.5rem;
+        }
+        button:hover {
+            background: #8B6848;
+        }
+        pre {
+            background: #f1f1f1;
+            padding: 1rem;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Quick TT System Check & Fix</h1>
+    
+    <div class="section">
+        <h2>1. Check for Test Transform and Silvio's Intakes</h2>
+        <button onclick="checkSpecificPatients()">Check Specific Patients</button>
+        <div id="patient-results"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Create Test Intakes</h2>
+        <button onclick="createIntakesForPatients()">Create Missing Intakes</button>
+        <div id="create-results"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. View All TT Data</h2>
+        <button onclick="viewAllData()">View All Data</button>
+        <div id="all-data"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function checkSpecificPatients() {
+            const div = document.getElementById('patient-results');
+            div.innerHTML = '<p>Checking...</p>';
+            
+            try {
+                // Get specific patients
+                const { data: patients, error: pError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .in('email', ['transformest@gmail.com', 'test1transform@infinitymgtsys.com', 'cozzetto@infinitymgtsys.com']);
+                
+                if (pError) throw pError;
+                
+                let html = `<h3>Found ${patients.length} patients</h3>`;
+                
+                for (const patient of patients) {
+                    html += `<div style="border: 1px solid #ddd; padding: 1rem; margin: 0.5rem 0;">`;
+                    html += `<h4>${patient.first_name} ${patient.last_name}</h4>`;
+                    html += `<p>ID: ${patient.id}</p>`;
+                    html += `<p>Email: ${patient.email}</p>`;
+                    html += `<p>TT Status: ${patient.tt_enrollment_status}</p>`;
+                    
+                    // Check intakes
+                    const { data: intakes, error: iError } = await supabase
+                        .from('tt_intakes')
+                        .select('*')
+                        .eq('patient_id', patient.id);
+                    
+                    if (iError) {
+                        html += `<p class="error">Error checking intakes: ${iError.message}</p>`;
+                    } else {
+                        html += `<p><strong>Intakes found: ${intakes.length}</strong></p>`;
+                        if (intakes.length > 0) {
+                            html += `<pre>${JSON.stringify(intakes, null, 2)}</pre>`;
+                        }
+                    }
+                    
+                    html += `</div>`;
+                }
+                
+                div.innerHTML = html;
+                
+            } catch (error) {
+                div.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function createIntakesForPatients() {
+            const div = document.getElementById('create-results');
+            div.innerHTML = '<p>Creating intakes...</p>';
+            
+            try {
+                // Get TT patients without intakes
+                const { data: patients, error: pError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .not('tt_enrollment_status', 'is', null);
+                
+                if (pError) throw pError;
+                
+                let created = 0;
+                let html = '';
+                
+                for (const patient of patients) {
+                    // Check if they have intakes
+                    const { data: existingIntakes } = await supabase
+                        .from('tt_intakes')
+                        .select('id')
+                        .eq('patient_id', patient.id);
+                    
+                    if (!existingIntakes || existingIntakes.length === 0) {
+                        // Create a basic intake
+                        const intakeData = {
+                            patient_id: patient.id,
+                            form_data: {
+                                first_name: patient.first_name,
+                                last_name: patient.last_name,
+                                email: patient.email,
+                                phone: patient.phone,
+                                preferred_location: patient.preferred_location || 'Birmingham',
+                                height_inches: 70,
+                                weight_lbs: 180,
+                                medical_conditions: 'None',
+                                medications: 'None',
+                                goals: 'Total body transformation',
+                                submitted_at: new Date().toISOString()
+                            },
+                            processing_status: 'complete',
+                            version_number: 1,
+                            is_current_version: true
+                        };
+                        
+                        const { data: newIntake, error: createError } = await supabase
+                            .from('tt_intakes')
+                            .insert(intakeData)
+                            .select();
+                        
+                        if (createError) {
+                            html += `<p class="error">Failed to create intake for ${patient.first_name} ${patient.last_name}: ${createError.message}</p>`;
+                        } else {
+                            created++;
+                            html += `<p class="success">Created intake for ${patient.first_name} ${patient.last_name}</p>`;
+                        }
+                    }
+                }
+                
+                html = `<h3>Created ${created} intakes</h3>` + html;
+                div.innerHTML = html;
+                
+            } catch (error) {
+                div.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function viewAllData() {
+            const div = document.getElementById('all-data');
+            div.innerHTML = '<p>Loading...</p>';
+            
+            try {
+                // Get all TT patients with their intakes
+                const { data: patients } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .not('tt_enrollment_status', 'is', null);
+                
+                const { data: intakes } = await supabase
+                    .from('tt_intakes')
+                    .select('*');
+                
+                let html = '<h3>All TT Data</h3>';
+                html += `<h4>Patients (${patients?.length || 0}):</h4>`;
+                html += `<pre>${JSON.stringify(patients, null, 2)}</pre>`;
+                html += `<h4>Intakes (${intakes?.length || 0}):</h4>`;
+                html += `<pre>${JSON.stringify(intakes, null, 2)}</pre>`;
+                
+                div.innerHTML = html;
+                
+            } catch (error) {
+                div.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

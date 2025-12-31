@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Birmingham Check-in Debug</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        h2 { color: #666; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        .patient { 
+            padding: 10px; 
+            margin: 5px 0; 
+            background: #f9f9f9; 
+            border-left: 4px solid #007bff;
+            font-family: monospace;
+        }
+        .error { color: #dc3545; font-weight: bold; }
+        .success { color: #28a745; font-weight: bold; }
+        .warning { color: #ffc107; font-weight: bold; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #0056b3; }
+        .log {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            padding: 10px;
+            margin: 10px 0;
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .timestamp { color: #666; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Birmingham Check-in Debugger</h1>
+    
+    <div class="section">
+        <h2>1. Recent Check-ins (Database)</h2>
+        <button onclick="checkDatabase()">Check Database for Recent Check-ins</button>
+        <div id="databaseResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. Check Specific Phones</h2>
+        <button onclick="checkPhone('248-722-2005')">Check Silvio (248-722-2005)</button>
+        <button onclick="checkPhone('810-614-9717')">Check Daniel Moss (810-614-9717)</button>
+        <button onclick="checkCustomPhone()">Check Custom Phone</button>
+        <div id="phoneResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Local Storage Check-ins</h2>
+        <button onclick="checkLocalStorage()">Check Local Storage</button>
+        <div id="localStorageResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>4. Test Direct Check-in</h2>
+        <button onclick="testCheckin()">Test Check-in API</button>
+        <div id="testResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>5. Activity Log</h2>
+        <div id="activityLog" class="log"></div>
+    </div>
+
+    <script>
+        const supabase = window.supabase.createClient(
+            window.SUPABASE_URL,
+            window.SUPABASE_ANON_KEY
+        );
+
+        function log(message, type = 'info') {
+            const logDiv = document.getElementById('activityLog');
+            const timestamp = new Date().toLocaleTimeString();
+            const colorClass = type === 'error' ? 'error' : type === 'success' ? 'success' : type === 'warning' ? 'warning' : '';
+            logDiv.innerHTML += `<div><span class="timestamp">[${timestamp}]</span> <span class="${colorClass}">${message}</span></div>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        async function checkDatabase() {
+            log('Checking database for recent check-ins...');
+            const resultsDiv = document.getElementById('databaseResults');
+            resultsDiv.innerHTML = '<p>Loading...</p>';
+
+            try {
+                // Get today's date in YYYY-MM-DD format
+                const today = new Date().toLocaleDateString('en-CA');
+                log(`Searching for check-ins on ${today}`);
+
+                // Query patient_check_ins table
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .gte('created_at', today + 'T00:00:00')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+
+                if (error) {
+                    log(`Database error: ${error.message}`, 'error');
+                    resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                    return;
+                }
+
+                if (!data || data.length === 0) {
+                    log('No check-ins found today', 'warning');
+                    resultsDiv.innerHTML = '<p class="warning">No check-ins found today in database</p>';
+                    return;
+                }
+
+                log(`Found ${data.length} check-ins today`, 'success');
+                
+                let html = `<p class="success">Found ${data.length} check-ins today:</p>`;
+                data.forEach(checkin => {
+                    const time = new Date(checkin.created_at).toLocaleTimeString();
+                    html += `<div class="patient">
+                        <strong>${checkin.patient_name}</strong> | 
+                        Phone: ${checkin.phone} | 
+                        Location: <strong>${checkin.location}</strong> | 
+                        Service: ${checkin.service_type} | 
+                        Time: ${time} |
+                        Status: ${checkin.status} |
+                        ID: ${checkin.id}
+                    </div>`;
+                });
+
+                resultsDiv.innerHTML = html;
+            } catch (err) {
+                log(`Unexpected error: ${err.message}`, 'error');
+                resultsDiv.innerHTML = `<p class="error">Unexpected error: ${err.message}</p>`;
+            }
+        }
+
+        async function checkPhone(phone) {
+            log(`Checking for patient with phone: ${phone}`);
+            const resultsDiv = document.getElementById('phoneResults');
+            resultsDiv.innerHTML = '<p>Loading...</p>';
+
+            try {
+                // Clean phone number
+                const cleanPhone = phone.replace(/\D/g, '');
+                log(`Searching with cleaned phone: ${cleanPhone}`);
+
+                // Check patient_check_ins
+                const { data: checkins, error: checkinError } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .eq('phone', cleanPhone)
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+
+                if (checkinError) {
+                    log(`Check-in search error: ${checkinError.message}`, 'error');
+                }
+
+                // Check master_patients
+                const { data: patients, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('phone', cleanPhone)
+                    .limit(5);
+
+                if (patientError) {
+                    log(`Patient search error: ${patientError.message}`, 'error');
+                }
+
+                let html = '<h3>Results for ' + phone + ':</h3>';
+                
+                if (checkins && checkins.length > 0) {
+                    html += `<p class="success">Found ${checkins.length} check-ins:</p>`;
+                    checkins.forEach(c => {
+                        html += `<div class="patient">
+                            ${c.patient_name} | ${c.location} | ${c.service_type} | 
+                            ${new Date(c.created_at).toLocaleString()} | 
+                            Status: ${c.status}
+                        </div>`;
+                    });
+                } else {
+                    html += '<p class="warning">No check-ins found for this phone</p>';
+                }
+
+                if (patients && patients.length > 0) {
+                    html += `<p class="success">Found ${patients.length} patient records:</p>`;
+                    patients.forEach(p => {
+                        html += `<div class="patient">
+                            ${p.first_name} ${p.last_name} | ID: ${p.id} | 
+                            Type: ${p.patient_type || 'Unknown'}
+                        </div>`;
+                    });
+                } else {
+                    html += '<p class="warning">No patient records found for this phone</p>';
+                }
+
+                resultsDiv.innerHTML = html;
+            } catch (err) {
+                log(`Unexpected error: ${err.message}`, 'error');
+                resultsDiv.innerHTML = `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+
+        function checkCustomPhone() {
+            const phone = prompt('Enter phone number to check:');
+            if (phone) {
+                checkPhone(phone);
+            }
+        }
+
+        function checkLocalStorage() {
+            log('Checking localStorage...');
+            const resultsDiv = document.getElementById('localStorageResults');
+            
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const latestCheckin = JSON.parse(localStorage.getItem('latest_checkin') || 'null');
+                const location = localStorage.getItem('dashboardLocation') || 'Not set';
+
+                let html = `<p>Dashboard Location: <strong>${location}</strong></p>`;
+                html += `<p>Total check-ins in localStorage: <strong>${allCheckins.length}</strong></p>`;
+                
+                if (latestCheckin) {
+                    html += '<p>Latest check-in:</p>';
+                    html += `<div class="patient">${JSON.stringify(latestCheckin, null, 2)}</div>`;
+                }
+
+                if (allCheckins.length > 0) {
+                    html += '<p>Recent check-ins (last 5):</p>';
+                    allCheckins.slice(-5).forEach(c => {
+                        html += `<div class="patient">
+                            ${c.name || c.patient_name} | ${c.phone} | ${c.location} | 
+                            ${c.dateIn} ${c.timeIn} | Status: ${c.status}
+                        </div>`;
+                    });
+                }
+
+                resultsDiv.innerHTML = html;
+                log(`Found ${allCheckins.length} check-ins in localStorage`, allCheckins.length > 0 ? 'success' : 'warning');
+            } catch (err) {
+                log(`localStorage error: ${err.message}`, 'error');
+                resultsDiv.innerHTML = `<p class="error">Error reading localStorage: ${err.message}</p>`;
+            }
+        }
+
+        async function testCheckin() {
+            log('Testing check-in API...');
+            const resultsDiv = document.getElementById('testResults');
+            resultsDiv.innerHTML = '<p>Testing...</p>';
+
+            try {
+                const testData = {
+                    patient_name: 'TEST PATIENT ' + Date.now(),
+                    phone: '9999999999',
+                    email: 'test@test.com',
+                    service_type: 'Test Service',
+                    location: 'Birmingham',
+                    source: 'debug-test',
+                    device_id: 'debug-tool',
+                    first_visit: 'NO',
+                    notes: 'Debug test check-in'
+                };
+
+                log('Sending test check-in to API...');
+                const response = await fetch('/.netlify/functions/checkin-create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(testData)
+                });
+
+                const result = await response.json();
+                
+                if (response.ok && result.ok) {
+                    log('Test check-in successful!', 'success');
+                    resultsDiv.innerHTML = `<p class="success">Success! Check-in created with ID: ${result.checkin?.id}</p>
+                        <pre>${JSON.stringify(result, null, 2)}</pre>`;
+                } else {
+                    log('Test check-in failed', 'error');
+                    resultsDiv.innerHTML = `<p class="error">Failed: ${result.error || 'Unknown error'}</p>
+                        <pre>${JSON.stringify(result, null, 2)}</pre>`;
+                }
+            } catch (err) {
+                log(`Test error: ${err.message}`, 'error');
+                resultsDiv.innerHTML = `<p class="error">Test error: ${err.message}</p>`;
+            }
+        }
+
+        // Auto-check on load
+        window.onload = function() {
+            log('Debug tool loaded', 'success');
+            checkDatabase();
+            checkLocalStorage();
+        };
+    </script>
+</body>
+</html>

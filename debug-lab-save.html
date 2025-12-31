@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Lab Save</title>
+    
+    <!-- Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        h1, h2 {
+            color: #333;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .error {
+            color: #f44336;
+            padding: 10px;
+            background: #ffebee;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .success {
+            color: #4CAF50;
+            padding: 10px;
+            background: #e8f5e9;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        #results {
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Debug Lab Save Issue</h1>
+        
+        <div class="test-section">
+            <h2>1. Test Database Connection</h2>
+            <button onclick="testConnection()">Test Supabase Connection</button>
+            <button onclick="checkTableStructure()">Check Table Structure</button>
+            <button onclick="checkTableExists()">Verify Table Exists</button>
+        </div>
+        
+        <div class="test-section">
+            <h2>2. Test Lab Save Function</h2>
+            <button onclick="testSimpleSave()">Test Simple Lab Save</button>
+            <button onclick="testComplexSave()">Test Complex Lab Save</button>
+            <button onclick="testWithDrBio()">Test with Dr. Bio Data</button>
+        </div>
+        
+        <div class="test-section">
+            <h2>3. Test Specific Patient</h2>
+            <label>Patient ID: 
+                <input type="text" id="patientId" placeholder="Enter patient ID">
+            </label>
+            <button onclick="testSpecificPatient()">Test Save for Patient</button>
+        </div>
+        
+        <div class="test-section">
+            <h2>4. Check Existing Labs</h2>
+            <button onclick="listAllLabs()">List All Labs</button>
+            <button onclick="checkLastError()">Check Last Insert Error</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://nfqqosrjyxlxatjyscfv.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5mcXFvc3JqeXhseGF0anlzY2Z2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjAwMzg1ODIsImV4cCI6MjAzNTYxNDU4Mn0.5VvcMsc3BR4X9-hRh2sxPrTuIqDlPqLXw-8vocQbR_8';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        // Results display
+        function showResult(message, isError = false) {
+            const div = document.createElement('div');
+            div.className = isError ? 'error' : 'success';
+            div.innerHTML = message;
+            document.getElementById('results').insertBefore(div, document.getElementById('results').firstChild);
+        }
+        
+        function showJson(data) {
+            const pre = document.createElement('pre');
+            pre.textContent = JSON.stringify(data, null, 2);
+            document.getElementById('results').insertBefore(pre, document.getElementById('results').firstChild);
+        }
+        
+        // Test functions
+        async function testConnection() {
+            try {
+                const { data, error } = await supabase.auth.getSession();
+                if (error) throw error;
+                showResult('✓ Supabase connection successful');
+            } catch (error) {
+                showResult(`✗ Connection error: ${error.message}`, true);
+            }
+        }
+        
+        async function checkTableStructure() {
+            try {
+                const { data, error } = await supabase
+                    .rpc('get_table_columns', { table_name: 'master_patient_labs' });
+                
+                if (error) {
+                    // Try alternate method
+                    const { data: testData, error: testError } = await supabase
+                        .from('master_patient_labs')
+                        .select('*')
+                        .limit(0);
+                    
+                    if (testError) throw testError;
+                    showResult('✓ Table exists and is accessible');
+                } else {
+                    showResult('✓ Table structure retrieved');
+                    showJson(data);
+                }
+            } catch (error) {
+                showResult(`✗ Table structure error: ${error.message}`, true);
+            }
+        }
+        
+        async function checkTableExists() {
+            try {
+                const { data, error } = await supabase
+                    .from('master_patient_labs')
+                    .select('count', { count: 'exact', head: true });
+                
+                if (error) throw error;
+                showResult(`✓ Table exists with ${data} records`);
+            } catch (error) {
+                showResult(`✗ Table check error: ${error.message}`, true);
+            }
+        }
+        
+        async function testSimpleSave() {
+            try {
+                // Get a test patient ID
+                const { data: patients, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name')
+                    .limit(1);
+                
+                if (patientError) throw patientError;
+                if (!patients || patients.length === 0) throw new Error('No patients found');
+                
+                const testPatient = patients[0];
+                
+                const labData = {
+                    patient_id: testPatient.id,
+                    lab_name: `Test Lab - ${new Date().toISOString()}`,
+                    lab_date: new Date().toISOString().split('T')[0],
+                    lab_type: 'blood_work',
+                    uploaded_by: 'Debug Test',
+                    notes: 'This is a test lab record'
+                };
+                
+                console.log('Attempting to save:', labData);
+                
+                const { data, error } = await supabase
+                    .from('master_patient_labs')
+                    .insert(labData)
+                    .select();
+                
+                if (error) throw error;
+                
+                showResult(`✓ Simple lab saved successfully for ${testPatient.first_name} ${testPatient.last_name}`);
+                showJson(data);
+            } catch (error) {
+                showResult(`✗ Simple save error: ${error.message}`, true);
+                console.error('Full error:', error);
+            }
+        }
+        
+        async function testComplexSave() {
+            try {
+                const { data: patients } = await supabase
+                    .from('master_patients')
+                    .select('id')
+                    .limit(1);
+                
+                if (!patients || patients.length === 0) throw new Error('No patients found');
+                
+                const labData = {
+                    patient_id: patients[0].id,
+                    lab_name: 'Complex Lab Test',
+                    lab_date: '2025-01-07',
+                    lab_type: 'blood_work',
+                    lab_provider: 'Quest Diagnostics',
+                    file_url: 'https://example.com/test.pdf',
+                    file_name: 'test-lab.pdf',
+                    file_size: 1024000,
+                    storage_path: 'labs/test/test.pdf',
+                    abnormal_findings: ['High glucose', 'Low vitamin D'],
+                    key_values: { glucose: 110, vitamin_d: 25 },
+                    uploaded_by: 'Debug Complex Test',
+                    notes: 'Complex test with all fields'
+                };
+                
+                const { data, error } = await supabase
+                    .from('master_patient_labs')
+                    .insert(labData)
+                    .select();
+                
+                if (error) throw error;
+                
+                showResult('✓ Complex lab saved successfully');
+                showJson(data);
+            } catch (error) {
+                showResult(`✗ Complex save error: ${error.message}`, true);
+                console.error('Full error:', error);
+            }
+        }
+        
+        async function testWithDrBio() {
+            try {
+                const { data: patients } = await supabase
+                    .from('master_patients')
+                    .select('id')
+                    .limit(1);
+                
+                if (!patients || patients.length === 0) throw new Error('No patients found');
+                
+                const labData = {
+                    patient_id: patients[0].id,
+                    lab_name: 'Dr. Bio Analysis Test',
+                    lab_date: '2025-01-07',
+                    lab_type: 'blood_work',
+                    dr_bio_session_id: 'test-session-123',
+                    dr_bio_analysis: {
+                        summary: 'Test analysis',
+                        findings: ['Finding 1', 'Finding 2']
+                    },
+                    abnormal_findings: ['High cholesterol'],
+                    uploaded_by: 'Dr. Bio Test'
+                };
+                
+                const { data, error } = await supabase
+                    .from('master_patient_labs')
+                    .insert(labData)
+                    .select();
+                
+                if (error) throw error;
+                
+                showResult('✓ Dr. Bio lab saved successfully');
+                showJson(data);
+            } catch (error) {
+                showResult(`✗ Dr. Bio save error: ${error.message}`, true);
+                console.error('Full error:', error);
+            }
+        }
+        
+        async function testSpecificPatient() {
+            const patientId = document.getElementById('patientId').value.trim();
+            if (!patientId) {
+                showResult('Please enter a patient ID', true);
+                return;
+            }
+            
+            try {
+                // Verify patient exists
+                const { data: patient, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name')
+                    .eq('id', patientId)
+                    .single();
+                
+                if (patientError) throw new Error(`Patient not found: ${patientError.message}`);
+                
+                const labData = {
+                    patient_id: patientId,
+                    lab_name: `Test Lab for ${patient.first_name} - ${new Date().toISOString()}`,
+                    lab_date: new Date().toISOString().split('T')[0],
+                    uploaded_by: 'Specific Patient Test'
+                };
+                
+                const { data, error } = await supabase
+                    .from('master_patient_labs')
+                    .insert(labData)
+                    .select();
+                
+                if (error) throw error;
+                
+                showResult(`✓ Lab saved for ${patient.first_name} ${patient.last_name}`);
+                showJson(data);
+            } catch (error) {
+                showResult(`✗ Specific patient save error: ${error.message}`, true);
+            }
+        }
+        
+        async function listAllLabs() {
+            try {
+                const { data, error } = await supabase
+                    .from('master_patient_labs')
+                    .select(`
+                        *,
+                        patient:master_patients(first_name, last_name)
+                    `)
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                showResult(`✓ Found ${data.length} recent labs`);
+                showJson(data);
+            } catch (error) {
+                showResult(`✗ List labs error: ${error.message}`, true);
+            }
+        }
+        
+        async function checkLastError() {
+            try {
+                // Try to get RLS policy info
+                const { data: policies, error: policyError } = await supabase
+                    .rpc('check_rls_policies', { table_name: 'master_patient_labs' });
+                
+                if (!policyError && policies) {
+                    showResult('RLS Policies:');
+                    showJson(policies);
+                }
+                
+                // Check if we're authenticated
+                const { data: { session } } = await supabase.auth.getSession();
+                showResult(`Authentication status: ${session ? 'Authenticated' : 'Anonymous'}`);
+                
+                // Try a direct insert with error details
+                const { data, error } = await supabase
+                    .from('master_patient_labs')
+                    .insert({
+                        patient_id: '00000000-0000-0000-0000-000000000000', // Invalid UUID
+                        lab_name: 'Error Test'
+                    })
+                    .select();
+                
+                if (error) {
+                    showResult('Expected error details:', true);
+                    showJson({
+                        message: error.message,
+                        details: error.details,
+                        hint: error.hint,
+                        code: error.code
+                    });
+                }
+            } catch (error) {
+                showResult(`✗ Error check failed: ${error.message}`, true);
+            }
+        }
+    </script>
+    
+    <!-- Load the fix script -->
+    <script src="js/master-patient-labs-fix.js"></script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test UWM Check-in Flow</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1000px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .test-section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning { color: #ffc107; font-weight: bold; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .log-entry {
+            padding: 5px;
+            margin: 2px 0;
+            border-left: 3px solid #007bff;
+            background: #f8f9fa;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Test UWM Check-in Flow</h1>
+    
+    <div class="test-section">
+        <h2>Step 1: Check Current State</h2>
+        <button onclick="checkCurrentState()">Check Current State</button>
+        <div id="currentState"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>Step 2: Simulate Check-in</h2>
+        <button onclick="simulateCheckin()">Simulate UWM Check-in</button>
+        <div id="checkinResult"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>Step 3: Check Cloud Sync</h2>
+        <button onclick="checkCloudSync()">Check Cloud Sync</button>
+        <div id="cloudResult"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>Console Log</h2>
+        <div id="consoleLog"></div>
+    </div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        const consoleLog = document.getElementById('consoleLog');
+        
+        function log(message, type = 'info') {
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `[${new Date().toLocaleTimeString()}] <span class="${type}">${message}</span>`;
+            consoleLog.appendChild(entry);
+            console.log(message);
+        }
+        
+        function checkCurrentState() {
+            const stateDiv = document.getElementById('currentState');
+            stateDiv.innerHTML = '<h3>Checking current state...</h3>';
+            
+            // Check localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today)
+            );
+            const uwmTodayCheckins = todayCheckins.filter(c => c.location === 'UWM');
+            
+            let html = '<h4>LocalStorage Status:</h4>';
+            html += `<p>Total check-ins: ${allCheckins.length}</p>`;
+            html += `<p>Today's check-ins: ${todayCheckins.length}</p>`;
+            html += `<p>Today's UWM check-ins: <span class="${uwmTodayCheckins.length > 0 ? 'success' : 'warning'}">${uwmTodayCheckins.length}</span></p>`;
+            html += `<p>Today's date: ${today}</p>`;
+            
+            // Show location distribution
+            const locationCounts = {};
+            todayCheckins.forEach(c => {
+                locationCounts[c.location || 'NO_LOCATION'] = (locationCounts[c.location || 'NO_LOCATION'] || 0) + 1;
+            });
+            
+            html += '<h4>Today\'s Location Distribution:</h4>';
+            Object.entries(locationCounts).forEach(([loc, count]) => {
+                html += `<p>${loc}: ${count}</p>`;
+            });
+            
+            stateDiv.innerHTML = html;
+            log('Current state checked', 'success');
+        }
+        
+        async function simulateCheckin() {
+            const resultDiv = document.getElementById('checkinResult');
+            resultDiv.innerHTML = '<h3>Simulating UWM check-in...</h3>';
+            
+            // Create check-in data matching iPad format
+            const checkinData = {
+                id: Date.now().toString() + '_' + Math.random().toString(36).substr(2, 9),
+                name: 'Test Patient ' + new Date().toLocaleTimeString(),
+                patient_name: 'Test Patient ' + new Date().toLocaleTimeString(),
+                phone: '248-555-' + Math.floor(Math.random() * 9000 + 1000),
+                firstVisit: 'NO',
+                reason: 'Chiropractic',
+                subReason: '',
+                dateIn: today,
+                date_in: today,
+                timeIn: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                check_in_time: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                source: 'Test',
+                status: 'waiting',
+                location: 'UWM',
+                services: ['Chiropractic'],
+                timestamp: new Date().toISOString()
+            };
+            
+            log('Created check-in: ' + JSON.stringify(checkinData, null, 2));
+            
+            // Save to localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(checkinData);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            log('Saved to localStorage', 'success');
+            
+            // Try cloud sync
+            try {
+                log('Attempting cloud sync...');
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ checkin: checkinData })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    log('Cloud sync successful!', 'success');
+                    resultDiv.innerHTML += '<p class="success">✅ Check-in created and synced to cloud</p>';
+                } else {
+                    log('Cloud sync failed: ' + result.error, 'error');
+                    resultDiv.innerHTML += `<p class="error">❌ Cloud sync failed: ${result.error}</p>`;
+                }
+                
+                resultDiv.innerHTML += '<pre>' + JSON.stringify(checkinData, null, 2) + '</pre>';
+                
+            } catch (error) {
+                log('Cloud sync error: ' + error.message, 'error');
+                resultDiv.innerHTML += `<p class="error">❌ Cloud sync error: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkCloudSync() {
+            const resultDiv = document.getElementById('cloudResult');
+            resultDiv.innerHTML = '<h3>Checking cloud sync...</h3>';
+            
+            try {
+                log('Fetching from cloud...');
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=UWM`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    log(`Found ${data.checkins.length} check-ins in cloud`, 'success');
+                    resultDiv.innerHTML += `<p class="success">✅ Cloud has ${data.checkins.length} UWM check-ins for today</p>`;
+                    
+                    if (data.checkins.length > 0) {
+                        resultDiv.innerHTML += '<h4>Cloud Check-ins:</h4>';
+                        data.checkins.forEach(c => {
+                            resultDiv.innerHTML += `<p>${c.check_in_time || c.timeIn} - ${c.patient_name || c.name}</p>`;
+                        });
+                    }
+                } else {
+                    log('Cloud fetch failed: ' + data.error, 'error');
+                    resultDiv.innerHTML += `<p class="error">❌ Cloud error: ${data.error}</p>`;
+                }
+                
+                // Compare with localStorage
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const localUWM = allCheckins.filter(c => 
+                    (c.dateIn === today || c.date_in === today) && c.location === 'UWM'
+                );
+                
+                resultDiv.innerHTML += '<h4>Comparison:</h4>';
+                resultDiv.innerHTML += `<p>Local UWM check-ins: ${localUWM.length}</p>`;
+                resultDiv.innerHTML += `<p>Cloud UWM check-ins: ${data.checkins ? data.checkins.length : 0}</p>`;
+                
+                if (localUWM.length > (data.checkins ? data.checkins.length : 0)) {
+                    resultDiv.innerHTML += '<p class="warning">⚠️ Local has more check-ins than cloud - sync may be failing</p>';
+                }
+                
+            } catch (error) {
+                log('Cloud check error: ' + error.message, 'error');
+                resultDiv.innerHTML += `<p class="error">❌ Cloud check error: ${error.message}</p>`;
+            }
+        }
+        
+        // Initial check
+        checkCurrentState();
+    </script>
+</body>
+</html>

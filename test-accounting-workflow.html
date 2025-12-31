@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Accounting Workflow</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/accounting-database-integration.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            max-width: 1200px; 
+            margin: 0 auto; 
+            padding: 20px; 
+            background-color: #f0f0f0;
+        }
+        .section {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 { color: #333; }
+        button {
+            background-color: #28a745;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        button:hover { background-color: #218838; }
+        .error { color: #dc3545; }
+        .success { color: #28a745; }
+        .warning { color: #ffc107; }
+        pre { 
+            background: #f8f9fa; 
+            padding: 10px; 
+            border-radius: 5px; 
+            overflow-x: auto;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .log-entry {
+            padding: 5px;
+            margin: 2px 0;
+            border-radius: 3px;
+        }
+        .log-success { background-color: #d4edda; color: #155724; }
+        .log-error { background-color: #f8d7da; color: #721c24; }
+        .log-info { background-color: #d1ecf1; color: #0c5460; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Test Accounting Workflow</h1>
+    
+    <div class="section">
+        <h2>1️⃣ Check Current Data</h2>
+        <p>First, let's check what accounting data exists in localStorage</p>
+        <button onclick="checkLocalStorageData()">Check localStorage Data</button>
+        <button onclick="checkTodaysData()">Check Today's Data</button>
+        <div id="localStorageResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2️⃣ Test Database Connection</h2>
+        <p>Test if we can connect to the Supabase database</p>
+        <button onclick="testDatabaseConnection()">Test Database Connection</button>
+        <div id="connectionResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3️⃣ Check Database Tables</h2>
+        <p>Check if the accounting tables exist and are accessible</p>
+        <button onclick="checkDatabaseTables()">Check All Tables</button>
+        <button onclick="queryDatabaseData()">Query Existing Data</button>
+        <div id="tableResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>4️⃣ Test Complete Workflow</h2>
+        <p>Test the complete workflow from localStorage to database</p>
+        <button onclick="testCompleteWorkflow()">Run Complete Test</button>
+        <button onclick="testManualSave()">Test Manual Save</button>
+        <div id="workflowResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>5️⃣ Logs</h2>
+        <div id="logs" style="max-height: 400px; overflow-y: auto;"></div>
+    </div>
+
+    <script>
+        // Logging helper
+        function log(message, type = 'info') {
+            const logsDiv = document.getElementById('logs');
+            const entry = document.createElement('div');
+            entry.className = `log-entry log-${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logsDiv.appendChild(entry);
+            logsDiv.scrollTop = logsDiv.scrollHeight;
+            console.log(`[${type.toUpperCase()}] ${message}`);
+        }
+
+        // 1. Check localStorage data
+        function checkLocalStorageData() {
+            log('Checking localStorage for accounting data...');
+            const resultsDiv = document.getElementById('localStorageResults');
+            resultsDiv.innerHTML = '<h3>LocalStorage Accounting Keys:</h3>';
+            
+            const accountingKeys = Object.keys(localStorage).filter(k => k.includes('accounting'));
+            
+            if (accountingKeys.length === 0) {
+                resultsDiv.innerHTML += '<p class="warning">No accounting data found in localStorage</p>';
+                log('No accounting data found', 'error');
+                return;
+            }
+            
+            const table = document.createElement('table');
+            table.innerHTML = `
+                <tr>
+                    <th>Key</th>
+                    <th>Size</th>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th>Actions</th>
+                </tr>
+            `;
+            
+            accountingKeys.forEach(key => {
+                const data = localStorage.getItem(key);
+                const size = (data.length / 1024).toFixed(2) + ' KB';
+                
+                // Extract date and type from key
+                const parts = key.split('_');
+                const type = parts.slice(0, -1).join('_');
+                const date = parts[parts.length - 1];
+                
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${key}</td>
+                    <td>${size}</td>
+                    <td>${date}</td>
+                    <td>${type}</td>
+                    <td>
+                        <button onclick="viewData('${key}')">View</button>
+                        <button onclick="testSaveToDatabase('${key}')">Save to DB</button>
+                    </td>
+                `;
+                table.appendChild(row);
+            });
+            
+            resultsDiv.appendChild(table);
+            log(`Found ${accountingKeys.length} accounting keys`, 'success');
+        }
+        
+        function checkTodaysData() {
+            const today = new Date().toLocaleDateString('en-CA');
+            log(`Checking data for today: ${today}...`);
+            
+            const keys = [
+                `accounting_export_${today}`,
+                `accounting_final_${today}`,
+                `accounting_archive_${today}`
+            ];
+            
+            const resultsDiv = document.getElementById('localStorageResults');
+            resultsDiv.innerHTML = `<h3>Today's Data (${today}):</h3>`;
+            
+            keys.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        resultsDiv.innerHTML += `
+                            <div class="success">
+                                <strong>${key}:</strong> Found - ${parsed.checkins?.length || 0} patients
+                            </div>
+                        `;
+                    } catch (e) {
+                        resultsDiv.innerHTML += `<div class="error">${key}: Invalid JSON</div>`;
+                    }
+                } else {
+                    resultsDiv.innerHTML += `<div class="warning">${key}: Not found</div>`;
+                }
+            });
+        }
+        
+        // View specific data
+        function viewData(key) {
+            const data = localStorage.getItem(key);
+            try {
+                const parsed = JSON.parse(data);
+                console.log(`Data for ${key}:`, parsed);
+                alert(`Data for ${key}:\n\nPatients: ${parsed.checkins?.length || 0}\nLocation: ${parsed.location_name}\nDate: ${parsed.date}\n\nCheck console for full details.`);
+            } catch (e) {
+                alert(`Error parsing ${key}: ${e.message}`);
+            }
+        }
+        
+        // 2. Test database connection
+        async function testDatabaseConnection() {
+            log('Testing database connection...');
+            const resultsDiv = document.getElementById('connectionResults');
+            resultsDiv.innerHTML = '<h3>Testing Connection...</h3>';
+            
+            try {
+                if (!window.accountingDatabase) {
+                    throw new Error('AccountingDatabaseIntegration not loaded!');
+                }
+                
+                // Test basic connection
+                const { data, error } = await window.accountingDatabase.supabase
+                    .from('accounting_daily_entries')
+                    .select('count');
+                
+                if (error) {
+                    if (error.message.includes('does not exist')) {
+                        resultsDiv.innerHTML += '<p class="error">❌ Table does not exist - database may not be set up</p>';
+                        resultsDiv.innerHTML += '<p>Error details: ' + error.message + '</p>';
+                        log('Database tables not found', 'error');
+                    } else {
+                        resultsDiv.innerHTML += '<p class="error">❌ Connection error: ' + error.message + '</p>';
+                        log('Connection error: ' + error.message, 'error');
+                    }
+                } else {
+                    resultsDiv.innerHTML += '<p class="success">✅ Connected to Supabase successfully!</p>';
+                    log('Database connection successful', 'success');
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML += '<p class="error">❌ Failed to connect: ' + error.message + '</p>';
+                log('Connection failed: ' + error.message, 'error');
+            }
+        }
+        
+        // 3. Check database tables
+        async function checkDatabaseTables() {
+            log('Checking database tables...');
+            const resultsDiv = document.getElementById('tableResults');
+            resultsDiv.innerHTML = '<h3>Checking Tables...</h3>';
+            
+            const tables = [
+                'accounting_daily_entries',
+                'accounting_patient_entries',
+                'accounting_service_entries',
+                'accounting_service_summaries',
+                'accounting_practitioners',
+                'accounting_export_history'
+            ];
+            
+            const tableStatus = [];
+            
+            for (const table of tables) {
+                try {
+                    const { count, error } = await window.accountingDatabase.supabase
+                        .from(table)
+                        .select('*', { count: 'exact', head: true });
+                    
+                    if (error) {
+                        tableStatus.push({
+                            table,
+                            status: '❌ Error',
+                            count: 0,
+                            error: error.message
+                        });
+                        log(`Table ${table}: ${error.message}`, 'error');
+                    } else {
+                        tableStatus.push({
+                            table,
+                            status: '✅ Exists',
+                            count: count || 0,
+                            error: null
+                        });
+                        log(`Table ${table}: Found with ${count || 0} records`, 'success');
+                    }
+                } catch (e) {
+                    tableStatus.push({
+                        table,
+                        status: '❌ Error',
+                        count: 0,
+                        error: e.message
+                    });
+                }
+            }
+            
+            // Display results
+            const table = document.createElement('table');
+            table.innerHTML = `
+                <tr>
+                    <th>Table</th>
+                    <th>Status</th>
+                    <th>Records</th>
+                    <th>Error</th>
+                </tr>
+            `;
+            
+            tableStatus.forEach(status => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${status.table}</td>
+                    <td>${status.status}</td>
+                    <td>${status.count}</td>
+                    <td>${status.error || '-'}</td>
+                `;
+                table.appendChild(row);
+            });
+            
+            resultsDiv.appendChild(table);
+        }
+        
+        // Query existing data
+        async function queryDatabaseData() {
+            log('Querying existing database data...');
+            const resultsDiv = document.getElementById('tableResults');
+            resultsDiv.innerHTML = '<h3>Database Data:</h3>';
+            
+            try {
+                // Query daily entries
+                const { data: dailyEntries, error: dailyError } = await window.accountingDatabase.supabase
+                    .from('accounting_daily_entries')
+                    .select('*')
+                    .order('entry_date', { ascending: false })
+                    .limit(10);
+                
+                if (dailyError) {
+                    resultsDiv.innerHTML += `<p class="error">Error querying daily entries: ${dailyError.message}</p>`;
+                } else {
+                    resultsDiv.innerHTML += `<h4>Recent Daily Entries (${dailyEntries.length}):</h4>`;
+                    if (dailyEntries.length > 0) {
+                        const table = document.createElement('table');
+                        table.innerHTML = `
+                            <tr>
+                                <th>Date</th>
+                                <th>Location</th>
+                                <th>Patients</th>
+                                <th>Revenue</th>
+                                <th>Tips</th>
+                                <th>Total</th>
+                            </tr>
+                        `;
+                        dailyEntries.forEach(entry => {
+                            const row = document.createElement('tr');
+                            row.innerHTML = `
+                                <td>${entry.entry_date}</td>
+                                <td>${entry.location_name}</td>
+                                <td>${entry.total_patients}</td>
+                                <td>$${entry.total_service_revenue}</td>
+                                <td>$${entry.total_tips}</td>
+                                <td>$${entry.grand_total}</td>
+                            `;
+                            table.appendChild(row);
+                        });
+                        resultsDiv.appendChild(table);
+                    } else {
+                        resultsDiv.innerHTML += '<p class="warning">No daily entries found</p>';
+                    }
+                }
+            } catch (error) {
+                resultsDiv.innerHTML += `<p class="error">Query failed: ${error.message}</p>`;
+                log('Query failed: ' + error.message, 'error');
+            }
+        }
+        
+        // 4. Test complete workflow
+        async function testCompleteWorkflow() {
+            log('Starting complete workflow test...');
+            const resultsDiv = document.getElementById('workflowResults');
+            resultsDiv.innerHTML = '<h3>Testing Complete Workflow...</h3>';
+            
+            // Find the most recent accounting_final data
+            const accountingKeys = Object.keys(localStorage)
+                .filter(k => k.startsWith('accounting_final_'))
+                .sort()
+                .reverse();
+            
+            if (accountingKeys.length === 0) {
+                resultsDiv.innerHTML += '<p class="error">No accounting_final data found. Please export from Front Desk Dashboard first.</p>';
+                log('No accounting data to test with', 'error');
+                return;
+            }
+            
+            const latestKey = accountingKeys[0];
+            const date = latestKey.split('_').pop();
+            log(`Using data from ${latestKey}`);
+            
+            try {
+                const data = JSON.parse(localStorage.getItem(latestKey));
+                resultsDiv.innerHTML += `<p>Found data for ${date} with ${data.checkins.length} patients</p>`;
+                
+                // Test the dual save function
+                resultsDiv.innerHTML += '<p>Testing dualSaveAccountingData...</p>';
+                const result = await window.accountingDatabase.dualSaveAccountingData(data);
+                
+                if (result.success) {
+                    resultsDiv.innerHTML += '<p class="success">✅ Dual save completed successfully!</p>';
+                    resultsDiv.innerHTML += '<h4>Results:</h4>';
+                    resultsDiv.innerHTML += '<ul>';
+                    resultsDiv.innerHTML += `<li>LocalStorage: ${result.results.localStorage ? '✅' : '❌'}</li>`;
+                    resultsDiv.innerHTML += `<li>Database: ${result.results.database ? '✅' : '❌'}</li>`;
+                    resultsDiv.innerHTML += `<li>Bucket: ${result.results.bucket ? '✅' : '❌'}</li>`;
+                    if (result.results.errors.length > 0) {
+                        resultsDiv.innerHTML += `<li class="error">Errors: ${result.results.errors.join(', ')}</li>`;
+                    }
+                    resultsDiv.innerHTML += '</ul>';
+                    log('Workflow test successful', 'success');
+                } else {
+                    resultsDiv.innerHTML += '<p class="error">❌ Dual save failed</p>';
+                    log('Workflow test failed', 'error');
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML += `<p class="error">❌ Test failed: ${error.message}</p>`;
+                log('Workflow test error: ' + error.message, 'error');
+            }
+        }
+        
+        // Test manual save for specific key
+        async function testSaveToDatabase(key) {
+            log(`Testing save to database for ${key}...`);
+            
+            try {
+                const data = JSON.parse(localStorage.getItem(key));
+                if (!data) {
+                    alert('No data found for key: ' + key);
+                    return;
+                }
+                
+                const result = await window.accountingDatabase.saveToDatabase(data);
+                
+                if (result.success) {
+                    alert(`✅ Successfully saved to database!\nDaily Entry ID: ${result.dailyEntryId}`);
+                    log(`Saved ${key} to database successfully`, 'success');
+                } else {
+                    alert(`❌ Failed to save to database:\n${result.error}`);
+                    log(`Failed to save ${key}: ${result.error}`, 'error');
+                }
+            } catch (error) {
+                alert(`❌ Error: ${error.message}`);
+                log(`Error saving ${key}: ${error.message}`, 'error');
+            }
+        }
+        
+        // Test manual save with sample data
+        async function testManualSave() {
+            log('Testing manual save with sample data...');
+            const resultsDiv = document.getElementById('workflowResults');
+            
+            // Create sample data
+            const sampleData = {
+                date: new Date().toLocaleDateString('en-CA'),
+                location_id: '1',
+                location_name: 'Birmingham',
+                checkins: [{
+                    patient_name: 'Test Patient',
+                    phone: '555-0123',
+                    check_in_time: '10:00 AM',
+                    is_new_patient: false,
+                    services: ['Chiropractic'],
+                    service_amounts: { 'Chiropractic': 100 },
+                    service_tips: { 'Chiropractic': 20 },
+                    practitioner_assignments: { 'Chiropractic': 'dr_silvio' },
+                    service_payments: { 'Chiropractic': 'Cash' },
+                    comment: 'Test entry'
+                }]
+            };
+            
+            resultsDiv.innerHTML = '<h3>Testing with sample data...</h3>';
+            resultsDiv.innerHTML += '<pre>' + JSON.stringify(sampleData, null, 2) + '</pre>';
+            
+            try {
+                const result = await window.accountingDatabase.saveToDatabase(sampleData);
+                
+                if (result.success) {
+                    resultsDiv.innerHTML += '<p class="success">✅ Sample data saved successfully!</p>';
+                    resultsDiv.innerHTML += `<p>Daily Entry ID: ${result.dailyEntryId}</p>`;
+                    log('Sample data saved successfully', 'success');
+                } else {
+                    resultsDiv.innerHTML += `<p class="error">❌ Failed: ${result.error}</p>`;
+                    log('Sample save failed: ' + result.error, 'error');
+                }
+            } catch (error) {
+                resultsDiv.innerHTML += `<p class="error">❌ Error: ${error.message}</p>`;
+                log('Sample save error: ' + error.message, 'error');
+            }
+        }
+        
+        // Initialize
+        window.onload = () => {
+            log('Accounting Workflow Test Page loaded', 'info');
+            if (window.accountingDatabase) {
+                log('AccountingDatabaseIntegration is available', 'success');
+            } else {
+                log('AccountingDatabaseIntegration not found!', 'error');
+            }
+        };
+    </script>
+</body>
+</html>

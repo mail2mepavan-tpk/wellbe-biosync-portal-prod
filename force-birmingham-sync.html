@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Force Birmingham Sync Fix</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #dc3545;
+            padding-bottom: 10px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #dc3545;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #28a745;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #ffc107;
+        }
+        button {
+            padding: 12px 24px;
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .fix-btn {
+            background: #28a745;
+            color: white;
+        }
+        .fix-btn:hover {
+            background: #218838;
+        }
+        .danger-btn {
+            background: #dc3545;
+            color: white;
+        }
+        .danger-btn:hover {
+            background: #c82333;
+        }
+        .data-display {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 300px;
+            overflow-y: auto;
+            margin: 10px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #f8f9fa;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚨 Force Birmingham Sync Fix</h1>
+        
+        <div class="error">
+            <strong>Problem Detected:</strong>
+            <ul>
+                <li>Deleted items (Silvio) keep coming back from cloud</li>
+                <li>New check-ins not showing on front desk</li>
+                <li>System is in "PURE LOCAL" mode - no cloud sync</li>
+            </ul>
+        </div>
+
+        <div class="section">
+            <h2>📊 Current Data Status</h2>
+            <button class="fix-btn" onclick="checkDataStatus()">Check Local vs Cloud</button>
+            <div id="dataStatus"></div>
+        </div>
+
+        <div class="section">
+            <h2>🔧 Fix 1: Force Cloud Pull</h2>
+            <p>Pull all Birmingham check-ins from cloud to local storage:</p>
+            <button class="fix-btn" onclick="forceCloudPull()">Pull from Cloud</button>
+            <div id="pullResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>🔧 Fix 2: Force Local Push</h2>
+            <p>Push all local Birmingham check-ins to cloud:</p>
+            <button class="fix-btn" onclick="forceLocalPush()">Push to Cloud</button>
+            <div id="pushResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>🔧 Fix 3: Track Deleted Items</h2>
+            <p>Prevent deleted items from coming back:</p>
+            <button class="danger-btn" onclick="markAsDeleted()">Mark Silvio as Deleted</button>
+            <button class="fix-btn" onclick="viewDeletedList()">View Deleted List</button>
+            <div id="deletedResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>🔧 Fix 4: Enable Real-Time Sync</h2>
+            <button class="fix-btn" onclick="enableRealtimeSync()">Enable Cloud Sync</button>
+            <div id="syncResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>🚀 Quick Actions</h2>
+            <button class="fix-btn" onclick="openFrontDesk()">Open Birmingham Front Desk</button>
+            <button class="fix-btn" onclick="openEnhancedCheckin()">Open Enhanced Check-in</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script>
+        // Force set Supabase credentials
+        window.SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        window.SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        let supabase;
+        // Wait for Supabase to load
+        window.addEventListener('DOMContentLoaded', async () => {
+            if (window.supabase && window.supabase.createClient) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                console.log('✅ Supabase initialized');
+            } else {
+                console.error('❌ Supabase library not loaded');
+            }
+        });
+
+        async function checkDataStatus() {
+            const div = document.getElementById('dataStatus');
+            div.innerHTML = '<div class="warning">Checking data...</div>';
+
+            // Local data
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            const localBirmingham = allCheckins.filter(c => 
+                (c.dateIn || c.date_in) === today && 
+                c.location === 'Birmingham'
+            );
+
+            // Cloud data - using created_at since date_in doesn't exist
+            let cloudBirmingham = [];
+            if (supabase) {
+                try {
+                    const todayStart = new Date(today + 'T00:00:00');
+                    const todayEnd = new Date(today + 'T23:59:59');
+                    
+                    const { data, error } = await supabase
+                        .from('patient_check_ins')
+                        .select('*')
+                        .eq('location', 'Birmingham')
+                        .gte('created_at', todayStart.toISOString())
+                        .lte('created_at', todayEnd.toISOString())
+                        .order('created_at', { ascending: false });
+                    
+                    if (!error && data) {
+                        cloudBirmingham = data;
+                    } else if (error) {
+                        console.error('Cloud query error:', error);
+                    }
+                } catch (e) {
+                    console.error(e);
+                }
+            }
+
+            let html = '<table>';
+            html += '<tr><th>Location</th><th>Local Storage</th><th>Cloud (Supabase)</th></tr>';
+            html += `<tr>
+                <td>Birmingham Today</td>
+                <td>${localBirmingham.length} check-ins</td>
+                <td>${cloudBirmingham.length} check-ins</td>
+            </tr>`;
+            html += '</table>';
+
+            // Show mismatches
+            if (localBirmingham.length !== cloudBirmingham.length) {
+                html += '<div class="warning">⚠️ Data mismatch detected! Local and cloud are out of sync.</div>';
+            }
+
+            // List local check-ins
+            if (localBirmingham.length > 0) {
+                html += '<h3>Local Birmingham Check-ins:</h3>';
+                html += '<div class="data-display">';
+                localBirmingham.forEach(c => {
+                    html += `${c.timeIn || c.check_in_time} - ${c.name || c.patient_name}\n`;
+                });
+                html += '</div>';
+            }
+
+            div.innerHTML = html;
+        }
+
+        async function forceCloudPull() {
+            const div = document.getElementById('pullResults');
+            div.innerHTML = '<div class="warning">Pulling from cloud...</div>';
+
+            if (!supabase) {
+                div.innerHTML = '<div class="error">Supabase not initialized!</div>';
+                return;
+            }
+
+            try {
+                const today = new Date().toLocaleDateString('en-CA');
+                // First try to get any Birmingham check-ins to see structure
+                const { data: sampleData, error: sampleError } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .limit(1);
+                
+                if (sampleError) {
+                    console.error('Sample query error:', sampleError);
+                }
+                
+                console.log('Sample data structure:', sampleData);
+                
+                // Try different date column names
+                let cloudData = [];
+                let error = null;
+                
+                // Try with created_at first (most common)
+                const todayStart = new Date(today + 'T00:00:00');
+                const todayEnd = new Date(today + 'T23:59:59');
+                
+                const result = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .eq('location', 'Birmingham')
+                    .gte('created_at', todayStart.toISOString())
+                    .lte('created_at', todayEnd.toISOString());
+                
+                cloudData = result.data || [];
+                error = result.error;
+
+                if (error) {
+                    div.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                    return;
+                }
+
+                // Get local data
+                let allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                
+                // Remove today's Birmingham entries
+                allCheckins = allCheckins.filter(c => 
+                    !((c.dateIn || c.date_in) === today && c.location === 'Birmingham')
+                );
+
+                // Add cloud data
+                cloudData.forEach(cloudItem => {
+                    allCheckins.push({
+                        id: cloudItem.id,
+                        name: cloudItem.patient_name,
+                        patient_name: cloudItem.patient_name,
+                        phone: cloudItem.phone,
+                        firstVisit: cloudItem.first_visit,
+                        first_visit: cloudItem.first_visit,
+                        reason: cloudItem.reason,
+                        subReason: cloudItem.sub_reason,
+                        sub_reason: cloudItem.sub_reason,
+                        dateIn: cloudItem.date_in,
+                        date_in: cloudItem.date_in,
+                        timeIn: cloudItem.check_in_time,
+                        check_in_time: cloudItem.check_in_time,
+                        location: cloudItem.location,
+                        status: cloudItem.status,
+                        source: cloudItem.source,
+                        timestamp: cloudItem.created_at
+                    });
+                });
+
+                // Save updated list
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+
+                // Trigger refresh
+                window.dispatchEvent(new StorageEvent('storage', {
+                    key: 'allCheckins',
+                    newValue: JSON.stringify(allCheckins),
+                    url: window.location.href
+                }));
+
+                div.innerHTML = `<div class="success">✅ Pulled ${cloudData.length} Birmingham check-ins from cloud!</div>`;
+            } catch (e) {
+                div.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+            }
+        }
+
+        async function forceLocalPush() {
+            const div = document.getElementById('pushResults');
+            div.innerHTML = '<div class="warning">Pushing to cloud...</div>';
+
+            if (!supabase) {
+                div.innerHTML = '<div class="error">Supabase not initialized!</div>';
+                return;
+            }
+
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const today = new Date().toLocaleDateString('en-CA');
+                const localBirmingham = allCheckins.filter(c => 
+                    (c.dateIn || c.date_in) === today && 
+                    c.location === 'Birmingham'
+                );
+
+                let pushed = 0;
+                for (const checkin of localBirmingham) {
+                    // Build cloud data - using created_at for date since date_in might not exist
+                    const cloudData = {
+                        id: checkin.id,
+                        patient_name: checkin.name || checkin.patient_name,
+                        phone: checkin.phone,
+                        first_visit: checkin.firstVisit || checkin.first_visit,
+                        reason: checkin.reason,
+                        sub_reason: checkin.subReason || checkin.sub_reason || '',
+                        location: 'Birmingham',
+                        status: checkin.status || 'waiting',
+                        source: checkin.source || 'Kiosk',
+                        master_patient_id: checkin.master_patient_id || null,
+                        is_new_patient: checkin.is_new_patient || (checkin.firstVisit === 'YES'),
+                        created_at: checkin.timestamp || new Date().toISOString()
+                    };
+                    
+                    // Add check_in_time if it exists
+                    if (checkin.timeIn || checkin.check_in_time) {
+                        cloudData.check_in_time = checkin.timeIn || checkin.check_in_time;
+                    }
+
+                    console.log('Pushing check-in:', cloudData);
+                    
+                    const { error } = await supabase
+                        .from('patient_check_ins')
+                        .upsert(cloudData, { onConflict: 'id' });
+
+                    if (error) {
+                        console.error('Push error for', checkin.name, ':', error);
+                    } else {
+                        pushed++;
+                    }
+                }
+
+                div.innerHTML = `<div class="success">✅ Pushed ${pushed} Birmingham check-ins to cloud!</div>`;
+            } catch (e) {
+                div.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+            }
+        }
+
+        function markAsDeleted() {
+            const div = document.getElementById('deletedResults');
+            
+            // Get or create deleted items list
+            let deletedItems = JSON.parse(localStorage.getItem('deletedCheckinsTracker') || '[]');
+            
+            // Add Silvio to deleted list
+            const silvioId = prompt('Enter Silvio\'s check-in ID (or leave blank to mark all Silvio entries):');
+            
+            if (silvioId) {
+                deletedItems.push({
+                    id: silvioId,
+                    name: 'SILVIO COZZETTO',
+                    deletedAt: new Date().toISOString(),
+                    deletedBy: 'Manual'
+                });
+            } else {
+                // Mark all Silvio entries
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                allCheckins.forEach(c => {
+                    if ((c.name || c.patient_name || '').toUpperCase().includes('SILVIO')) {
+                        deletedItems.push({
+                            id: c.id,
+                            name: c.name || c.patient_name,
+                            deletedAt: new Date().toISOString(),
+                            deletedBy: 'Manual Bulk'
+                        });
+                    }
+                });
+            }
+            
+            // Remove duplicates
+            deletedItems = Array.from(new Map(deletedItems.map(item => [item.id, item])).values());
+            
+            // Save deleted list
+            localStorage.setItem('deletedCheckinsTracker', JSON.stringify(deletedItems));
+            
+            div.innerHTML = `<div class="success">✅ Marked as deleted. These items won't come back from cloud.</div>`;
+            
+            // Remove from current list
+            let allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const deletedIds = deletedItems.map(d => d.id);
+            allCheckins = allCheckins.filter(c => !deletedIds.includes(c.id));
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            // Trigger refresh
+            window.location.reload();
+        }
+
+        function viewDeletedList() {
+            const div = document.getElementById('deletedResults');
+            const deletedItems = JSON.parse(localStorage.getItem('deletedCheckinsTracker') || '[]');
+            
+            if (deletedItems.length === 0) {
+                div.innerHTML = '<div class="info">No deleted items tracked.</div>';
+            } else {
+                let html = '<h3>Deleted Items (won\'t sync from cloud):</h3>';
+                html += '<div class="data-display">';
+                deletedItems.forEach(item => {
+                    html += `${item.name} - Deleted on ${new Date(item.deletedAt).toLocaleString()}\n`;
+                });
+                html += '</div>';
+                html += '<button class="danger-btn" onclick="clearDeletedList()">Clear Deleted List</button>';
+                div.innerHTML = html;
+            }
+        }
+
+        function clearDeletedList() {
+            localStorage.removeItem('deletedCheckinsTracker');
+            viewDeletedList();
+        }
+
+        function enableRealtimeSync() {
+            const div = document.getElementById('syncResults');
+            
+            // Remove all sync-blocking flags
+            localStorage.removeItem('DISABLE_CLOUD_SYNC');
+            localStorage.removeItem('FORCE_LOCAL_MODE');
+            localStorage.removeItem('LOCAL_ONLY_MODE');
+            
+            // Set sync flag
+            localStorage.setItem('ENABLE_CLOUD_SYNC', 'true');
+            localStorage.setItem('lastSyncTime', new Date().toISOString());
+            
+            div.innerHTML = `
+                <div class="success">✅ Cloud sync flags enabled!</div>
+                <div class="warning">
+                    <strong>Important:</strong> You must refresh the front desk dashboard for sync to activate.
+                </div>
+            `;
+        }
+
+        function openFrontDesk() {
+            window.open('https://bewelllifestylecenters.com/front-desk-dashboard.html?location=Birmingham', '_blank');
+        }
+
+        function openEnhancedCheckin() {
+            window.open('https://bewelllifestylecenters.com/patient-checkin-enhanced.html?location=Birmingham', '_blank');
+        }
+
+        // Auto-check on load
+        window.addEventListener('DOMContentLoaded', async () => {
+            // Wait a bit for Supabase to initialize
+            setTimeout(() => {
+                checkDataStatus();
+            }, 500);
+        });
+    </script>
+</body>
+</html>

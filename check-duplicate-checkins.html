@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Duplicate Check-ins - Diagnostic Tool</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f0f0f0;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .controls {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .delete-btn {
+            background: #f44336;
+        }
+        .delete-btn:hover {
+            background: #da190b;
+        }
+        select, input {
+            padding: 8px;
+            font-size: 16px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        #results {
+            margin-top: 20px;
+        }
+        .patient-group {
+            background: #f9f9f9;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+        .duplicate {
+            background: #ffe6e6;
+            border-color: #ffcccc;
+        }
+        .patient-info {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .field {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px;
+            background: white;
+            border-radius: 3px;
+        }
+        .field-name {
+            font-weight: bold;
+            color: #666;
+        }
+        .stats {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+        .loading {
+            text-align: center;
+            color: #666;
+            padding: 20px;
+        }
+        .error {
+            color: #f44336;
+            padding: 10px;
+            background: #ffebee;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Check-in Duplicate Diagnostic Tool</h1>
+        
+        <div class="controls">
+            <select id="location">
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+            <input type="date" id="date" value="">
+            <button onclick="checkDuplicates()">Check for Duplicates</button>
+            <button onclick="cleanDuplicates()" class="delete-btn">Clean Duplicates from Cloud</button>
+        </div>
+        
+        <div id="stats" class="stats" style="display:none;"></div>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Set today's date
+        document.getElementById('date').value = new Date().toISOString().split('T')[0];
+
+        async function checkDuplicates() {
+            const location = document.getElementById('location').value;
+            const date = document.getElementById('date').value;
+            const resultsDiv = document.getElementById('results');
+            const statsDiv = document.getElementById('stats');
+            
+            resultsDiv.innerHTML = '<div class="loading">Loading check-ins from cloud...</div>';
+            statsDiv.style.display = 'none';
+            
+            try {
+                // Get check-ins from cloud
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${date}&location=${encodeURIComponent(location)}`);
+                const data = await response.json();
+                
+                if (!data.success) {
+                    throw new Error(data.error || 'Failed to load check-ins');
+                }
+                
+                const checkins = data.checkins || [];
+                
+                // Group by patient name and time
+                const grouped = {};
+                checkins.forEach(checkin => {
+                    const key = `${checkin.name}_${checkin.timeIn || checkin.time_in}`;
+                    if (!grouped[key]) {
+                        grouped[key] = [];
+                    }
+                    grouped[key].push(checkin);
+                });
+                
+                // Find duplicates
+                const duplicates = Object.entries(grouped).filter(([key, items]) => items.length > 1);
+                const singles = Object.entries(grouped).filter(([key, items]) => items.length === 1);
+                
+                // Display stats
+                statsDiv.innerHTML = `
+                    <h3>Statistics for ${location} on ${date}</h3>
+                    <div>Total check-ins in cloud: <strong>${checkins.length}</strong></div>
+                    <div>Unique patients: <strong>${Object.keys(grouped).length}</strong></div>
+                    <div>Duplicate groups: <strong style="color: ${duplicates.length > 0 ? 'red' : 'green'}">${duplicates.length}</strong></div>
+                    <div>Total duplicate entries: <strong style="color: ${duplicates.length > 0 ? 'red' : 'green'}">${duplicates.reduce((sum, [k, items]) => sum + items.length - 1, 0)}</strong></div>
+                `;
+                statsDiv.style.display = 'block';
+                
+                // Display results
+                let html = '';
+                
+                if (duplicates.length > 0) {
+                    html += '<h3>Duplicate Check-ins Found:</h3>';
+                    duplicates.forEach(([key, items]) => {
+                        html += '<div class="patient-group duplicate">';
+                        html += `<h4>${items[0].name} - ${items[0].timeIn || items[0].time_in} (${items.length} duplicates)</h4>`;
+                        
+                        items.forEach((item, index) => {
+                            html += `<div class="patient-info">`;
+                            html += `<div class="field"><span class="field-name">Entry #${index + 1} ID:</span><span>${item.id}</span></div>`;
+                            html += `<div class="field"><span class="field-name">Service 1:</span><span>${item.reason || item.service1 || '-'}</span></div>`;
+                            html += `<div class="field"><span class="field-name">Service 2:</span><span>${item.sub_reason || item.service2 || '-'}</span></div>`;
+                            html += `<div class="field"><span class="field-name">Status:</span><span>${item.status}</span></div>`;
+                            html += `<div class="field"><span class="field-name">Comment:</span><span>${item.comment || '-'}</span></div>`;
+                            html += `<div class="field"><span class="field-name">Timestamp:</span><span>${new Date(item.timestamp).toLocaleTimeString()}</span></div>`;
+                            html += `</div>`;
+                        });
+                        
+                        html += '</div>';
+                    });
+                } else {
+                    html += '<h3 style="color: green;">No duplicates found! ✓</h3>';
+                }
+                
+                // Also show singles for reference
+                if (singles.length > 0) {
+                    html += '<h3>Single Check-ins (No Duplicates):</h3>';
+                    html += '<div style="max-height: 300px; overflow-y: auto;">';
+                    singles.forEach(([key, items]) => {
+                        const item = items[0];
+                        html += `<div class="patient-group">`;
+                        html += `<strong>${item.name}</strong> - ${item.timeIn || item.time_in} - ${item.reason || '-'}`;
+                        html += `</div>`;
+                    });
+                    html += '</div>';
+                }
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function cleanDuplicates() {
+            if (!confirm('This will remove duplicate entries from the cloud database. Continue?')) {
+                return;
+            }
+            
+            const location = document.getElementById('location').value;
+            const date = document.getElementById('date').value;
+            const resultsDiv = document.getElementById('results');
+            
+            resultsDiv.innerHTML = '<div class="loading">Cleaning duplicates from cloud...</div>';
+            
+            try {
+                // First get all check-ins
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${date}&location=${encodeURIComponent(location)}`);
+                const data = await response.json();
+                
+                if (!data.success) {
+                    throw new Error(data.error || 'Failed to load check-ins');
+                }
+                
+                const checkins = data.checkins || [];
+                
+                // Group by patient name and time
+                const grouped = {};
+                checkins.forEach(checkin => {
+                    const key = `${checkin.name}_${checkin.timeIn || checkin.time_in}`;
+                    if (!grouped[key]) {
+                        grouped[key] = [];
+                    }
+                    grouped[key].push(checkin);
+                });
+                
+                // Find duplicates and delete extras
+                let deletedCount = 0;
+                const deletePromises = [];
+                
+                for (const [key, items] of Object.entries(grouped)) {
+                    if (items.length > 1) {
+                        // Keep the first one, delete the rest
+                        for (let i = 1; i < items.length; i++) {
+                            const deletePromise = fetch('/.netlify/functions/checkin-sync-supabase', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    action: 'delete',
+                                    id: items[i].id
+                                })
+                            }).then(res => res.json()).then(result => {
+                                if (result.success) {
+                                    deletedCount++;
+                                }
+                                return result;
+                            });
+                            
+                            deletePromises.push(deletePromise);
+                        }
+                    }
+                }
+                
+                await Promise.all(deletePromises);
+                
+                resultsDiv.innerHTML = `
+                    <div class="stats">
+                        <h3>Cleanup Complete!</h3>
+                        <div>Deleted <strong>${deletedCount}</strong> duplicate entries from the cloud.</div>
+                        <button onclick="checkDuplicates()">Check Again</button>
+                    </div>
+                `;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        // Check on load
+        checkDuplicates();
+    </script>
+</body>
+</html>

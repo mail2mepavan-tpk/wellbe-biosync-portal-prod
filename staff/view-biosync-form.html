@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>View BioSync Form</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f7fa;
+            line-height: 1.6;
+            color: #333;
+            padding: 2rem;
+        }
+        
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            background: #6B46C1;
+            color: white;
+            padding: 2rem;
+            border-radius: 12px 12px 0 0;
+            margin-bottom: 0;
+        }
+        
+        .header h1 {
+            font-size: 2rem;
+            margin-bottom: 0.5rem;
+        }
+        
+        .content {
+            background: white;
+            padding: 2rem;
+            border-radius: 0 0 12px 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        
+        .section {
+            margin-bottom: 2rem;
+            padding-bottom: 2rem;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        
+        .section:last-child {
+            border-bottom: none;
+        }
+        
+        .section h2 {
+            color: #6B46C1;
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        .field-row {
+            display: grid;
+            grid-template-columns: 200px 1fr;
+            gap: 1rem;
+            margin-bottom: 0.75rem;
+        }
+        
+        .field-label {
+            font-weight: 600;
+            color: #4b5563;
+        }
+        
+        .field-value {
+            color: #1f2937;
+        }
+        
+        .empty-value {
+            color: #9ca3af;
+            font-style: italic;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+        
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            transition: all 0.2s;
+        }
+        
+        .btn-primary {
+            background: #6B46C1;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #5936A1;
+        }
+        
+        .btn-secondary {
+            background: #e5e7eb;
+            color: #4b5563;
+        }
+        
+        .btn-secondary:hover {
+            background: #d1d5db;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 4rem;
+            color: #6b7280;
+        }
+        
+        .error {
+            background: #fee;
+            color: #dc2626;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 1rem;
+        }
+        
+        @media print {
+            body {
+                background: white;
+                padding: 0;
+            }
+            
+            .controls {
+                display: none;
+            }
+            
+            .header {
+                color: black;
+                background: white;
+                border-bottom: 2px solid #6B46C1;
+            }
+            
+            .header h1 {
+                color: #6B46C1;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="controls">
+            <button class="btn btn-primary" onclick="window.print()">
+                <i class="fas fa-print"></i> Print
+            </button>
+            <a href="/staff/master-patient-database.html" class="btn btn-secondary">
+                <i class="fas fa-arrow-left"></i> Back to Patient Database
+            </a>
+        </div>
+        
+        <div id="errorMessage" class="error" style="display: none;"></div>
+        
+        <div class="header">
+            <h1>BioSync Health Assessment</h1>
+            <p id="submissionInfo">Loading...</p>
+        </div>
+        
+        <div class="content" id="formContent">
+            <div class="loading">
+                <i class="fas fa-spinner fa-spin fa-2x"></i>
+                <p>Loading form data...</p>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        // Get form ID from URL
+        const urlParams = new URLSearchParams(window.location.search);
+        const formId = urlParams.get('id');
+        
+        async function loadForm() {
+            if (!formId) {
+                showError('No form ID provided');
+                return;
+            }
+            
+            try {
+                // Try multiple approaches to fetch the form data
+                let data = null;
+                
+                // Approach 1: Try the unified forms list function (this works for the Master Patient Database)
+                try {
+                    const unifiedResponse = await fetch('/.netlify/functions/patient-forms-list-unified', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            form_type: 'biosync',
+                            limit: 100 
+                        })
+                    });
+                    
+                    if (unifiedResponse.ok) {
+                        const unifiedResult = await unifiedResponse.json();
+                        if (unifiedResult.success && unifiedResult.forms) {
+                            // Find our specific form in the list
+                            const foundForm = unifiedResult.forms.find(form => form.id === formId);
+                            if (foundForm) {
+                                // We found it in the unified list, but we need the full form data
+                                // Try to get it from biosync_reports table since it's a BioSync form
+                                const biosyncResponse = await supabaseClient
+                                    .from('biosync_reports')
+                                    .select('*')
+                                    .eq('id', formId)
+                                    .single();
+                                
+                                if (!biosyncResponse.error && biosyncResponse.data) {
+                                    // Transform biosync_reports data to patient_forms format
+                                    data = {
+                                        id: biosyncResponse.data.id,
+                                        patient_name: biosyncResponse.data.patient_name,
+                                        patient_email: biosyncResponse.data.patient_email,
+                                        submitted_at: biosyncResponse.data.created_at,
+                                        created_at: biosyncResponse.data.created_at,
+                                        preferred_location: biosyncResponse.data.location,
+                                        location: biosyncResponse.data.location,
+                                        form_data: biosyncResponse.data.form_data || {}
+                                    };
+                                    console.log('Found BioSync form in biosync_reports table');
+                                }
+                            }
+                        }
+                    }
+                } catch (unifiedError) {
+                    console.log('Unified function approach failed:', unifiedError);
+                }
+                
+                // Approach 2: If still no data, try direct biosync_reports access
+                if (!data) {
+                    try {
+                        const biosyncResponse = await supabaseClient
+                            .from('biosync_reports')
+                            .select('*')
+                            .eq('id', formId)
+                            .single();
+                        
+                        if (!biosyncResponse.error && biosyncResponse.data) {
+                            data = {
+                                id: biosyncResponse.data.id,
+                                patient_name: biosyncResponse.data.patient_name,
+                                patient_email: biosyncResponse.data.patient_email,
+                                submitted_at: biosyncResponse.data.created_at,
+                                created_at: biosyncResponse.data.created_at,
+                                preferred_location: biosyncResponse.data.location,
+                                location: biosyncResponse.data.location,
+                                form_data: biosyncResponse.data.form_data || {}
+                            };
+                            console.log('Found BioSync form in biosync_reports table (direct)');
+                        }
+                    } catch (biosyncError) {
+                        console.log('BioSync direct access failed:', biosyncError);
+                    }
+                }
+                
+                if (!data) {
+                    showError('Form not found. This BioSync form may have been stored in a different table or may not exist.');
+                    return;
+                }
+                
+                // Display submission info
+                document.getElementById('submissionInfo').innerHTML = `
+                    <strong>${data.patient_name || 'Unknown Patient'}</strong> • 
+                    Submitted: ${new Date(data.submitted_at || data.created_at).toLocaleString()} • 
+                    Location: ${data.preferred_location || data.location || 'Not specified'}
+                `;
+                
+                // Display form data
+                displayFormData(data.form_data || {});
+                
+            } catch (error) {
+                console.error('Error loading form:', error);
+                showError('Error loading form data');
+            }
+        }
+        
+        function displayFormData(formData) {
+            const contentDiv = document.getElementById('formContent');
+            let html = '';
+            
+            // Personal Information
+            html += `
+                <div class="section">
+                    <h2>Personal Information</h2>
+                    ${renderField('First Name', formData.first_name)}
+                    ${renderField('Last Name', formData.last_name)}
+                    ${renderField('Email', formData.email)}
+                    ${renderField('Phone', formData.phone)}
+                    ${renderField('Date of Birth', formData.dob)}
+                    ${renderField('Address', formData.address1)}
+                    ${formData.address2 ? renderField('Address 2', formData.address2) : ''}
+                    ${renderField('City', formData.city)}
+                    ${renderField('State', formData.state)}
+                    ${renderField('ZIP Code', formData.zip)}
+                </div>
+            `;
+            
+            // Health Information
+            html += `
+                <div class="section">
+                    <h2>Health Information</h2>
+                    ${renderField('Primary Goals', formData.primary_goals)}
+                    ${renderField('Timeline', formData.timeline)}
+                    ${renderField('Pain Scale (0-10)', formData.pain_scale_0_10)}
+                    ${renderField('Pain Description', formData.pain_description)}
+                    ${renderField('Motivation Scale (1-10)', formData.motivation_1_10 || formData.motivation_scale)}
+                </div>
+            `;
+            
+            // Lifestyle
+            html += `
+                <div class="section">
+                    <h2>Lifestyle & Habits</h2>
+                    ${renderField('Sleep Hours', formData.sleep_hours)}
+                    ${renderField('Sleep Quality (1-10)', formData.sleep_quality_1_10)}
+                    ${renderField('Stress Level (1-10)', formData.stress_level_1_10)}
+                    ${renderField('Training Days per Week', formData.training_days_per_week)}
+                    ${renderField('Dietary Pattern', formData.dietary_pattern)}
+                </div>
+            `;
+            
+            // Medical History
+            if (formData.current_conditions || formData.medications || formData.supplements) {
+                html += `
+                    <div class="section">
+                        <h2>Medical History</h2>
+                        ${renderField('Current Conditions', Array.isArray(formData.current_conditions) ? formData.current_conditions.join(', ') : formData.current_conditions)}
+                        ${renderField('Medications', Array.isArray(formData.medications) ? formData.medications.join(', ') : formData.medications)}
+                        ${renderField('Supplements', Array.isArray(formData.supplements) ? formData.supplements.join(', ') : formData.supplements)}
+                    </div>
+                `;
+            }
+            
+            // Services of Interest
+            if (formData.services && formData.services.length > 0) {
+                html += `
+                    <div class="section">
+                        <h2>Services of Interest</h2>
+                        ${renderField('Selected Services', formData.services.join(', '))}
+                    </div>
+                `;
+            }
+            
+            contentDiv.innerHTML = html;
+        }
+        
+        function renderField(label, value) {
+            const displayValue = value || '<span class="empty-value">Not provided</span>';
+            return `
+                <div class="field-row">
+                    <div class="field-label">${label}:</div>
+                    <div class="field-value">${displayValue}</div>
+                </div>
+            `;
+        }
+        
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+            document.getElementById('formContent').innerHTML = '';
+        }
+        
+        // Load form on page load
+        loadForm();
+    </script>
+</body>
+</html>

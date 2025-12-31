@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Dr. Bio Save Issue</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        h1 {
+            color: #2563eb;
+            margin-bottom: 30px;
+        }
+        h2 {
+            color: #1e40af;
+            margin-top: 30px;
+        }
+        button {
+            background-color: #2563eb;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #1d4ed8;
+        }
+        pre {
+            background-color: #f3f4f6;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .success {
+            color: #10b981;
+            font-weight: bold;
+        }
+        .error {
+            color: #ef4444;
+            font-weight: bold;
+        }
+        .info {
+            color: #3b82f6;
+        }
+        .warning {
+            color: #f59e0b;
+        }
+        #results {
+            margin-top: 20px;
+        }
+        .result-section {
+            margin-bottom: 20px;
+            padding: 15px;
+            background-color: #f9fafb;
+            border-radius: 4px;
+            border: 1px solid #e5e7eb;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Diagnose Dr. Bio Save Issue</h1>
+        <p>This tool will help diagnose why Dr. Bio lab records aren't saving to the master patient database.</p>
+        
+        <h2>1. Check Database Connection</h2>
+        <button onclick="checkConnection()">Test Supabase Connection</button>
+        
+        <h2>2. Check Table Structures</h2>
+        <button onclick="checkTables()">Check master_patients Table</button>
+        <button onclick="checkLabsTable()">Check master_patient_labs Table</button>
+        
+        <h2>3. Test Patient Creation</h2>
+        <button onclick="testPatientCreate()">Test Create Patient (Minimal)</button>
+        <button onclick="testPatientCreateFull()">Test Create Patient (Full Data)</button>
+        
+        <h2>4. Test Lab Save</h2>
+        <button onclick="testLabSave()">Test Lab Save (Simple)</button>
+        <button onclick="testLabSaveDrBio()">Test Lab Save (Dr. Bio Data)</button>
+        
+        <h2>5. Check Constraints</h2>
+        <button onclick="checkConstraints()">Check Table Constraints</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTg4Mjk3NzgsImV4cCI6MjAzNDQwNTc3OH0.5kL6PqFO4B5CjPOtiNz1O3SbpCdCe4tuG6W-Hs12xXU';
+        
+        const { createClient } = window.supabase;
+        const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        const resultsDiv = document.getElementById('results');
+        
+        function log(message, type = 'info') {
+            const className = type;
+            const timestamp = new Date().toLocaleTimeString();
+            resultsDiv.innerHTML += `<div class="${className}">[${timestamp}] ${message}</div>`;
+        }
+        
+        function displayResult(title, data, type = 'info') {
+            const section = document.createElement('div');
+            section.className = 'result-section';
+            section.innerHTML = `
+                <h3>${title}</h3>
+                <pre class="${type}">${JSON.stringify(data, null, 2)}</pre>
+            `;
+            resultsDiv.appendChild(section);
+        }
+        
+        async function checkConnection() {
+            resultsDiv.innerHTML = '';
+            log('Testing Supabase connection...', 'info');
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('count')
+                    .limit(1);
+                
+                if (error) {
+                    displayResult('Connection Error', error, 'error');
+                } else {
+                    log('✅ Successfully connected to Supabase', 'success');
+                }
+            } catch (err) {
+                displayResult('Connection Exception', err.message, 'error');
+            }
+        }
+        
+        async function checkTables() {
+            resultsDiv.innerHTML = '';
+            log('Checking master_patients table structure...', 'info');
+            
+            try {
+                // Try to fetch column info using a dummy query
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .limit(0);
+                
+                if (error) {
+                    displayResult('Table Error', error, 'error');
+                } else {
+                    log('✅ master_patients table exists', 'success');
+                    
+                    // Try to get a sample record to see structure
+                    const { data: sample } = await supabase
+                        .from('master_patients')
+                        .select('*')
+                        .limit(1);
+                    
+                    if (sample && sample.length > 0) {
+                        displayResult('Sample Record Structure', Object.keys(sample[0]), 'info');
+                    }
+                }
+            } catch (err) {
+                displayResult('Table Check Exception', err.message, 'error');
+            }
+        }
+        
+        async function checkLabsTable() {
+            resultsDiv.innerHTML = '';
+            log('Checking master_patient_labs table...', 'info');
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patient_labs')
+                    .select('*')
+                    .limit(0);
+                
+                if (error) {
+                    displayResult('Labs Table Error', error, 'error');
+                    log('⚠️ Table might not exist. Run SQL migration.', 'warning');
+                } else {
+                    log('✅ master_patient_labs table exists', 'success');
+                }
+            } catch (err) {
+                displayResult('Labs Table Exception', err.message, 'error');
+            }
+        }
+        
+        async function testPatientCreate() {
+            resultsDiv.innerHTML = '';
+            log('Testing minimal patient creation...', 'info');
+            
+            const testPatient = {
+                patient_id: `TEST-${Date.now()}`,
+                first_name: 'Test',
+                last_name: 'Patient',
+                email: `test${Date.now()}@example.com`.toLowerCase(),
+                phone: '5555555555'
+            };
+            
+            try {
+                displayResult('Creating Patient', testPatient, 'info');
+                
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .insert(testPatient)
+                    .select()
+                    .single();
+                
+                if (error) {
+                    displayResult('Patient Creation Error', error, 'error');
+                } else {
+                    displayResult('Patient Created Successfully', data, 'success');
+                    
+                    // Clean up
+                    await supabase.from('master_patients').delete().eq('id', data.id);
+                    log('Test patient cleaned up', 'info');
+                }
+            } catch (err) {
+                displayResult('Patient Creation Exception', err.message, 'error');
+            }
+        }
+        
+        async function testPatientCreateFull() {
+            resultsDiv.innerHTML = '';
+            log('Testing full patient creation with DOB...', 'info');
+            
+            const testPatient = {
+                patient_id: `TEST-${Date.now()}`,
+                first_name: 'Nicholas',
+                last_name: 'McGrath',
+                email: `nick.test${Date.now()}@gmail.com`.toLowerCase(),
+                phone: '5153210091',
+                date_of_birth: '2025-09-06' // Using the date from your screenshot
+            };
+            
+            try {
+                displayResult('Creating Patient with DOB', testPatient, 'info');
+                
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .insert(testPatient)
+                    .select()
+                    .single();
+                
+                if (error) {
+                    displayResult('Patient Creation Error', error, 'error');
+                    
+                    // Check if it's the DOB column missing
+                    if (error.message.includes('date_of_birth')) {
+                        log('⚠️ date_of_birth column missing. Run: add-date-of-birth-to-master-patients.sql', 'warning');
+                    }
+                } else {
+                    displayResult('Patient Created Successfully', data, 'success');
+                    
+                    // Clean up
+                    await supabase.from('master_patients').delete().eq('id', data.id);
+                    log('Test patient cleaned up', 'info');
+                }
+            } catch (err) {
+                displayResult('Patient Creation Exception', err.message, 'error');
+            }
+        }
+        
+        async function testLabSave() {
+            resultsDiv.innerHTML = '';
+            log('Testing simple lab save...', 'info');
+            
+            // First create a patient
+            const testPatient = {
+                patient_id: `TEST-LAB-${Date.now()}`,
+                first_name: 'Lab',
+                last_name: 'Test',
+                email: `lab${Date.now()}@test.com`.toLowerCase(),
+                phone: '5555555555'
+            };
+            
+            try {
+                const { data: patient, error: patientError } = await supabase
+                    .from('master_patients')
+                    .insert(testPatient)
+                    .select()
+                    .single();
+                
+                if (patientError) {
+                    displayResult('Patient Creation Error', patientError, 'error');
+                    return;
+                }
+                
+                log('✅ Test patient created', 'success');
+                
+                // Now try to save a lab
+                const testLab = {
+                    patient_id: patient.id,
+                    lab_name: 'Test Lab Record',
+                    lab_date: new Date().toISOString().split('T')[0],
+                    lab_type: 'blood_work',
+                    lab_provider: 'Test Provider',
+                    uploaded_by: 'Test Script',
+                    notes: 'This is a test lab record'
+                };
+                
+                displayResult('Creating Lab Record', testLab, 'info');
+                
+                const { data: lab, error: labError } = await supabase
+                    .from('master_patient_labs')
+                    .insert(testLab)
+                    .select()
+                    .single();
+                
+                if (labError) {
+                    displayResult('Lab Save Error', labError, 'error');
+                } else {
+                    displayResult('Lab Saved Successfully', lab, 'success');
+                    
+                    // Clean up
+                    await supabase.from('master_patient_labs').delete().eq('id', lab.id);
+                    await supabase.from('master_patients').delete().eq('id', patient.id);
+                    log('Test data cleaned up', 'info');
+                }
+                
+            } catch (err) {
+                displayResult('Lab Save Exception', err.message, 'error');
+            }
+        }
+        
+        async function testLabSaveDrBio() {
+            resultsDiv.innerHTML = '';
+            log('Testing Dr. Bio lab save with arrays and JSON...', 'info');
+            
+            // First create a patient
+            const testPatient = {
+                patient_id: `TEST-DRBIO-${Date.now()}`,
+                first_name: 'DrBio',
+                last_name: 'Test',
+                email: `drbio${Date.now()}@test.com`.toLowerCase(),
+                phone: '5555555555'
+            };
+            
+            try {
+                const { data: patient, error: patientError } = await supabase
+                    .from('master_patients')
+                    .insert(testPatient)
+                    .select()
+                    .single();
+                
+                if (patientError) {
+                    displayResult('Patient Creation Error', patientError, 'error');
+                    return;
+                }
+                
+                log('✅ Test patient created', 'success');
+                
+                // Create Dr. Bio style lab record
+                const testLab = {
+                    patient_id: patient.id,
+                    lab_name: 'Dr. Bio Lab Analysis - Test',
+                    lab_date: new Date().toISOString().split('T')[0],
+                    lab_type: 'blood_work',
+                    lab_provider: 'Dr. Bio AI Assistant',
+                    dr_bio_session_id: `drbio_${Date.now()}`,
+                    dr_bio_analysis: {
+                        conversation: [
+                            { type: 'user', content: 'Test message' },
+                            { type: 'assistant', content: 'Test response' }
+                        ],
+                        analysisDate: new Date().toISOString()
+                    },
+                    abnormal_findings: ['High glucose', 'Low vitamin D'],
+                    key_values: {
+                        glucose: { value: '120', unit: 'mg/dL', status: 'high' },
+                        vitaminD: { value: '20', unit: 'ng/mL', status: 'low' }
+                    },
+                    uploaded_by: 'Dr. Bio Chat',
+                    notes: '<h1>Test Dr. Bio Report</h1>'
+                };
+                
+                displayResult('Creating Dr. Bio Lab Record', testLab, 'info');
+                
+                const { data: lab, error: labError } = await supabase
+                    .from('master_patient_labs')
+                    .insert(testLab)
+                    .select()
+                    .single();
+                
+                if (labError) {
+                    displayResult('Dr. Bio Lab Save Error', labError, 'error');
+                } else {
+                    displayResult('Dr. Bio Lab Saved Successfully', lab, 'success');
+                    
+                    // Clean up
+                    await supabase.from('master_patient_labs').delete().eq('id', lab.id);
+                    await supabase.from('master_patients').delete().eq('id', patient.id);
+                    log('Test data cleaned up', 'info');
+                }
+                
+            } catch (err) {
+                displayResult('Dr. Bio Lab Save Exception', err.message, 'error');
+            }
+        }
+        
+        async function checkConstraints() {
+            resultsDiv.innerHTML = '';
+            log('Checking database constraints...', 'info');
+            
+            // Test various constraint scenarios
+            const tests = [
+                {
+                    name: 'Email Case Sensitivity',
+                    patient: {
+                        patient_id: `CONSTRAINT-1-${Date.now()}`,
+                        first_name: 'Test',
+                        last_name: 'Constraint',
+                        email: 'TEST@EXAMPLE.COM', // Uppercase email
+                        phone: '5555555555'
+                    }
+                },
+                {
+                    name: 'Null Email',
+                    patient: {
+                        patient_id: `CONSTRAINT-2-${Date.now()}`,
+                        first_name: 'Test',
+                        last_name: 'Constraint',
+                        email: null,
+                        phone: '5555555555'
+                    }
+                },
+                {
+                    name: 'Null Phone',
+                    patient: {
+                        patient_id: `CONSTRAINT-3-${Date.now()}`,
+                        first_name: 'Test',
+                        last_name: 'Constraint',
+                        email: `test${Date.now()}@example.com`.toLowerCase(),
+                        phone: null
+                    }
+                }
+            ];
+            
+            for (const test of tests) {
+                log(`Testing: ${test.name}`, 'info');
+                
+                try {
+                    const { data, error } = await supabase
+                        .from('master_patients')
+                        .insert(test.patient)
+                        .select()
+                        .single();
+                    
+                    if (error) {
+                        displayResult(`${test.name} - Expected Error`, error, 'warning');
+                    } else {
+                        displayResult(`${test.name} - Succeeded`, data, 'success');
+                        // Clean up
+                        await supabase.from('master_patients').delete().eq('id', data.id);
+                    }
+                } catch (err) {
+                    displayResult(`${test.name} - Exception`, err.message, 'error');
+                }
+            }
+        }
+    </script>
+    
+    <!-- Include Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</body>
+</html>

@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quick Test - Email Composer</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test-container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #6B46C1; }
+        .status { 
+            padding: 10px; 
+            margin: 10px 0; 
+            border-radius: 4px; 
+            font-weight: bold;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        .warning { background: #fff3cd; color: #856404; }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #553C9A; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .test-section {
+            border: 1px solid #ddd;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 4px;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .email-preview {
+            border: 2px solid #6B46C1;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            background: #f9f9ff;
+        }
+        .log-entry {
+            padding: 5px;
+            margin: 2px 0;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>🧪 Email Composer Quick Test</h1>
+        <p>This page will test the email composer system step by step.</p>
+
+        <!-- System Check -->
+        <div class="test-section">
+            <h2>1️⃣ System Check</h2>
+            <button onclick="checkSystem()">Check System Status</button>
+            <div id="system-status"></div>
+        </div>
+
+        <!-- Find Test Patient -->
+        <div class="test-section">
+            <h2>2️⃣ Find Test Patient</h2>
+            <button onclick="findTestPatient()">Find a Patient with Dr. Bio Lab</button>
+            <div id="patient-info"></div>
+        </div>
+
+        <!-- Generate Email -->
+        <div class="test-section">
+            <h2>3️⃣ Generate Test Email</h2>
+            <button onclick="generateTestEmail()" id="generate-btn" disabled>Generate Email</button>
+            <div id="email-result"></div>
+        </div>
+
+        <!-- View Communications -->
+        <div class="test-section">
+            <h2>4️⃣ View All Communications</h2>
+            <button onclick="viewCommunications()">Refresh Communications List</button>
+            <div id="communications-list"></div>
+        </div>
+
+        <!-- Activity Log -->
+        <div class="test-section">
+            <h2>📊 Activity Log</h2>
+            <div id="activity-log" style="max-height: 300px; overflow-y: auto; background: #f5f5f5; padding: 10px; border-radius: 4px;"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase using Be Well's configuration
+        const supabaseUrl = localStorage.getItem('SUPABASE_URL') || 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = localStorage.getItem('SUPABASE_SERVICE_KEY') || localStorage.getItem('SUPABASE_ANON_KEY') || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTcxNzgwNDA2MSwiZXhwIjoyMDMzMzgwMDYxfQ.qfjvpsH9c30RIo7L48vJabycWRG4EPcWDlLWWTqoYXE';
+        
+        // Try to get the service key from the window object if available
+        if (window._supabaseServiceKey) {
+            const supabase = window.supabase.createClient(supabaseUrl, window._supabaseServiceKey);
+        } else {
+            // Use service role key for testing (this should be in environment variables in production)
+            const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+        }
+
+        let testPatientId = null;
+        let testDrBioId = null;
+
+        function log(message, type = 'info') {
+            const logDiv = document.getElementById('activity-log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        async function checkSystem() {
+            const statusDiv = document.getElementById('system-status');
+            statusDiv.innerHTML = '<div class="status info">Checking system...</div>';
+            
+            try {
+                // Check feature flag
+                const { data: feature, error: featureError } = await supabase
+                    .from('features')
+                    .select('*')
+                    .eq('name', 'email_from_report')
+                    .single();
+
+                if (featureError) throw featureError;
+
+                let html = '<h3>System Status:</h3>';
+                html += `<div class="status ${feature.enabled ? 'success' : 'warning'}">
+                    Feature Flag: ${feature.enabled ? 'ENABLED ✅' : 'DISABLED ⚠️'}
+                </div>`;
+
+                // Check tables
+                const tables = ['email_templates', 'patient_communications', 'comm_audit'];
+                for (const table of tables) {
+                    const { count, error } = await supabase
+                        .from(table)
+                        .select('*', { count: 'exact', head: true });
+                    
+                    html += `<div class="status ${error ? 'error' : 'success'}">
+                        ${table}: ${error ? 'ERROR' : `${count} records`}
+                    </div>`;
+                }
+
+                // Check templates
+                const { data: templates } = await supabase
+                    .from('email_templates')
+                    .select('name, version');
+                
+                html += '<h4>Available Templates:</h4><ul>';
+                templates?.forEach(t => {
+                    html += `<li>${t.name} v${t.version}</li>`;
+                });
+                html += '</ul>';
+
+                statusDiv.innerHTML = html;
+                log('System check completed', 'success');
+
+            } catch (error) {
+                statusDiv.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+                log(`System check failed: ${error.message}`, 'error');
+            }
+        }
+
+        async function findTestPatient() {
+            const infoDiv = document.getElementById('patient-info');
+            infoDiv.innerHTML = '<div class="status info">Searching for patients with Dr. Bio labs...</div>';
+            
+            try {
+                // First, find a Dr. Bio chat
+                const { data: drBioChats, error: chatError } = await supabase
+                    .from('dr_bio_chats')
+                    .select('*')
+                    .limit(5);
+
+                if (chatError) throw chatError;
+
+                if (!drBioChats || drBioChats.length === 0) {
+                    // No Dr. Bio chats, try regular patients
+                    const { data: patients, error: patientError } = await supabase
+                        .from('master_patients')
+                        .select('id, first_name, last_name, email')
+                        .not('email', 'is', null)
+                        .limit(5);
+
+                    if (patientError) throw patientError;
+
+                    if (patients && patients.length > 0) {
+                        testPatientId = patients[0].id;
+                        testDrBioId = null;
+
+                        infoDiv.innerHTML = `
+                            <div class="status warning">No Dr. Bio labs found. Using test patient:</div>
+                            <pre>${JSON.stringify(patients[0], null, 2)}</pre>
+                            <p><strong>Note:</strong> This will generate a standard lab email template.</p>
+                        `;
+                        
+                        document.getElementById('generate-btn').disabled = false;
+                        log(`Selected test patient: ${patients[0].first_name} ${patients[0].last_name}`, 'info');
+                    } else {
+                        throw new Error('No patients found in database');
+                    }
+                } else {
+                    // Found Dr. Bio chat
+                    const chat = drBioChats[0];
+                    testDrBioId = chat.id;
+
+                    // Get the patient
+                    const { data: patient, error: patientError } = await supabase
+                        .from('master_patients')
+                        .select('*')
+                        .eq('id', chat.patient_id)
+                        .single();
+
+                    if (patientError || !patient) {
+                        // Create a test patient if not found
+                        testPatientId = chat.patient_id || 'test-patient-id';
+                        infoDiv.innerHTML = `
+                            <div class="status success">Found Dr. Bio lab!</div>
+                            <pre>Dr. Bio ID: ${chat.id}
+Patient ID: ${chat.patient_id}
+Created: ${new Date(chat.created_at).toLocaleString()}</pre>
+                            <p><strong>Note:</strong> Patient details might be missing.</p>
+                        `;
+                    } else {
+                        testPatientId = patient.id;
+                        infoDiv.innerHTML = `
+                            <div class="status success">Found patient with Dr. Bio lab!</div>
+                            <pre>Patient: ${patient.first_name} ${patient.last_name}
+Email: ${patient.email}
+Dr. Bio Lab: ${chat.id}</pre>
+                        `;
+                    }
+
+                    document.getElementById('generate-btn').disabled = false;
+                    log(`Found Dr. Bio lab for testing`, 'success');
+                }
+
+            } catch (error) {
+                infoDiv.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+                log(`Patient search failed: ${error.message}`, 'error');
+            }
+        }
+
+        async function generateTestEmail() {
+            const resultDiv = document.getElementById('email-result');
+            resultDiv.innerHTML = '<div class="status info">Generating email...</div>';
+            
+            try {
+                // Call the Netlify function
+                const response = await fetch('/.netlify/functions/generate-patient-email', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-user-email': 'test@bewelllifestylecenters.com'
+                    },
+                    body: JSON.stringify({
+                        patientId: testPatientId,
+                        drBioId: testDrBioId,
+                        templateName: testDrBioId ? 'DrBio_Analysis' : 'BeWell_Lab_Summary'
+                    })
+                });
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(result.error || 'Failed to generate email');
+                }
+
+                // Display the result
+                resultDiv.innerHTML = `
+                    <div class="status success">Email generated successfully!</div>
+                    <div class="email-preview">
+                        <h3>📧 Generated Email</h3>
+                        <p><strong>ID:</strong> ${result.id}</p>
+                        <p><strong>Subject:</strong> ${result.subject}</p>
+                        <p><strong>Status:</strong> ${result.status}</p>
+                        <p><strong>Template:</strong> ${result.template_name} v${result.template_version}</p>
+                        <hr>
+                        <h4>Preview:</h4>
+                        <div style="border: 1px solid #ddd; padding: 20px; background: white; border-radius: 4px;">
+                            ${result.body_html}
+                        </div>
+                    </div>
+                `;
+
+                log(`Email generated successfully! ID: ${result.id}`, 'success');
+                
+                // Refresh communications list
+                setTimeout(viewCommunications, 1000);
+
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+                log(`Email generation failed: ${error.message}`, 'error');
+            }
+        }
+
+        async function viewCommunications() {
+            const listDiv = document.getElementById('communications-list');
+            listDiv.innerHTML = '<div class="status info">Loading communications...</div>';
+            
+            try {
+                const { data: comms, error } = await supabase
+                    .from('patient_communications')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+
+                if (error) throw error;
+
+                if (!comms || comms.length === 0) {
+                    listDiv.innerHTML = '<div class="status info">No communications found yet.</div>';
+                    return;
+                }
+
+                let html = '<table style="width: 100%; border-collapse: collapse;">';
+                html += '<tr style="background: #f5f5f5;"><th>Created</th><th>Subject</th><th>Status</th><th>Actions</th></tr>';
+                
+                comms.forEach(comm => {
+                    html += `<tr style="border-bottom: 1px solid #ddd;">
+                        <td style="padding: 8px;">${new Date(comm.created_at).toLocaleString()}</td>
+                        <td style="padding: 8px;">${comm.subject}</td>
+                        <td style="padding: 8px;"><span class="status ${comm.status === 'sent' ? 'success' : 'info'}">${comm.status}</span></td>
+                        <td style="padding: 8px;">
+                            <button onclick="viewEmailDetails('${comm.id}')" style="font-size: 12px; padding: 5px 10px;">View</button>
+                        </td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                listDiv.innerHTML = html;
+                
+                log(`Loaded ${comms.length} communications`, 'info');
+
+            } catch (error) {
+                listDiv.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+                log(`Failed to load communications: ${error.message}`, 'error');
+            }
+        }
+
+        async function viewEmailDetails(id) {
+            try {
+                const { data: comm, error } = await supabase
+                    .from('patient_communications')
+                    .select('*')
+                    .eq('id', id)
+                    .single();
+
+                if (error) throw error;
+
+                // Create a modal or new window to show details
+                const detailWindow = window.open('', 'EmailDetails', 'width=800,height=600');
+                detailWindow.document.write(`
+                    <html>
+                    <head>
+                        <title>Email Details</title>
+                        <style>
+                            body { font-family: Arial, sans-serif; padding: 20px; }
+                            .detail-row { margin: 10px 0; }
+                            .label { font-weight: bold; }
+                        </style>
+                    </head>
+                    <body>
+                        <h2>Email Communication Details</h2>
+                        <div class="detail-row"><span class="label">ID:</span> ${comm.id}</div>
+                        <div class="detail-row"><span class="label">Subject:</span> ${comm.subject}</div>
+                        <div class="detail-row"><span class="label">Status:</span> ${comm.status}</div>
+                        <div class="detail-row"><span class="label">Created:</span> ${new Date(comm.created_at).toLocaleString()}</div>
+                        <div class="detail-row"><span class="label">Created By:</span> ${comm.created_by}</div>
+                        <hr>
+                        <h3>Email Content:</h3>
+                        <div style="border: 1px solid #ddd; padding: 20px; background: #f9f9f9;">
+                            ${comm.body_html}
+                        </div>
+                        <hr>
+                        <h3>Merge Payload:</h3>
+                        <pre style="background: #f4f4f4; padding: 10px; overflow: auto;">
+${JSON.stringify(comm.merge_payload, null, 2)}
+                        </pre>
+                    </body>
+                    </html>
+                `);
+
+                log(`Viewing email details for ID: ${id}`, 'info');
+
+            } catch (error) {
+                alert('Error viewing email: ' + error.message);
+                log(`Failed to view email: ${error.message}`, 'error');
+            }
+        }
+
+        // Initialize
+        window.addEventListener('load', () => {
+            log('Test page loaded', 'info');
+            checkSystem();
+        });
+    </script>
+</body>
+</html>

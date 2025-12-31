@@ -1,0 +1,302 @@
+{
+  "info": {
+    "name": "Total Transformation API Tests",
+    "description": "Test collection for Be Well Total Transformation system - personalized weekly plans with AI generation",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://bewelllifestylecenters.com/.netlify/functions",
+      "type": "default"
+    },
+    {
+      "key": "patient_id",
+      "value": "YOUR_PATIENT_UUID_HERE",
+      "type": "default",
+      "description": "Replace with actual patient UUID from master_patients table"
+    },
+    {
+      "key": "plan_id",
+      "value": "GENERATED_PLAN_ID",
+      "type": "default",
+      "description": "Will be populated from generate-week response"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Generate Week 1 Plan",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "// Check response status",
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "// Parse response",
+              "const jsonData = pm.response.json();",
+              "",
+              "// Check required fields",
+              "pm.test(\"Response has plan_id\", function () {",
+              "    pm.expect(jsonData).to.have.property('plan_id');",
+              "    pm.expect(jsonData.plan_id).to.be.a('string');",
+              "});",
+              "",
+              "pm.test(\"Response has status 'ok'\", function () {",
+              "    pm.expect(jsonData.status).to.equal('ok');",
+              "});",
+              "",
+              "pm.test(\"Response has preview_url\", function () {",
+              "    pm.expect(jsonData).to.have.property('preview_url');",
+              "});",
+              "",
+              "// Save plan_id for next request",
+              "if (jsonData.plan_id) {",
+              "    pm.collectionVariables.set(\"plan_id\", jsonData.plan_id);",
+              "    console.log(\"Saved plan_id: \" + jsonData.plan_id);",
+              "}",
+              "",
+              "// Log preview URL",
+              "if (jsonData.preview_url) {",
+              "    console.log(\"Preview URL: \" + jsonData.preview_url);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"patient_id\": \"{{patient_id}}\",\n  \"week_number\": 1\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/tt-generate-week",
+          "host": ["{{base_url}}"],
+          "path": ["tt-generate-week"]
+        },
+        "description": "Generates a personalized Week 1 plan for the specified patient. This will:\n1. Fetch patient intake data including dietary preferences, schedule, etc.\n2. Use AI to generate all 10 sections of the weekly plan\n3. Store the plan in tt_structured_plans table\n4. Return a plan_id and preview_url"
+      }
+    },
+    {
+      "name": "2. Render Week Plan HTML",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "// Check response status",
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "// Check content type",
+              "pm.test(\"Response is HTML\", function () {",
+              "    pm.expect(pm.response.headers.get('Content-Type')).to.include('text/html');",
+              "});",
+              "",
+              "// Check for required sections in HTML",
+              "const html = pm.response.text();",
+              "",
+              "const requiredSections = [",
+              "    \"Total Transformation - Week\",",
+              "    \"Daily Structure Overview\",",
+              "    \"Peptide &amp; Injectable Rotation\",",
+              "    \"Daily Meal Structure\",",
+              "    \"Supplement &amp; Medication Schedule\",",
+              "    \"Workout Plan\",",
+              "    \"Evening Routine\",",
+              "    \"Grocery List\",",
+              "    \"Weekly Self-Assessment\",",
+              "    \"Important Disclaimer\"",
+              "];",
+              "",
+              "requiredSections.forEach(section => {",
+              "    pm.test(`HTML contains '${section}' section`, function () {",
+              "        pm.expect(html).to.include(section);",
+              "    });",
+              "});",
+              "",
+              "// Check for personalization (no hardcoded examples)",
+              "pm.test(\"No hardcoded 'Creatine Monohydrate' found\", function () {",
+              "    pm.expect(html).to.not.include(\"Creatine Monohydrate 5 g\");",
+              "});",
+              "",
+              "console.log(\"HTML length: \" + html.length + \" characters\");"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/tt-render-week?plan_id={{plan_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["tt-render-week"],
+          "query": [
+            {
+              "key": "plan_id",
+              "value": "{{plan_id}}",
+              "description": "Plan ID from generate-week response"
+            }
+          ]
+        },
+        "description": "Renders the cached HTML for the specified plan. This HTML includes:\n- All 10 sections of the weekly plan\n- Jump navigation links\n- Print-friendly styling\n- Service disclaimers for in-office procedures\n- Mobile-responsive design"
+      }
+    },
+    {
+      "name": "3. Generate Grocery List (Optional)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"meal_structure\": {\n    \"diet_type\": \"keto\",\n    \"meals\": {\n      \"meal1\": {\n        \"time\": \"7:00 AM\",\n        \"name\": \"Breakfast\",\n        \"description\": \"Keto Coffee with MCT Oil + 3 Eggs with Avocado\"\n      },\n      \"meal2\": {\n        \"time\": \"12:00 PM\",\n        \"name\": \"Lunch\",\n        \"description\": \"Grilled Chicken Salad with Olive Oil Dressing\"\n      },\n      \"meal3\": {\n        \"time\": \"6:00 PM\",\n        \"name\": \"Dinner\",\n        \"description\": \"Salmon with Asparagus and Butter\"\n      }\n    }\n  }\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/tt-grocery-from-meals",
+          "host": ["{{base_url}}"],
+          "path": ["tt-grocery-from-meals"]
+        },
+        "description": "Generates a categorized grocery list from meal descriptions. This is a deterministic function (no AI) that parses ingredients and groups them by store section."
+      }
+    },
+    {
+      "name": "4. Delete Patient (Idempotent)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// Optional: Check if patient exists first",
+              "pm.sendRequest({",
+              "    url: pm.environment.get('SUPABASE_URL') + '/rest/v1/master_patients?id=eq.' + pm.collectionVariables.get('patient_id'),",
+              "    method: 'GET',",
+              "    header: {",
+              "        'apikey': pm.environment.get('SUPABASE_ANON_KEY'),",
+              "        'Authorization': 'Bearer ' + pm.environment.get('SUPABASE_ANON_KEY')",
+              "    }",
+              "}, function (err, res) {",
+              "    if (!err && res.json().length > 0) {",
+              "        console.log('Patient exists, will delete');",
+              "    } else {",
+              "        console.log('Patient not found, delete should still succeed');",
+              "    }",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "// Test idempotent delete",
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test(\"Response indicates success\", function () {",
+              "    const jsonData = pm.response.json();",
+              "    pm.expect(jsonData.status).to.equal('ok');",
+              "});",
+              "",
+              "// Run the same request again to test idempotency",
+              "if (pm.info.iteration === 0) {",
+              "    console.log('First delete succeeded, running again to test idempotency...');",
+              "    setTimeout(() => {",
+              "        pm.execution.setNextRequest('4. Delete Patient (Idempotent)');",
+              "    }, 1000);",
+              "} else {",
+              "    console.log('Second delete also succeeded - idempotent!');",
+              "    pm.test(\"Idempotent delete works\", function () {",
+              "        pm.expect(pm.response.code).to.equal(200);",
+              "    });",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"patient_id\": \"{{patient_id}}\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/tt-delete-patient",
+          "host": ["{{base_url}}"],
+          "path": ["tt-delete-patient"]
+        },
+        "description": "Deletes a patient and all associated TT data. This operation is idempotent - calling it multiple times with the same patient_id will always return success."
+      }
+    },
+    {
+      "name": "5. Test Health Check",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Function is accessible\", function () {",
+              "    pm.response.to.have.status(405); // GET not allowed",
+              "    pm.expect(pm.response.text()).to.include(\"Method not allowed\");",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/tt-generate-week",
+          "host": ["{{base_url}}"],
+          "path": ["tt-generate-week"]
+        },
+        "description": "Quick health check to verify the function is deployed and accessible. Should return 'Method not allowed' for GET requests."
+      }
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [""]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [""]
+      }
+    }
+  ]
+}

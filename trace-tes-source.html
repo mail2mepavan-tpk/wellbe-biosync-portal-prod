@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Trace TES Source</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/bewell-config.js"></script>
+</head>
+<body>
+    <h1>Trace TES Source - Find Where It's Coming From</h1>
+    <button onclick="traceTES()" style="padding: 20px; font-size: 18px; background: #9C27B0; color: white; border: none; border-radius: 5px;">TRACE TES SOURCE</button>
+    <button onclick="nukeTES()" style="padding: 20px; font-size: 18px; background: #f44336; color: white; border: none; border-radius: 5px; margin-left: 10px;">NUCLEAR OPTION - DELETE EVERYWHERE</button>
+    <div id="results" style="margin-top: 20px; font-family: monospace; white-space: pre-wrap; background: #f5f5f5; padding: 20px; border-radius: 5px;"></div>
+
+    <script>
+        async function traceTES() {
+            const results = document.getElementById('results');
+            results.innerHTML = '🔍 TRACING TES SOURCE...\n\n';
+            
+            const tesId = '1754508846866';
+            
+            // 1. Check what the dashboard is actually using
+            results.innerHTML += '📊 CHECKING DASHBOARD DATA SOURCE:\n';
+            
+            // Check allCheckins (main source)
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            results.innerHTML += `allCheckins has ${allCheckins.length} total patients\n`;
+            
+            const tesInAll = allCheckins.filter(p => 
+                String(p.id) === tesId || 
+                (p.name && p.name.toUpperCase() === 'TES')
+            );
+            
+            if (tesInAll.length > 0) {
+                results.innerHTML += `❌ FOUND ${tesInAll.length} TES in allCheckins!\n`;
+                tesInAll.forEach(tes => {
+                    results.innerHTML += `  - ID: ${tes.id}, Name: ${tes.name}, Date: ${tes.dateIn || tes.date_in}\n`;
+                });
+            } else {
+                results.innerHTML += `✅ TES not in allCheckins\n`;
+            }
+            
+            // 2. Check location-specific keys
+            results.innerHTML += '\n📍 CHECKING LOCATION-SPECIFIC KEYS:\n';
+            const location = 'Birmingham';
+            const today = new Date().toISOString().split('T')[0];
+            
+            // Check various key formats
+            const keysToCheck = [
+                `patientCheckins_${location}`,
+                `checkins_${location}_${today}`,
+                'patientCheckins',
+                `checkins_${today}`
+            ];
+            
+            keysToCheck.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    try {
+                        const patients = JSON.parse(data);
+                        const tesFound = patients.filter(p => 
+                            String(p.id) === tesId || 
+                            (p.name && p.name.toUpperCase() === 'TES')
+                        );
+                        if (tesFound.length > 0) {
+                            results.innerHTML += `❌ FOUND TES in ${key}: ${tesFound.length} instance(s)\n`;
+                        } else {
+                            results.innerHTML += `✅ TES not in ${key}\n`;
+                        }
+                    } catch (e) {}
+                }
+            });
+            
+            // 3. Check deletion lists
+            results.innerHTML += '\n🗑️ CHECKING DELETION LISTS:\n';
+            const deletedPatients = JSON.parse(localStorage.getItem('deletedPatients') || '[]');
+            const deletedToday = JSON.parse(localStorage.getItem('deletedToday') || '[]');
+            
+            results.innerHTML += `deletedPatients: ${deletedPatients.includes(tesId) ? '✅ Contains TES' : '❌ Missing TES'}\n`;
+            results.innerHTML += `deletedToday: ${deletedToday.includes(tesId) ? '✅ Contains TES' : '❌ Missing TES'}\n`;
+            
+            // 4. Check Supabase
+            results.innerHTML += '\n☁️ CHECKING SUPABASE:\n';
+            try {
+                const supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                // Check for TES in today's records
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', location)
+                    .eq('date_in', today)
+                    .or(`id.eq.${tesId},name.ilike.%tes%`);
+                
+                if (error) {
+                    results.innerHTML += `❌ Supabase error: ${error.message}\n`;
+                } else if (data && data.length > 0) {
+                    results.innerHTML += `❌ FOUND ${data.length} TES in Supabase!\n`;
+                    data.forEach(tes => {
+                        results.innerHTML += `  - ID: ${tes.id}, Name: ${tes.name}, Created: ${tes.created_at}\n`;
+                    });
+                } else {
+                    results.innerHTML += `✅ TES not in Supabase for today\n`;
+                }
+            } catch (e) {
+                results.innerHTML += `❌ Failed to check Supabase: ${e.message}\n`;
+            }
+            
+            // 5. Check sync queue
+            results.innerHTML += '\n📤 CHECKING SYNC QUEUE:\n';
+            const syncQueue = localStorage.getItem('syncQueue');
+            if (syncQueue && syncQueue.includes(tesId)) {
+                results.innerHTML += `❌ TES found in sync queue!\n`;
+            } else {
+                results.innerHTML += `✅ TES not in sync queue\n`;
+            }
+            
+            // Summary
+            results.innerHTML += '\n📋 SUMMARY:\n';
+            results.innerHTML += 'TES is likely coming from one of the sources marked with ❌ above.\n';
+            results.innerHTML += '\nClick "NUCLEAR OPTION" to force delete from ALL sources.\n';
+        }
+        
+        async function nukeTES() {
+            const results = document.getElementById('results');
+            results.innerHTML = '☢️ NUCLEAR OPTION - DELETING TES FROM EVERYWHERE...\n\n';
+            
+            const tesId = '1754508846866';
+            
+            // 1. Clear from ALL localStorage
+            results.innerHTML += '💥 CLEARING FROM ALL LOCALSTORAGE:\n';
+            const keys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                keys.push(localStorage.key(i));
+            }
+            
+            keys.forEach(key => {
+                const value = localStorage.getItem(key);
+                if (value && value.includes(tesId)) {
+                    try {
+                        const data = JSON.parse(value);
+                        if (Array.isArray(data)) {
+                            const filtered = data.filter(item => {
+                                if (typeof item === 'object' && item !== null) {
+                                    return String(item.id) !== tesId && 
+                                           (!item.name || item.name.toUpperCase() !== 'TES');
+                                }
+                                return String(item) !== tesId;
+                            });
+                            if (filtered.length < data.length) {
+                                localStorage.setItem(key, JSON.stringify(filtered));
+                                results.innerHTML += `✅ Removed from ${key}\n`;
+                            }
+                        }
+                    } catch (e) {
+                        // If not JSON array, check if it's the ID itself
+                        if (value === tesId || value.includes('TES')) {
+                            localStorage.removeItem(key);
+                            results.innerHTML += `✅ Removed key ${key}\n`;
+                        }
+                    }
+                }
+            });
+            
+            // 2. Force add to ALL deletion lists
+            results.innerHTML += '\n💥 ADDING TO ALL DELETION LISTS:\n';
+            const lists = ['deletedPatients', 'deletedToday', 'deleted_today', 'deletedCheckins'];
+            lists.forEach(listName => {
+                let list = [];
+                try {
+                    list = JSON.parse(localStorage.getItem(listName) || '[]');
+                } catch (e) {}
+                
+                if (!list.includes(tesId)) {
+                    list.push(tesId);
+                    localStorage.setItem(listName, JSON.stringify(list));
+                    results.innerHTML += `✅ Added to ${listName}\n`;
+                }
+            });
+            
+            // 3. Delete from Supabase
+            results.innerHTML += '\n💥 DELETING FROM SUPABASE:\n';
+            try {
+                const supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                // Hard delete by ID
+                const { error: deleteError } = await supabase
+                    .from('patient_checkins')
+                    .delete()
+                    .eq('id', tesId);
+                
+                if (!deleteError) {
+                    results.innerHTML += `✅ Deleted TES by ID from Supabase\n`;
+                } else {
+                    results.innerHTML += `❌ Delete by ID error: ${deleteError.message}\n`;
+                }
+                
+                // Also delete by name
+                const { error: nameError } = await supabase
+                    .from('patient_checkins')
+                    .delete()
+                    .ilike('name', 'tes');
+                
+                if (!nameError) {
+                    results.innerHTML += `✅ Deleted all TES by name from Supabase\n`;
+                } else {
+                    results.innerHTML += `❌ Delete by name error: ${nameError.message}\n`;
+                }
+                
+            } catch (e) {
+                results.innerHTML += `❌ Supabase deletion failed: ${e.message}\n`;
+            }
+            
+            // 4. Clear any cached data
+            results.innerHTML += '\n💥 CLEARING CACHED DATA:\n';
+            localStorage.removeItem('lastSyncTime');
+            localStorage.removeItem('syncQueue');
+            localStorage.setItem('forceRefresh', 'true');
+            localStorage.setItem('tesNuked', new Date().toISOString());
+            results.innerHTML += `✅ Cleared sync cache\n`;
+            
+            results.innerHTML += '\n🎯 NUCLEAR DELETION COMPLETE!\n';
+            results.innerHTML += '\n⚠️  IMPORTANT: You must now:\n';
+            results.innerHTML += '1. Close ALL dashboard tabs\n';
+            results.innerHTML += '2. Clear browser cache (Ctrl+Shift+Delete)\n';
+            results.innerHTML += '3. Reopen dashboard in new tab\n';
+        }
+    </script>
+</body>
+</html>

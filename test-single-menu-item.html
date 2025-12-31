@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Single Menu Item - Be Well Café</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .container { background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .status { padding: 15px; margin: 15px 0; border-radius: 8px; font-size: 16px; }
+        .success { background-color: #d4edda; color: #155724; border: 2px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 2px solid #f5c6cb; }
+        .warning { background-color: #fff3cd; color: #856404; border: 2px solid #ffeaa7; }
+        .info { background-color: #d1ecf1; color: #0c5460; border: 2px solid #bee5eb; }
+        button { background: #007bff; color: white; padding: 15px 30px; border: none; border-radius: 8px; cursor: pointer; font-size: 16px; margin: 10px 5px; }
+        button:hover { background: #0056b3; }
+        button.success { background: #28a745; }
+        button.success:hover { background: #218838; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧪 Test Single Menu Item</h1>
+        <div class="info">
+            <h3>Testing with your real menu item: "Powerful Smoothie"</h3>
+            <p>Let's add one real item to test the entire system before doing the full Square import.</p>
+        </div>
+        
+        <button onclick="addTestItem()" id="addBtn">➕ ADD POWERFUL SMOOTHIE</button>
+        <button onclick="testCatalogEndpoint()" id="testBtn">🌐 TEST CATALOG</button>
+        <button onclick="testKioskDisplay()" id="kioskBtn">📱 TEST KIOSK DISPLAY</button>
+        <button onclick="clearTestData()" id="clearBtn" style="background: #dc3545;">🗑️ CLEAR TEST DATA</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function addResult(message, type = 'info') {
+            const resultsDiv = document.getElementById('results');
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+            resultsDiv.appendChild(statusDiv);
+        }
+
+        async function addTestItem() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('➕ Adding test item: Powerful Smoothie...', 'info');
+            
+            try {
+                // Get locations
+                const { data: locations, error: locError } = await supabaseClient
+                    .from('cafe_locations')
+                    .select('*');
+                
+                if (locError) throw locError;
+                
+                if (locations.length === 0) {
+                    addResult('❌ No locations found. Please set up locations first.', 'error');
+                    return;
+                }
+                
+                addResult(`✅ Found ${locations.length} locations`, 'success');
+                
+                // Create one category for smoothies
+                const { data: categoryData, error: catError } = await supabaseClient
+                    .from('cafe_categories')
+                    .upsert({ name: 'Smoothies', sort_index: 1, display_order: 1, is_active: true })
+                    .select()
+                    .single();
+                
+                if (catError) throw catError;
+                addResult(`✅ Created Smoothies category`, 'success');
+                
+                // Create the Powerful Smoothie item
+                const itemData = {
+                    sku: 'SMOOTHIE-POWERFUL',
+                    name: 'Powerful Smoothie',
+                    description: 'Energizing smoothie blend with superfoods and protein',
+                    is_active: true,
+                    reporting_category: 'Smoothies'
+                };
+                
+                const { data: createdItem, error: itemError } = await supabaseClient
+                    .from('cafe_items')
+                    .insert(itemData)
+                    .select()
+                    .single();
+                
+                if (itemError) throw itemError;
+                addResult(`✅ Created item: ${createdItem.name}`, 'success');
+                
+                // Create location pricing for all locations (assuming $8.95 for smoothie)
+                const locationPricing = locations.map(location => ({
+                    item_id: createdItem.id,
+                    location_id: location.id,
+                    price_cents: 895, // $8.95
+                    is_available: true,
+                    sold_out: false
+                }));
+                
+                const { error: pricingError } = await supabaseClient
+                    .from('cafe_item_locations')
+                    .insert(locationPricing);
+                
+                if (pricingError) throw pricingError;
+                addResult(`✅ Created pricing for all ${locations.length} locations`, 'success');
+                
+                // Create category mapping
+                const { error: mapError } = await supabaseClient
+                    .from('cafe_item_category_map')
+                    .insert({
+                        item_id: createdItem.id,
+                        category_id: categoryData.id
+                    });
+                
+                if (mapError) throw mapError;
+                addResult(`✅ Mapped item to Smoothies category`, 'success');
+                
+                addResult(`🎉 Test item added successfully! The system should now work.`, 'success');
+                addResult(`🔄 Try the catalog test and kiosk display to verify everything works.`, 'info');
+                
+            } catch (error) {
+                addResult(`💥 Error: ${error.message}`, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        async function testCatalogEndpoint() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🌐 Testing catalog endpoint...', 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=Birmingham');
+                const data = await response.text();
+                
+                if (response.ok) {
+                    const jsonData = JSON.parse(data);
+                    addResult(`✅ Catalog endpoint working! Found ${jsonData.all_items?.length || 0} items`, 'success');
+                    
+                    if (jsonData.all_items && jsonData.all_items.length > 0) {
+                        jsonData.all_items.forEach(item => {
+                            addResult(`📋 Item: ${item.name} - $${(item.price_cents / 100).toFixed(2)}`, 'info');
+                        });
+                    }
+                } else {
+                    addResult(`❌ Catalog failed (${response.status}): ${data}`, 'error');
+                }
+            } catch (error) {
+                addResult(`💥 Catalog test failed: ${error.message}`, 'error');
+            }
+        }
+
+        async function testKioskDisplay() {
+            addResult('📱 Testing kiosk display...', 'info');
+            addResult('🔗 Open the kiosk to test: <a href="/customer/cafe-kiosk.html?location=Birmingham" target="_blank">Birmingham Kiosk</a>', 'info');
+            addResult('🔗 Open the item manager: <a href="/staff/unified-item-manager.html" target="_blank">Item Manager</a>', 'info');
+            addResult('🔗 Open the POS: <a href="/staff/cafe-pos.html" target="_blank">Café POS</a>', 'info');
+        }
+
+        async function clearTestData() {
+            if (!confirm('Clear all test data? This will empty the café tables again.')) {
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🗑️ Clearing test data...', 'warning');
+            
+            try {
+                // Delete in reverse order to avoid foreign key issues
+                const tables = ['cafe_item_category_map', 'cafe_item_locations', 'cafe_items', 'cafe_categories'];
+                
+                for (const table of tables) {
+                    const { error } = await supabaseClient
+                        .from(table)
+                        .delete()
+                        .neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all
+                    
+                    if (error) {
+                        addResult(`❌ Failed to clear ${table}: ${error.message}`, 'error');
+                    } else {
+                        addResult(`✅ Cleared ${table}`, 'success');
+                    }
+                }
+                
+                addResult('🎉 Test data cleared. Ready for Square import.', 'success');
+                
+            } catch (error) {
+                addResult(`💥 Clear failed: ${error.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

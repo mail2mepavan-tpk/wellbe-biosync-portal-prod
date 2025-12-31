@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Patient Wallet Summary</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        
+        .test-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        button {
+            padding: 0.75rem 1.5rem;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 1rem;
+            margin-right: 1rem;
+            margin-bottom: 1rem;
+        }
+        
+        button:hover {
+            background: #5a5cb8;
+        }
+        
+        .result {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 600px;
+            overflow-y: auto;
+            font-size: 14px;
+        }
+        
+        .result.success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #10b981;
+        }
+        
+        .result.error {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #ef4444;
+        }
+        
+        .result.info {
+            background: #e0e7ff;
+            color: #3730a3;
+            border: 1px solid #6366f1;
+        }
+        
+        .highlight {
+            background: yellow;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>Find Where $31.88 is Stored</h1>
+    
+    <div class="test-card">
+        <h2>Check patient_wallet_summary View</h2>
+        <p>This is likely where the Master Patient Database gets the balance from.</p>
+        
+        <button onclick="checkPatientWalletSummary()">
+            <i class="fas fa-table"></i> Check patient_wallet_summary
+        </button>
+        
+        <button onclick="testReserveBalance()">
+            <i class="fas fa-server"></i> Test reserve-balance Endpoint
+        </button>
+        
+        <button onclick="checkMasterPatients()">
+            <i class="fas fa-users"></i> Check master_patients Table
+        </button>
+        
+        <button onclick="testWalletAuth()">
+            <i class="fas fa-lock"></i> Test Wallet Auth
+        </button>
+        
+        <button onclick="searchForBalance()">
+            <i class="fas fa-search-dollar"></i> Search All Tables for $31.88
+        </button>
+        
+        <div id="result" class="result" style="display: none;"></div>
+    </div>
+    
+    <script>
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        const SILVIO_PATIENT_ID = '221ca795-d1f6-469c-a58e-7dfe69e9ec99';
+        const SILVIO_CARD = '6034710000008918';
+        
+        function showResult(data, className = 'info') {
+            const resultDiv = document.getElementById('result');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result ' + className;
+            resultDiv.textContent = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+        }
+        
+        async function checkPatientWalletSummary() {
+            try {
+                showResult('Checking patient_wallet_summary view...');
+                
+                // Try with patient_uuid instead of patient_id
+                const { data, error, status } = await supabase
+                    .from('patient_wallet_summary')
+                    .select('*')
+                    .eq('patient_uuid', SILVIO_PATIENT_ID);
+                
+                let result = `Status: ${status}\n\n`;
+                
+                if (error) {
+                    result += `Error: ${error.message}\n`;
+                    result += `Details: ${JSON.stringify(error, null, 2)}\n`;
+                } else if (data && data.length > 0) {
+                    result += 'FOUND WALLET DATA!\n\n';
+                    const wallet = data[0];
+                    result += `Name: ${wallet.first_name} ${wallet.last_name}\n`;
+                    result += `Email: ${wallet.email}\n`;
+                    result += `Reserve Balance: $${wallet.reserve_balance}\n`;
+                    result += `Money Credits: $${wallet.money_credits || 0}\n`;
+                    result += `Promo Credits: $${wallet.promo_credits || 0}\n`;
+                    result += `Purchased Credits: $${wallet.purchased_credits || 0}\n`;
+                    result += `Gift Card Credits: $${wallet.gift_card_credits || 0}\n`;
+                    result += `Total Balance Due: $${wallet.total_balance_due || 0}\n`;
+                    result += '\nFULL DATA:\n' + JSON.stringify(data, null, 2);
+                } else {
+                    result += 'No data found';
+                }
+                
+                showResult(result, error ? 'error' : 'success');
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function testReserveBalance() {
+            try {
+                showResult('Testing reserve-balance endpoint...');
+                
+                const response = await fetch('/.netlify/functions/reserve-balance', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        patient_id: SILVIO_PATIENT_ID
+                    })
+                });
+                
+                const text = await response.text();
+                let result = `Status: ${response.status}\n\n`;
+                
+                try {
+                    const json = JSON.parse(text);
+                    result += JSON.stringify(json, null, 2);
+                } catch (e) {
+                    result += text;
+                }
+                
+                showResult(result, response.ok ? 'success' : 'error');
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function checkMasterPatients() {
+            try {
+                showResult('Checking master_patients table...');
+                
+                // First try searching by email to find the correct patient
+                let { data, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('email', 'sjc543@gmail.com')
+                    .single();
+                
+                if (!data) {
+                    // Try by ID if email doesn't work
+                    const result2 = await supabase
+                        .from('master_patients')
+                        .select('*')
+                        .eq('id', SILVIO_PATIENT_ID);
+                    data = result2.data?.[0];
+                    error = result2.error;
+                }
+                
+                if (error) {
+                    showResult(`Error: ${error.message}`, 'error');
+                } else if (data) {
+                    const patient = data;
+                    let result = 'MASTER PATIENT DATA:\n\n';
+                    result += `Name: ${patient.first_name} ${patient.last_name}\n`;
+                    result += `Email: ${patient.email}\n`;
+                    
+                    // Check various possible field names
+                    const possibleFields = ['reserve_balance', 'reserve_credits', 'wallet_balance', 
+                                          'purchased_credits', 'balance', 'credits'];
+                    
+                    result += '\nChecking for balance fields:\n';
+                    possibleFields.forEach(field => {
+                        if (patient[field] !== undefined) {
+                            result += `${field}: ${patient[field]}\n`;
+                        }
+                    });
+                    
+                    result += '\nALL FIELDS:\n';
+                    Object.keys(patient).forEach(key => {
+                        if (patient[key] !== null && patient[key] !== '') {
+                            result += `${key}: ${patient[key]}\n`;
+                        }
+                    });
+                    
+                    showResult(result, 'info');
+                } else {
+                    showResult('No patient found', 'error');
+                }
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function testWalletAuth() {
+            try {
+                showResult('Testing wallet-auth endpoint...');
+                
+                const response = await fetch('/.netlify/functions/wallet-auth', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        wallet_number: SILVIO_CARD,
+                        pin: '1234'
+                    })
+                });
+                
+                const text = await response.text();
+                let result = `Status: ${response.status}\n\n`;
+                
+                try {
+                    const json = JSON.parse(text);
+                    result += JSON.stringify(json, null, 2);
+                } catch (e) {
+                    result += text;
+                }
+                
+                showResult(result, response.ok ? 'success' : 'error');
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function searchForBalance() {
+            try {
+                showResult('Searching for $31.88 balance...');
+                
+                let result = 'SEARCHING FOR BALANCE DATA:\n\n';
+                
+                // Check different possible table names
+                const tablesToCheck = [
+                    'appointments',
+                    'billing',
+                    'patient_balances', 
+                    'wallets',
+                    'reserve_accounts',
+                    'gift_cards',
+                    'credits',
+                    'payments',
+                    'transactions'
+                ];
+                
+                for (const table of tablesToCheck) {
+                    try {
+                        // Try to select from table
+                        const { data, error, count } = await supabase
+                            .from(table)
+                            .select('*', { count: 'exact' })
+                            .limit(1);
+                        
+                        if (!error) {
+                            result += `✅ ${table}: ${count} records found\n`;
+                            
+                            // Check if this table has patient reference
+                            if (data && data.length > 0) {
+                                const sample = data[0];
+                                const hasPatientRef = Object.keys(sample).some(key => 
+                                    key.includes('patient') || key.includes('client'));
+                                if (hasPatientRef) {
+                                    result += `   📋 Has patient reference\n`;
+                                }
+                            }
+                        } else {
+                            result += `❌ ${table}: ${error.message}\n`;
+                        }
+                    } catch (e) {
+                        result += `❌ ${table}: ${e.message}\n`;
+                    }
+                }
+                
+                // Now check patient_wallet_summary with correct ID
+                result += '\n🔍 CHECKING patient_wallet_summary with correct ID:\n';
+                const { data: summaryData } = await supabase
+                    .from('patient_wallet_summary')
+                    .select('*')
+                    .eq('patient_uuid', SILVIO_PATIENT_ID);
+                    
+                if (summaryData && summaryData.length > 0) {
+                    result += JSON.stringify(summaryData, null, 2);
+                } else {
+                    result += 'No data found with correct patient ID';
+                }
+                
+                showResult(result, 'info');
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

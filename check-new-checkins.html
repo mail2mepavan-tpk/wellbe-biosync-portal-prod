@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Check New Check-ins</title>
+    <style>
+        body { font-family: monospace; padding: 20px; }
+        .highlight { background: yellow; font-weight: bold; }
+        table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #f5f5f5; }
+        .today { background: #d4edda; }
+        .yesterday { background: #f8d7da; }
+    </style>
+</head>
+<body>
+    <h1>Check New UWM Check-ins</h1>
+    <div id="results"></div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+        
+        console.log('Today:', today);
+        console.log('Yesterday:', yesterday);
+        
+        const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+        const uwmCheckins = allCheckins.filter(c => c.location === 'UWM');
+        
+        // Get the most recent UWM check-ins
+        const sortedUWM = uwmCheckins.sort((a, b) => {
+            const timeA = new Date(a.timestamp || '2000-01-01').getTime();
+            const timeB = new Date(b.timestamp || '2000-01-01').getTime();
+            return timeB - timeA; // Most recent first
+        });
+        
+        let html = `
+            <p>Today: <span class="highlight">${today}</span></p>
+            <p>Total UWM check-ins: ${uwmCheckins.length}</p>
+            <h3>Last 10 UWM Check-ins (Most Recent First):</h3>
+            <table>
+                <tr>
+                    <th>Name</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>ID</th>
+                    <th>Timestamp</th>
+                </tr>
+        `;
+        
+        sortedUWM.slice(0, 10).forEach(c => {
+            const date = c.dateIn || c.date_in || 'NO_DATE';
+            const isToday = date === today;
+            const isYesterday = date === yesterday;
+            const rowClass = isToday ? 'today' : (isYesterday ? 'yesterday' : '');
+            
+            html += `
+                <tr class="${rowClass}">
+                    <td>${c.name || c.patient_name || 'N/A'}</td>
+                    <td>${date}</td>
+                    <td>${c.timeIn || c.check_in_time || 'N/A'}</td>
+                    <td>${c.id}</td>
+                    <td>${c.timestamp || 'N/A'}</td>
+                </tr>
+            `;
+        });
+        
+        html += '</table>';
+        
+        // Check if there's a specific check-in you just created
+        const recentTimestamp = Date.now() - (10 * 60 * 1000); // Last 10 minutes
+        const veryRecent = allCheckins.filter(c => {
+            const ts = new Date(c.timestamp || '2000-01-01').getTime();
+            return ts > recentTimestamp;
+        });
+        
+        if (veryRecent.length > 0) {
+            html += '<h3>Check-ins from last 10 minutes:</h3>';
+            html += '<pre>' + JSON.stringify(veryRecent, null, 2) + '</pre>';
+        }
+        
+        document.getElementById('results').innerHTML = html;
+        
+        // Also log to console for debugging
+        console.log('UWM check-ins grouped by date:');
+        const dateGroups = {};
+        uwmCheckins.forEach(c => {
+            const date = c.dateIn || c.date_in || 'NO_DATE';
+            if (!dateGroups[date]) dateGroups[date] = 0;
+            dateGroups[date]++;
+        });
+        console.log(dateGroups);
+    </script>
+</body>
+</html>

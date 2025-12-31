@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Patient Data</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            max-width: 1000px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        
+        .debug-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        button {
+            padding: 10px 20px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        
+        button:hover {
+            background: #5a5cb8;
+        }
+        
+        .data-display {
+            background: #f9f9f9;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-top: 1rem;
+            font-family: monospace;
+            font-size: 0.9rem;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .status {
+            padding: 10px;
+            margin-top: 10px;
+            border-radius: 8px;
+        }
+        
+        .status.error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        
+        .status.success {
+            background: #d1fae5;
+            color: #065f46;
+        }
+        
+        .status.info {
+            background: #e0e7ff;
+            color: #3730a3;
+        }
+    </style>
+</head>
+<body>
+    <h1>Debug Patient Data</h1>
+    
+    <div class="debug-card">
+        <h2>Check All Patients</h2>
+        <button onclick="getAllPatients()">Get All Patients</button>
+        <button onclick="searchByName('silvio')">Search 'silvio'</button>
+        <button onclick="searchByName('Silvio')">Search 'Silvio'</button>
+        <button onclick="searchByName('SILVIO')">Search 'SILVIO'</button>
+        <button onclick="getPatientById('37d925e7-5e2d-471a-ab46-e4cde072ee20')">Get Silvio by ID</button>
+        <div id="patientResults" class="data-display">Click a button to see results</div>
+    </div>
+    
+    <div class="debug-card">
+        <h2>Check Wallet Accounts</h2>
+        <button onclick="getAllWallets()">Get All Active Wallets</button>
+        <button onclick="getSpecificWallet()">Get Silvio's Wallet</button>
+        <div id="walletResults" class="data-display">Click a button to see results</div>
+    </div>
+    
+    <div class="debug-card">
+        <h2>Test Search Queries</h2>
+        <button onclick="testSearchQuery('ilike', 'silvio')">Test ILIKE %silvio%</button>
+        <button onclick="testSearchQuery('eq', 'SILVIO')">Test EQ 'SILVIO'</button>
+        <button onclick="testSearchQuery('like', '*silvio*')">Test LIKE *silvio*</button>
+        <button onclick="testRawQuery()">Test Raw SQL Query</button>
+        <div id="queryResults" class="data-display">Click a button to test queries</div>
+    </div>
+    
+    <script>
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function getAllPatients() {
+            const resultsDiv = document.getElementById('patientResults');
+            resultsDiv.textContent = 'Loading...';
+            
+            try {
+                const { data, error, count } = await supabase
+                    .from('master_patients')
+                    .select('*', { count: 'exact' })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                resultsDiv.textContent = `Total patients: ${count}\n\n` + JSON.stringify(data, null, 2);
+            } catch (error) {
+                resultsDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        async function searchByName(searchTerm) {
+            const resultsDiv = document.getElementById('patientResults');
+            resultsDiv.textContent = `Searching for '${searchTerm}'...`;
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name')
+                    .or(`first_name.ilike.%${searchTerm}%,last_name.ilike.%${searchTerm}%`);
+                
+                if (error) throw error;
+                
+                resultsDiv.textContent = `Search results for '${searchTerm}':\n\n` + 
+                    (data.length > 0 ? JSON.stringify(data, null, 2) : 'No results found');
+            } catch (error) {
+                resultsDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        async function getAllWallets() {
+            const resultsDiv = document.getElementById('walletResults');
+            resultsDiv.textContent = 'Loading wallets...';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('patient_id, wallet_number, wallet_status')
+                    .eq('wallet_status', 'active')
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                resultsDiv.textContent = `Active wallet accounts:\n\n` + JSON.stringify(data, null, 2);
+            } catch (error) {
+                resultsDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        async function getSpecificWallet() {
+            const resultsDiv = document.getElementById('walletResults');
+            resultsDiv.textContent = 'Searching for Silvio\'s wallet...';
+            
+            try {
+                // First find Silvio
+                const { data: patients } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name')
+                    .or(`first_name.ilike.%silvio%,last_name.ilike.%cozzetto%`);
+                
+                if (patients && patients.length > 0) {
+                    const patientId = patients[0].id;
+                    
+                    const { data: wallet, error } = await supabase
+                        .from('wallet_accounts')
+                        .select('*')
+                        .eq('patient_id', patientId)
+                        .single();
+                    
+                    if (error) throw error;
+                    
+                    resultsDiv.textContent = `Patient: ${JSON.stringify(patients[0], null, 2)}\n\n` +
+                        `Wallet: ${JSON.stringify(wallet, null, 2)}`;
+                } else {
+                    resultsDiv.textContent = 'No patient found with name Silvio';
+                }
+            } catch (error) {
+                resultsDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        async function testSearchQuery(method, term) {
+            const resultsDiv = document.getElementById('queryResults');
+            resultsDiv.textContent = `Testing ${method} with '${term}'...`;
+            
+            try {
+                let query = supabase.from('master_patients').select('id, first_name, last_name');
+                
+                if (method === 'ilike') {
+                    query = query.or(`first_name.ilike.%${term}%,last_name.ilike.%${term}%`);
+                } else if (method === 'eq') {
+                    query = query.or(`first_name.eq.${term},last_name.eq.${term}`);
+                } else if (method === 'like') {
+                    query = query.or(`first_name.like.${term},last_name.like.${term}`);
+                }
+                
+                const { data, error } = await query;
+                
+                if (error) throw error;
+                
+                resultsDiv.textContent = `Query: ${method} '${term}'\n\n` +
+                    `Results: ${data.length} found\n\n` +
+                    JSON.stringify(data, null, 2);
+            } catch (error) {
+                resultsDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        async function getPatientById(patientId) {
+            const resultsDiv = document.getElementById('patientResults');
+            resultsDiv.textContent = `Loading patient ${patientId}...`;
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('id', patientId)
+                    .single();
+                
+                if (error) throw error;
+                
+                resultsDiv.textContent = `Patient by ID ${patientId}:\n\n` + JSON.stringify(data, null, 2);
+            } catch (error) {
+                resultsDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        async function testRawQuery() {
+            const resultsDiv = document.getElementById('queryResults');
+            resultsDiv.textContent = 'Testing raw query...';
+            
+            try {
+                // Try different approaches
+                const tests = [
+                    {
+                        name: 'All patients',
+                        query: supabase.from('master_patients').select('id, first_name, last_name').limit(5)
+                    },
+                    {
+                        name: 'Contains S',
+                        query: supabase.from('master_patients').select('id, first_name, last_name').or('first_name.ilike.%s%,last_name.ilike.%s%')
+                    },
+                    {
+                        name: 'Starts with S',
+                        query: supabase.from('master_patients').select('id, first_name, last_name').or('first_name.ilike.s%,last_name.ilike.s%')
+                    }
+                ];
+                
+                let results = '';
+                for (const test of tests) {
+                    const { data, error } = await test.query;
+                    if (error) {
+                        results += `${test.name}: Error - ${error.message}\n\n`;
+                    } else {
+                        results += `${test.name}: ${data.length} results\n${JSON.stringify(data, null, 2)}\n\n`;
+                    }
+                }
+                
+                resultsDiv.textContent = results;
+            } catch (error) {
+                resultsDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>

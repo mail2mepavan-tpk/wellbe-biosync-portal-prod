@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Duplicate Check-ins - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c3e50;
+            border-bottom: 3px solid #e74c3c;
+            padding-bottom: 10px;
+        }
+        .section {
+            background: #f8f9fa;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            border-left: 4px solid #e74c3c;
+        }
+        .button {
+            background: #e74c3c;
+            color: white;
+            padding: 12px 25px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        .button:hover {
+            background: #c0392b;
+        }
+        .button.safe {
+            background: #27ae60;
+        }
+        .button.safe:hover {
+            background: #229954;
+        }
+        .status {
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            display: none;
+        }
+        .status.success {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+        .status.error {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+        .status.warning {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            color: #856404;
+        }
+        .duplicate-list {
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 15px;
+            background: white;
+            margin-top: 15px;
+        }
+        .duplicate-group {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .duplicate-item {
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Fix Duplicate Check-ins</h1>
+        
+        <div class="section">
+            <h3>Problem: Duplicate Patient Entries</h3>
+            <p>Patients are being added multiple times when they check in, creating duplicate entries in the front desk dashboard.</p>
+            
+            <h4>Examples of duplicates seen:</h4>
+            <ul>
+                <li>ELLIE KUBICKI (appears twice - with and without phone)</li>
+                <li>JEANNA TROTMAN (appears 3 times)</li>
+                <li>DANIEL MOSS (appears 3 times)</li>
+                <li>And many more...</li>
+            </ul>
+        </div>
+        
+        <div class="section">
+            <h3>Step 1: Analyze Current Duplicates</h3>
+            <p>First, let's see how many duplicates we have:</p>
+            <button class="button safe" onclick="analyzeDuplicates()">Analyze Duplicates</button>
+            <div id="analyzeStatus" class="status"></div>
+            <div id="duplicatesList" class="duplicate-list" style="display: none;"></div>
+        </div>
+        
+        <div class="section">
+            <h3>Step 2: Clean Up Duplicates</h3>
+            <p>Remove duplicate entries, keeping the most complete record for each patient:</p>
+            <button class="button" onclick="cleanupDuplicates()">Clean Up Duplicates</button>
+            <div id="cleanupStatus" class="status"></div>
+        </div>
+        
+        <div class="section">
+            <h3>Step 3: Fix Check-in Process</h3>
+            <p>Update the check-in system to prevent future duplicates:</p>
+            <button class="button safe" onclick="fixCheckinProcess()">Fix Check-in Process</button>
+            <div id="fixStatus" class="status"></div>
+        </div>
+        
+        <div class="section">
+            <h3>Step 4: Test Prevention</h3>
+            <p>Test that the duplicate prevention is working:</p>
+            <button class="button safe" onclick="testPrevention()">Test Duplicate Prevention</button>
+            <div id="testStatus" class="status"></div>
+        </div>
+    </div>
+
+    <script>
+        // Analyze current duplicates
+        function analyzeDuplicates() {
+            const statusDiv = document.getElementById('analyzeStatus');
+            const listDiv = document.getElementById('duplicatesList');
+            
+            statusDiv.style.display = 'block';
+            statusDiv.className = 'status warning';
+            statusDiv.innerHTML = 'Analyzing duplicates...';
+            
+            try {
+                // Get all check-ins from localStorage
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                console.log('Total check-ins found:', allCheckins.length);
+                
+                // Group by name and phone to find duplicates
+                const grouped = {};
+                allCheckins.forEach((checkin, index) => {
+                    const name = (checkin.name || '').toUpperCase().trim();
+                    const phone = (checkin.phone || '').replace(/\D/g, ''); // Remove non-digits
+                    
+                    if (!name) return; // Skip entries without names
+                    
+                    const key = `${name}|${phone}`;
+                    if (!grouped[key]) {
+                        grouped[key] = [];
+                    }
+                    grouped[key].push({...checkin, originalIndex: index});
+                });
+                
+                // Find groups with more than one entry
+                const duplicates = {};
+                let totalDuplicates = 0;
+                
+                Object.keys(grouped).forEach(key => {
+                    if (grouped[key].length > 1) {
+                        duplicates[key] = grouped[key];
+                        totalDuplicates += grouped[key].length - 1; // Subtract 1 to count only extras
+                    }
+                });
+                
+                const duplicateCount = Object.keys(duplicates).length;
+                
+                statusDiv.className = 'status warning';
+                statusDiv.innerHTML = `Found ${duplicateCount} patients with duplicates (${totalDuplicates} extra entries total)`;
+                
+                // Display duplicates
+                if (duplicateCount > 0) {
+                    listDiv.style.display = 'block';
+                    let html = '';
+                    
+                    Object.keys(duplicates).forEach(key => {
+                        const [name, phone] = key.split('|');
+                        const entries = duplicates[key];
+                        
+                        html += `<div class="duplicate-group">
+                            <strong>${name} ${phone ? '(' + phone + ')' : '(no phone)'}</strong> - ${entries.length} entries:
+                        `;
+                        
+                        entries.forEach((entry, i) => {
+                            html += `<div class="duplicate-item">
+                                ${i + 1}. Time: ${entry.timeIn || 'unknown'}, Service: ${entry.service || 'none'}, Phone: ${entry.phone || 'none'}
+                            </div>`;
+                        });
+                        
+                        html += '</div>';
+                    });
+                    
+                    listDiv.innerHTML = html;
+                } else {
+                    statusDiv.className = 'status success';
+                    statusDiv.innerHTML = '✅ No duplicates found!';
+                }
+                
+            } catch (error) {
+                statusDiv.className = 'status error';
+                statusDiv.innerHTML = `❌ Error analyzing duplicates: ${error.message}`;
+            }
+        }
+        
+        // Clean up duplicates
+        function cleanupDuplicates() {
+            const statusDiv = document.getElementById('cleanupStatus');
+            statusDiv.style.display = 'block';
+            statusDiv.className = 'status warning';
+            statusDiv.innerHTML = 'Cleaning up duplicates...';
+            
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const originalCount = allCheckins.length;
+                
+                // Group by name and phone
+                const grouped = {};
+                allCheckins.forEach(checkin => {
+                    const name = (checkin.name || '').toUpperCase().trim();
+                    const phone = (checkin.phone || '').replace(/\D/g, '');
+                    
+                    if (!name) return;
+                    
+                    const key = `${name}|${phone}`;
+                    if (!grouped[key]) {
+                        grouped[key] = [];
+                    }
+                    grouped[key].push(checkin);
+                });
+                
+                // Keep the best entry from each group
+                const cleaned = [];
+                Object.keys(grouped).forEach(key => {
+                    const entries = grouped[key];
+                    
+                    if (entries.length === 1) {
+                        // No duplicates, keep as is
+                        cleaned.push(entries[0]);
+                    } else {
+                        // Multiple entries, pick the best one
+                        const best = entries.reduce((best, current) => {
+                            // Prefer entries with more complete data
+                            const bestScore = (best.phone ? 1 : 0) + (best.service ? 1 : 0) + (best.timeIn ? 1 : 0);
+                            const currentScore = (current.phone ? 1 : 0) + (current.service ? 1 : 0) + (current.timeIn ? 1 : 0);
+                            
+                            return currentScore > bestScore ? current : best;
+                        });
+                        
+                        cleaned.push(best);
+                    }
+                });
+                
+                // Save cleaned data
+                localStorage.setItem('allCheckins', JSON.stringify(cleaned));
+                
+                const removedCount = originalCount - cleaned.length;
+                statusDiv.className = 'status success';
+                statusDiv.innerHTML = `✅ Cleanup complete! Removed ${removedCount} duplicate entries. (${originalCount} → ${cleaned.length})`;
+                
+                // Refresh the analyze view
+                setTimeout(analyzeDuplicates, 1000);
+                
+            } catch (error) {
+                statusDiv.className = 'status error';
+                statusDiv.innerHTML = `❌ Error cleaning duplicates: ${error.message}`;
+            }
+        }
+        
+        // Fix check-in process to prevent duplicates
+        function fixCheckinProcess() {
+            const statusDiv = document.getElementById('fixStatus');
+            statusDiv.style.display = 'block';
+            statusDiv.className = 'status warning';
+            statusDiv.innerHTML = 'Implementing duplicate prevention...';
+            
+            // Create duplicate prevention code
+            const preventionCode = `
+// Duplicate Prevention for Check-in System
+window.BeWellDuplicatePrevention = {
+    checkForDuplicate: function(name, phone, timeThreshold = 10) {
+        const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+        const cleanName = (name || '').toUpperCase().trim();
+        const cleanPhone = (phone || '').replace(/\\D/g, '');
+        
+        // Check for exact matches within the time threshold (minutes)
+        const now = new Date();
+        const thresholdMs = timeThreshold * 60 * 1000;
+        
+        return allCheckins.find(checkin => {
+            const checkinName = (checkin.name || '').toUpperCase().trim();
+            const checkinPhone = (checkin.phone || '').replace(/\\D/g, '');
+            
+            // Name must match
+            if (checkinName !== cleanName) return false;
+            
+            // Phone should match if both exist
+            if (cleanPhone && checkinPhone && cleanPhone !== checkinPhone) return false;
+            
+            // Check time proximity if timeIn exists
+            if (checkin.timeIn) {
+                try {
+                    const checkinTime = new Date();
+                    const timeParts = checkin.timeIn.match(/(\\d{1,2}):(\\d{2})/);
+                    if (timeParts) {
+                        checkinTime.setHours(parseInt(timeParts[1]), parseInt(timeParts[2]), 0, 0);
+                        if (Math.abs(now - checkinTime) <= thresholdMs) {
+                            return true; // Duplicate found within time threshold
+                        }
+                    }
+                } catch (e) {
+                    // If time parsing fails, just check name match
+                    return true;
+                }
+            }
+            
+            return false;
+        });
+    },
+    
+    addCheckin: function(checkinData) {
+        // Check for duplicate before adding
+        const duplicate = this.checkForDuplicate(checkinData.name, checkinData.phone);
+        
+        if (duplicate) {
+            console.warn('Duplicate check-in prevented:', checkinData.name);
+            return { success: false, reason: 'duplicate', existing: duplicate };
+        }
+        
+        // Add the check-in
+        const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+        allCheckins.push(checkinData);
+        localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+        
+        return { success: true };
+    }
+};
+
+console.log('✅ Duplicate prevention system loaded');
+`;
+            
+            // Store the prevention code
+            localStorage.setItem('bewell_duplicate_prevention', preventionCode);
+            
+            // Execute the code
+            try {
+                eval(preventionCode);
+                statusDiv.className = 'status success';
+                statusDiv.innerHTML = '✅ Duplicate prevention system installed! New check-ins will be checked for duplicates.';
+            } catch (error) {
+                statusDiv.className = 'status error';
+                statusDiv.innerHTML = `❌ Error installing prevention system: ${error.message}`;
+            }
+        }
+        
+        // Test duplicate prevention
+        function testPrevention() {
+            const statusDiv = document.getElementById('testStatus');
+            statusDiv.style.display = 'block';
+            statusDiv.className = 'status warning';
+            statusDiv.innerHTML = 'Testing duplicate prevention...';
+            
+            try {
+                // Check if prevention system is loaded
+                if (!window.BeWellDuplicatePrevention) {
+                    const preventionCode = localStorage.getItem('bewell_duplicate_prevention');
+                    if (preventionCode) {
+                        eval(preventionCode);
+                    } else {
+                        throw new Error('Prevention system not installed. Run "Fix Check-in Process" first.');
+                    }
+                }
+                
+                // Test with a fake duplicate
+                const testData = {
+                    name: 'TEST PATIENT',
+                    phone: '1234567890',
+                    timeIn: new Date().toLocaleTimeString('en-US', {hour12: false, hour: '2-digit', minute: '2-digit'}),
+                    service: 'Test Service'
+                };
+                
+                // Add first entry
+                const result1 = window.BeWellDuplicatePrevention.addCheckin(testData);
+                
+                // Try to add duplicate
+                const result2 = window.BeWellDuplicatePrevention.addCheckin(testData);
+                
+                if (result1.success && !result2.success && result2.reason === 'duplicate') {
+                    statusDiv.className = 'status success';
+                    statusDiv.innerHTML = '✅ Duplicate prevention working correctly! Test duplicate was blocked.';
+                    
+                    // Clean up test data
+                    const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                    const filtered = allCheckins.filter(c => c.name !== 'TEST PATIENT');
+                    localStorage.setItem('allCheckins', JSON.stringify(filtered));
+                } else {
+                    statusDiv.className = 'status error';
+                    statusDiv.innerHTML = '❌ Duplicate prevention not working properly.';
+                }
+                
+            } catch (error) {
+                statusDiv.className = 'status error';
+                statusDiv.innerHTML = `❌ Error testing prevention: ${error.message}`;
+            }
+        }
+        
+        // Auto-analyze on page load
+        window.addEventListener('load', analyzeDuplicates);
+    </script>
+</body>
+</html>

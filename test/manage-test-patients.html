@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Test Patients</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config-test.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        h1, h2 { color: #333; }
+        .button {
+            background: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        .button:hover { background: #0056b3; }
+        .button.danger {
+            background: #dc3545;
+        }
+        .button.danger:hover { background: #c82333; }
+        .success { color: green; margin-top: 10px; }
+        .error { color: red; margin-top: 10px; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            padding: 10px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+        th { background: #f8f9fa; }
+        .actions { white-space: nowrap; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Manage Test Patients</h1>
+        <p>Use this page to manage test patients for the multiple selection feature.</p>
+        
+        <div style="margin: 20px 0;">
+            <button class="button" onclick="addJohnsonFamily()">Add Johnson Family (3 members)</button>
+            <button class="button" onclick="clearPhone('248-722-2005')">Clear Phone 248-722-2005</button>
+            <button class="button danger" onclick="clearAllTest()">Clear ALL Test Patients</button>
+            <button class="button" onclick="loadPatients()">Refresh List</button>
+        </div>
+        
+        <div id="result"></div>
+    </div>
+
+    <div class="card">
+        <h2>Current Test Patients</h2>
+        <div id="patientsList">Loading...</div>
+    </div>
+
+    <script>
+        let testClient;
+        
+        async function init() {
+            if (typeof window.supabase === 'undefined') {
+                document.getElementById('result').innerHTML = '<div class="error">Supabase not loaded!</div>';
+                return;
+            }
+            
+            testClient = createTestSupabaseClient();
+            console.log('Test client initialized');
+            
+            // Load patients on start
+            loadPatients();
+        }
+        
+        async function loadPatients() {
+            const listDiv = document.getElementById('patientsList');
+            listDiv.innerHTML = 'Loading...';
+            
+            const { data, error } = await testClient
+                .from('master_patients')
+                .select('*')
+                .like('client_id', 'BW-TEST-%')
+                .order('created_at', { ascending: false });
+                
+            if (error) {
+                listDiv.innerHTML = `<div class="error">Error loading: ${error.message}</div>`;
+                return;
+            }
+            
+            if (!data || data.length === 0) {
+                listDiv.innerHTML = '<p>No test patients found.</p>';
+                return;
+            }
+            
+            let html = '<table>';
+            html += '<tr><th>Name</th><th>Phone</th><th>Email</th><th>DOB</th><th>Client ID</th><th>Actions</th></tr>';
+            
+            data.forEach(p => {
+                html += `<tr>
+                    <td>${p.first_name} ${p.last_name}</td>
+                    <td>${p.phone}</td>
+                    <td>${p.email || '-'}</td>
+                    <td>${p.date_of_birth || '-'}</td>
+                    <td>${p.client_id}</td>
+                    <td class="actions">
+                        <button class="button danger" onclick="deletePatient('${p.id}')">Delete</button>
+                    </td>
+                </tr>`;
+            });
+            
+            html += '</table>';
+            html += `<p style="margin-top: 10px;">Total: ${data.length} test patients</p>`;
+            listDiv.innerHTML = html;
+        }
+        
+        async function addJohnsonFamily() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<div>Adding Johnson family...</div>';
+            
+            try {
+                // First clear any existing with this phone
+                await clearPhone('248-722-2005', false);
+                
+                // Add Johnson family members
+                const familyMembers = [
+                    {
+                        patient_id: crypto.randomUUID(),
+                        client_id: 'BW-TEST-100',
+                        first_name: 'Sarah',
+                        last_name: 'Johnson',
+                        phone: '248-722-2005',
+                        email: 'sarah@example.com',
+                        date_of_birth: '1985-03-15',
+                        first_visit_location: 'Birmingham',
+                        patient_type: 'test_patient'
+                    },
+                    {
+                        patient_id: crypto.randomUUID(),
+                        client_id: 'BW-TEST-101',
+                        first_name: 'Michael',
+                        last_name: 'Johnson',
+                        phone: '248-722-2005',
+                        email: 'sarah@example.com', // Same email as mom
+                        date_of_birth: '2010-07-22',
+                        first_visit_location: 'Birmingham',
+                        patient_type: 'test_patient'
+                    },
+                    {
+                        patient_id: crypto.randomUUID(),
+                        client_id: 'BW-TEST-102',
+                        first_name: 'Emma',
+                        last_name: 'Johnson',
+                        phone: '248-722-2005',
+                        email: 'sarah@example.com', // Same email as mom
+                        date_of_birth: '2012-11-08',
+                        first_visit_location: 'Birmingham',
+                        patient_type: 'test_patient'
+                    }
+                ];
+                
+                const { data, error } = await testClient
+                    .from('master_patients')
+                    .insert(familyMembers)
+                    .select();
+                    
+                if (error) {
+                    resultDiv.innerHTML = `<div class="error">Error adding family: ${error.message}</div>`;
+                    console.error('Error details:', error);
+                } else {
+                    resultDiv.innerHTML = '<div class="success">✓ Johnson family added successfully!</div>';
+                    console.log('Added:', data);
+                    loadPatients();
+                }
+                
+            } catch (err) {
+                resultDiv.innerHTML = `<div class="error">Error: ${err.message}</div>`;
+                console.error(err);
+            }
+        }
+        
+        async function clearPhone(phone, showResult = true) {
+            const resultDiv = document.getElementById('result');
+            if (showResult) {
+                resultDiv.innerHTML = `<div>Clearing patients with phone ${phone}...</div>`;
+            }
+            
+            const phoneClean = phone.replace(/-/g, '');
+            
+            const { data, error } = await testClient
+                .from('master_patients')
+                .delete()
+                .or(`phone.eq.${phone},phone.eq.${phoneClean}`)
+                .select();
+                
+            if (error) {
+                if (showResult) {
+                    resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                }
+                console.error('Error:', error);
+            } else {
+                if (showResult) {
+                    resultDiv.innerHTML = `<div class="success">✓ Cleared ${data.length} patients with phone ${phone}</div>`;
+                    loadPatients();
+                }
+            }
+        }
+        
+        async function clearAllTest() {
+            if (!confirm('Are you sure you want to delete ALL test patients?')) {
+                return;
+            }
+            
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<div>Clearing all test patients...</div>';
+            
+            const { data, error } = await testClient
+                .from('master_patients')
+                .delete()
+                .like('client_id', 'BW-TEST-%')
+                .select();
+                
+            if (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                console.error('Error:', error);
+            } else {
+                resultDiv.innerHTML = `<div class="success">✓ Deleted ${data.length} test patients</div>`;
+                loadPatients();
+            }
+        }
+        
+        async function deletePatient(id) {
+            if (!confirm('Delete this patient?')) {
+                return;
+            }
+            
+            const { error } = await testClient
+                .from('master_patients')
+                .delete()
+                .eq('id', id);
+                
+            if (error) {
+                alert('Error deleting patient: ' + error.message);
+            } else {
+                loadPatients();
+            }
+        }
+        
+        // Initialize on load
+        window.onload = init;
+    </script>
+</body>
+</html>

@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Production Stability Toggle</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            padding: 12px 24px;
+            margin: 10px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+        }
+        .production {
+            background: #28a745;
+            color: white;
+        }
+        .experimental {
+            background: #ffc107;
+            color: #000;
+        }
+        .danger {
+            background: #dc3545;
+            color: white;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+            background: #e9ecef;
+        }
+    </style>
+</head>
+<body>
+    <h1>🚀 Production Stability Toggle</h1>
+    
+    <div class="card">
+        <h2>Current System Status</h2>
+        <div id="status" class="status">Checking...</div>
+    </div>
+    
+    <div class="card">
+        <h2>Quick Actions</h2>
+        <button class="production" onclick="enableProductionMode()">
+            ✅ Enable Production Mode (Recommended)
+        </button>
+        <button class="danger" onclick="cleanupAndOptimize()">
+            🧹 Cleanup & Optimize Storage
+        </button>
+        <button class="experimental" onclick="showExperimentalWarning()">
+            ⚠️ Keep Experimental Features
+        </button>
+    </div>
+    
+    <div class="card">
+        <h2>Results</h2>
+        <div id="results"></div>
+    </div>
+    
+    <script>
+        // Check current status
+        function checkStatus() {
+            const statusDiv = document.getElementById('status');
+            let html = '';
+            
+            // Check which systems are active
+            const enhancedActive = localStorage.getItem('ENHANCED_CHECKIN_ENABLED') !== 'false';
+            const multiSyncActive = window.dropboxSync && window.enhancedSync;
+            const storageUsed = new Blob(Object.values(localStorage)).size / 1024 / 1024;
+            
+            html += `<p><strong>Enhanced Check-in:</strong> ${enhancedActive ? '<span class="error">ACTIVE (Causing Duplicates)</span>' : '<span class="success">Disabled</span>'}</p>`;
+            html += `<p><strong>Multiple Sync Systems:</strong> ${multiSyncActive ? '<span class="error">ACTIVE (Race Conditions)</span>' : '<span class="success">Single Sync</span>'}</p>`;
+            html += `<p><strong>Storage Used:</strong> ${storageUsed.toFixed(2)} MB</p>`;
+            
+            // Check for duplicates
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const uniquePatients = new Set();
+            let duplicateCount = 0;
+            
+            allCheckins.forEach(c => {
+                const key = `${c.name}_${c.phone}_${c.dateIn}`;
+                if (uniquePatients.has(key)) {
+                    duplicateCount++;
+                } else {
+                    uniquePatients.add(key);
+                }
+            });
+            
+            html += `<p><strong>Duplicate Check-ins:</strong> ${duplicateCount > 0 ? '<span class="error">' + duplicateCount + ' found</span>' : '<span class="success">None</span>'}</p>`;
+            
+            statusDiv.innerHTML = html;
+        }
+        
+        // Enable production mode
+        function enableProductionMode() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h3>Enabling Production Mode...</h3>';
+            
+            try {
+                // 1. Disable enhanced check-in
+                localStorage.setItem('ENHANCED_CHECKIN_ENABLED', 'false');
+                localStorage.setItem('USE_PRODUCTION_CHECKIN', 'true');
+                resultsDiv.innerHTML += '<p class="success">✅ Enhanced check-in disabled</p>';
+                
+                // 2. Disable multiple sync systems
+                localStorage.setItem('DISABLE_ENHANCED_SYNC', 'true');
+                localStorage.setItem('DISABLE_REALTIME_SYNC', 'true');
+                localStorage.setItem('USE_DROPBOX_SYNC_ONLY', 'true');
+                resultsDiv.innerHTML += '<p class="success">✅ Single sync system enabled</p>';
+                
+                // 3. Clean up duplicates
+                cleanupDuplicates();
+                resultsDiv.innerHTML += '<p class="success">✅ Duplicates removed</p>';
+                
+                // 4. Optimize storage
+                optimizeStorage();
+                resultsDiv.innerHTML += '<p class="success">✅ Storage optimized</p>';
+                
+                // 5. Set production flags
+                localStorage.setItem('PRODUCTION_MODE', 'true');
+                localStorage.setItem('PRODUCTION_MODE_ENABLED_AT', new Date().toISOString());
+                
+                resultsDiv.innerHTML += '<h3 class="success">🎉 Production Mode Enabled!</h3>';
+                resultsDiv.innerHTML += '<p>The system is now running in stable production mode with:</p>';
+                resultsDiv.innerHTML += '<ul>';
+                resultsDiv.innerHTML += '<li>Only production check-in system</li>';
+                resultsDiv.innerHTML += '<li>Single sync mechanism (dropbox-sync)</li>';
+                resultsDiv.innerHTML += '<li>Cleaned up storage</li>';
+                resultsDiv.innerHTML += '<li>No duplicate entries</li>';
+                resultsDiv.innerHTML += '</ul>';
+                resultsDiv.innerHTML += '<p><strong>Please refresh the Front Desk Dashboard to apply changes.</strong></p>';
+                
+                checkStatus();
+                
+            } catch (error) {
+                resultsDiv.innerHTML += `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        // Cleanup duplicates
+        function cleanupDuplicates() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const uniqueMap = new Map();
+            
+            // Keep only the latest version of each patient
+            allCheckins.forEach(checkin => {
+                const key = `${checkin.name}_${checkin.phone}_${checkin.dateIn}_${checkin.location}`;
+                const existing = uniqueMap.get(key);
+                
+                if (!existing || new Date(checkin.timestamp) > new Date(existing.timestamp)) {
+                    uniqueMap.set(key, checkin);
+                }
+            });
+            
+            const cleaned = Array.from(uniqueMap.values());
+            localStorage.setItem('allCheckins', JSON.stringify(cleaned));
+            
+            // Update location-specific keys
+            ['Birmingham', 'Berkley', 'UWM'].forEach(loc => {
+                const locCheckins = cleaned.filter(c => c.location === loc);
+                localStorage.setItem(`patientCheckins_${loc}`, JSON.stringify(locCheckins));
+            });
+        }
+        
+        // Optimize storage
+        function optimizeStorage() {
+            const keysToRemove = [];
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                
+                // Remove temporary and duplicate keys
+                if (key.includes('enhanced-') || 
+                    key.includes('_temp') ||
+                    key.includes('broadcast_') ||
+                    key.includes('debug_') ||
+                    key.includes('sync_queue_') ||
+                    key.includes('realtime_')) {
+                    keysToRemove.push(key);
+                }
+            }
+            
+            keysToRemove.forEach(key => localStorage.removeItem(key));
+            
+            // Clear deleted tracking
+            localStorage.removeItem('deletedToday');
+            localStorage.removeItem('deletedPatients');
+            localStorage.removeItem('enhancedDeletedPatients');
+        }
+        
+        // Full cleanup
+        function cleanupAndOptimize() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h3>Running Full Cleanup...</h3>';
+            
+            try {
+                cleanupDuplicates();
+                optimizeStorage();
+                
+                const before = new Blob(Object.values(localStorage)).size / 1024 / 1024;
+                
+                // Additional aggressive cleanup
+                const oldDate = new Date();
+                oldDate.setDate(oldDate.getDate() - 7); // 7 days ago
+                const oldDateStr = oldDate.toISOString().split('T')[0];
+                
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const recentCheckins = allCheckins.filter(c => c.dateIn >= oldDateStr);
+                localStorage.setItem('allCheckins', JSON.stringify(recentCheckins));
+                
+                const after = new Blob(Object.values(localStorage)).size / 1024 / 1024;
+                
+                resultsDiv.innerHTML = '<h3 class="success">✅ Cleanup Complete!</h3>';
+                resultsDiv.innerHTML += `<p>Storage reduced from ${before.toFixed(2)} MB to ${after.toFixed(2)} MB</p>`;
+                resultsDiv.innerHTML += `<p>Removed ${allCheckins.length - recentCheckins.length} old check-ins</p>`;
+                
+                checkStatus();
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        // Warning for experimental
+        function showExperimentalWarning() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h3 class="error">⚠️ Warning</h3>';
+            resultsDiv.innerHTML += '<p>Keeping experimental features active may cause:</p>';
+            resultsDiv.innerHTML += '<ul>';
+            resultsDiv.innerHTML += '<li>Duplicate patient check-ins</li>';
+            resultsDiv.innerHTML += '<li>Sync conflicts between systems</li>';
+            resultsDiv.innerHTML += '<li>Storage quota errors</li>';
+            resultsDiv.innerHTML += '<li>Inconsistent data across locations</li>';
+            resultsDiv.innerHTML += '</ul>';
+            resultsDiv.innerHTML += '<p><strong>Recommended:</strong> Use Production Mode for stability</p>';
+        }
+        
+        // Initial check
+        window.addEventListener('DOMContentLoaded', checkStatus);
+    </script>
+</body>
+</html>

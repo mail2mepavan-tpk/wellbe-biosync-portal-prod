@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug UWM Check-ins</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .debug-section { background: #f5f5f5; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .patient { background: white; padding: 10px; margin: 5px 0; border-left: 4px solid #007bff; }
+        .error { color: red; font-weight: bold; }
+        .success { color: green; font-weight: bold; }
+        .warning { color: orange; font-weight: bold; }
+        button { padding: 10px 20px; margin: 5px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 4px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>🏥 UWM Check-ins Debug Tool</h1>
+    
+    <div class="debug-section">
+        <h2>🛡️ Protection Status</h2>
+        <div id="protectionStatus"></div>
+        <button onclick="checkProtection()">Check Protection</button>
+        <button onclick="temporarilyDisableProtection()">Temporarily Disable Protection</button>
+        <button onclick="enableProtection()">Re-enable Protection</button>
+    </div>
+    
+    <div class="debug-section">
+        <h2>📊 Data Analysis</h2>
+        <div id="dataAnalysis"></div>
+        <button onclick="analyzeData()">Analyze Data</button>
+        <button onclick="showUWMOnly()">Show UWM Only</button>
+        <button onclick="forceSync()">Force Sync Check-ins</button>
+    </div>
+    
+    <div class="debug-section">
+        <h2>🔧 Emergency Actions</h2>
+        <button onclick="recoverFromFortress()">Recover from Fortress Backup</button>
+        <button onclick="clearLocalStorage()">Clear All Data (DANGEROUS)</button>
+        <button onclick="exportData()">Export All Data</button>
+    </div>
+    
+    <div class="debug-section">
+        <h2>📋 Current Data</h2>
+        <div id="currentData"></div>
+    </div>
+
+    <script>
+        function checkProtection() {
+            const status = document.getElementById('protectionStatus');
+            const localOnlyMode = localStorage.getItem('LOCAL_ONLY_MODE');
+            const disableSync = localStorage.getItem('DISABLE_ALL_SYNC');
+            const protectionActive = localStorage.getItem('DATA_LOSS_PROTECTION_ACTIVE');
+            
+            status.innerHTML = `
+                <div class="warning">LOCAL_ONLY_MODE: ${localOnlyMode}</div>
+                <div class="warning">DISABLE_ALL_SYNC: ${disableSync}</div>
+                <div class="warning">DATA_LOSS_PROTECTION_ACTIVE: ${protectionActive}</div>
+                <div class="warning">Fortress Protection: ${window.fortressRecover ? 'ACTIVE' : 'NOT LOADED'}</div>
+            `;
+        }
+        
+        function temporarilyDisableProtection() {
+            localStorage.setItem('LOCAL_ONLY_MODE', 'false');
+            localStorage.setItem('DISABLE_ALL_SYNC', 'false');
+            localStorage.setItem('EMERGENCY_DISABLE_SYNC', 'false');
+            localStorage.setItem('DISABLE_CLOUD_SYNC', 'false');
+            localStorage.setItem('FORCE_LOCAL_MODE', 'false');
+            alert('🔓 Protection temporarily disabled. Re-enable after testing!');
+            checkProtection();
+        }
+        
+        function enableProtection() {
+            localStorage.setItem('LOCAL_ONLY_MODE', 'true');
+            localStorage.setItem('DISABLE_ALL_SYNC', 'true');
+            alert('🛡️ Protection re-enabled');
+            checkProtection();
+        }
+        
+        function analyzeData() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toISOString().split('T')[0];
+            
+            const todayCheckins = allCheckins.filter(c => 
+                (c.dateIn || c.date_in) === today
+            );
+            
+            const uwmCheckins = todayCheckins.filter(c => 
+                c.location === 'UWM'
+            );
+            
+            const analysis = document.getElementById('dataAnalysis');
+            analysis.innerHTML = `
+                <div class="success">Total Check-ins Today: ${todayCheckins.length}</div>
+                <div class="warning">UWM Check-ins Today: ${uwmCheckins.length}</div>
+                <div>Birmingham: ${todayCheckins.filter(c => c.location === 'Birmingham').length}</div>
+                <div>Berkley: ${todayCheckins.filter(c => c.location === 'Berkley').length}</div>
+                <div>Total All-Time: ${allCheckins.length}</div>
+            `;
+            
+            showCurrentData();
+        }
+        
+        function showUWMOnly() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toISOString().split('T')[0];
+            
+            const uwmToday = allCheckins.filter(c => 
+                c.location === 'UWM' && 
+                (c.dateIn || c.date_in) === today
+            );
+            
+            const dataDiv = document.getElementById('currentData');
+            if (uwmToday.length === 0) {
+                dataDiv.innerHTML = '<div class="error">❌ NO UWM CHECK-INS FOUND TODAY!</div>';
+            } else {
+                let html = '<h3>🏥 UWM Check-ins Today:</h3>';
+                uwmToday.forEach(patient => {
+                    html += `
+                        <div class="patient">
+                            <strong>${patient.name || patient.patient_name}</strong><br>
+                            📅 ${patient.dateIn || patient.date_in} at ${patient.timeIn || patient.time_in}<br>
+                            🏥 ${patient.location}<br>
+                            📋 ${patient.reason || 'No reason'} ${patient.subReason ? '+ ' + patient.subReason : ''}<br>
+                            🆔 ${patient.id}
+                        </div>
+                    `;
+                });
+                dataDiv.innerHTML = html;
+            }
+        }
+        
+        function showCurrentData() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toISOString().split('T')[0];
+            
+            const todayCheckins = allCheckins.filter(c => 
+                (c.dateIn || c.date_in) === today
+            );
+            
+            const dataDiv = document.getElementById('currentData');
+            let html = '<h3>📋 All Check-ins Today:</h3>';
+            
+            if (todayCheckins.length === 0) {
+                html += '<div class="error">❌ NO CHECK-INS FOUND TODAY!</div>';
+            } else {
+                todayCheckins.forEach(patient => {
+                    const isUWM = patient.location === 'UWM';
+                    html += `
+                        <div class="patient" style="border-left-color: ${isUWM ? '#dc3545' : '#007bff'}">
+                            <strong>${patient.name || patient.patient_name}</strong> 
+                            <span style="color: ${isUWM ? '#dc3545' : '#6c757d'}">(${patient.location})</span><br>
+                            📅 ${patient.dateIn || patient.date_in} at ${patient.timeIn || patient.time_in}<br>
+                            📋 ${patient.reason || 'No reason'} ${patient.subReason ? '+ ' + patient.subReason : ''}<br>
+                            🆔 ${patient.id}
+                        </div>
+                    `;
+                });
+            }
+            
+            dataDiv.innerHTML = html;
+        }
+        
+        function forceSync() {
+            alert('🔄 Manual sync would require disabling protection first. Use "Temporarily Disable Protection" then refresh the front desk dashboard.');
+        }
+        
+        function recoverFromFortress() {
+            if (typeof window.fortressRecover === 'function') {
+                window.fortressRecover();
+            } else {
+                const backup = localStorage.getItem('FORTRESS_BACKUP_1') || 
+                              localStorage.getItem('allCheckins_PROTECTED_BACKUP');
+                if (backup) {
+                    localStorage.setItem('allCheckins', backup);
+                    alert('🛡️ Recovered from fortress backup');
+                    showCurrentData();
+                } else {
+                    alert('❌ No fortress backup found');
+                }
+            }
+        }
+        
+        function clearLocalStorage() {
+            if (confirm('⚠️ This will DELETE ALL patient check-in data! Are you absolutely sure?')) {
+                if (confirm('🚨 LAST CHANCE: This cannot be undone! Proceed?')) {
+                    localStorage.clear();
+                    alert('🗑️ All data cleared');
+                    location.reload();
+                }
+            }
+        }
+        
+        function exportData() {
+            const allData = {
+                allCheckins: localStorage.getItem('allCheckins'),
+                protectionFlags: {
+                    LOCAL_ONLY_MODE: localStorage.getItem('LOCAL_ONLY_MODE'),
+                    DISABLE_ALL_SYNC: localStorage.getItem('DISABLE_ALL_SYNC'),
+                    DATA_LOSS_PROTECTION_ACTIVE: localStorage.getItem('DATA_LOSS_PROTECTION_ACTIVE')
+                },
+                backups: {
+                    FORTRESS_BACKUP_1: localStorage.getItem('FORTRESS_BACKUP_1'),
+                    FORTRESS_BACKUP_2: localStorage.getItem('FORTRESS_BACKUP_2'),
+                    FORTRESS_BACKUP_3: localStorage.getItem('FORTRESS_BACKUP_3')
+                }
+            };
+            
+            const blob = new Blob([JSON.stringify(allData, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `uwm-debug-data-${new Date().toISOString().slice(0,19)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+        
+        // Auto-run on load
+        checkProtection();
+        analyzeData();
+    </script>
+</body>
+</html>

@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BioSync Database Trigger Check</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 1200px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+            background: #f3f4f6;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1f2937;
+            margin-bottom: 2rem;
+        }
+        .section {
+            margin-bottom: 2rem;
+            padding: 1.5rem;
+            background: #f9fafb;
+            border-radius: 8px;
+            border: 1px solid #e5e7eb;
+        }
+        .status-ok {
+            color: #059669;
+            font-weight: 600;
+        }
+        .status-error {
+            color: #dc2626;
+            font-weight: 600;
+        }
+        .status-warning {
+            color: #d97706;
+            font-weight: 600;
+        }
+        pre {
+            background: #1f2937;
+            color: #f3f4f6;
+            padding: 1rem;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-size: 0.875rem;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 6px;
+            font-size: 1rem;
+            cursor: pointer;
+            margin-right: 0.5rem;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        .fix-button {
+            background: #10b981;
+        }
+        .fix-button:hover {
+            background: #059669;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+        }
+        th, td {
+            padding: 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        th {
+            background: #f3f4f6;
+            font-weight: 600;
+        }
+        .patient-info {
+            background: #eff6ff;
+            padding: 1rem;
+            border-radius: 6px;
+            margin-top: 1rem;
+            border: 1px solid #dbeafe;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 BioSync Database Trigger Diagnostic</h1>
+        
+        <div class="section">
+            <h2>Checking for "Poop Cozzetto" Submission</h2>
+            <div id="searchResults">Searching...</div>
+        </div>
+        
+        <div class="section">
+            <h2>Database Trigger Status</h2>
+            <div id="triggerStatus">Checking trigger...</div>
+        </div>
+        
+        <div class="section">
+            <h2>Actions</h2>
+            <button onclick="checkTrigger()">🔄 Re-check Trigger</button>
+            <button onclick="createTrigger()" class="fix-button">🔧 Create/Fix Trigger</button>
+            <button onclick="manuallyLinkPatient()" class="fix-button">🔗 Manually Link Patient</button>
+        </div>
+        
+        <div class="section">
+            <h2>Recent BioSync Submissions</h2>
+            <div id="recentSubmissions">Loading...</div>
+        </div>
+        
+        <div class="section">
+            <h2>Logs</h2>
+            <pre id="logs"></pre>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        let targetReport = null;
+        
+        function log(message, type = 'info') {
+            const logs = document.getElementById('logs');
+            const timestamp = new Date().toLocaleTimeString();
+            const color = type === 'error' ? '#dc2626' : type === 'success' ? '#059669' : '#6b7280';
+            logs.innerHTML += `<span style="color: ${color}">[${timestamp}] ${message}</span>\n`;
+            logs.scrollTop = logs.scrollHeight;
+        }
+        
+        async function searchForPatient() {
+            log('Searching for "Poop Cozzetto" in BioSync reports...');
+            
+            const { data: reports, error } = await supabase
+                .from('biosync_reports')
+                .select('*')
+                .or('patient_name.ilike.%poop%,patient_name.ilike.%cozzetto%')
+                .order('created_at', { ascending: false });
+            
+            if (error) {
+                log(`Error searching BioSync reports: ${error.message}`, 'error');
+                return;
+            }
+            
+            const searchDiv = document.getElementById('searchResults');
+            
+            if (reports && reports.length > 0) {
+                targetReport = reports[0];
+                searchDiv.innerHTML = `
+                    <div class="status-ok">✅ Found ${reports.length} matching submission(s)</div>
+                    <div class="patient-info">
+                        <h3>BioSync Report Details:</h3>
+                        <p><strong>ID:</strong> ${targetReport.id}</p>
+                        <p><strong>Name:</strong> ${targetReport.patient_name}</p>
+                        <p><strong>Email:</strong> ${targetReport.patient_email || 'N/A'}</p>
+                        <p><strong>Phone:</strong> ${targetReport.patient_phone || 'N/A'}</p>
+                        <p><strong>Master Patient ID:</strong> ${targetReport.master_patient_id || '<span class="status-error">MISSING!</span>'}</p>
+                        <p><strong>Created:</strong> ${new Date(targetReport.created_at).toLocaleString()}</p>
+                    </div>
+                `;
+                
+                // Now check if this patient exists in master_patients
+                if (targetReport.master_patient_id) {
+                    const { data: masterPatient, error: mpError } = await supabase
+                        .from('master_patients')
+                        .select('*')
+                        .eq('id', targetReport.master_patient_id)
+                        .single();
+                    
+                    if (masterPatient) {
+                        searchDiv.innerHTML += `
+                            <div class="patient-info" style="background: #d4edda; border-color: #28a745;">
+                                <h3>✅ Master Patient Record Found:</h3>
+                                <p><strong>Patient ID:</strong> ${masterPatient.patient_id}</p>
+                                <p><strong>Name:</strong> ${masterPatient.first_name} ${masterPatient.last_name}</p>
+                                <p><strong>Type:</strong> ${masterPatient.patient_type}</p>
+                            </div>
+                        `;
+                    } else {
+                        searchDiv.innerHTML += `
+                            <div class="patient-info" style="background: #fee; border-color: #dc2626;">
+                                <h3>❌ Master Patient Record NOT Found</h3>
+                                <p>The master_patient_id is set but the record doesn't exist!</p>
+                            </div>
+                        `;
+                    }
+                } else {
+                    // Search for master patient by name/email
+                    const { data: masterPatients, error: searchError } = await supabase
+                        .from('master_patients')
+                        .select('*')
+                        .or(`email.eq.${targetReport.patient_email},first_name.ilike.%poop%,last_name.ilike.%cozzetto%`);
+                    
+                    if (masterPatients && masterPatients.length > 0) {
+                        searchDiv.innerHTML += `
+                            <div class="patient-info" style="background: #fef3c7; border-color: #f59e0b;">
+                                <h3>⚠️ Possible Master Patient Match Found:</h3>
+                                <p>Found ${masterPatients.length} potential match(es) in master_patients table but not linked!</p>
+                            </div>
+                        `;
+                    } else {
+                        searchDiv.innerHTML += `
+                            <div class="patient-info" style="background: #fee; border-color: #dc2626;">
+                                <h3>❌ No Master Patient Record</h3>
+                                <p>This patient was not created in the master_patients table!</p>
+                            </div>
+                        `;
+                    }
+                }
+            } else {
+                searchDiv.innerHTML = '<div class="status-warning">⚠️ No BioSync submissions found for "Poop Cozzetto"</div>';
+            }
+        }
+        
+        async function checkTrigger() {
+            log('Checking database trigger status...');
+            
+            const triggerDiv = document.getElementById('triggerStatus');
+            
+            // Check if trigger exists
+            const { data: triggers, error } = await supabase.rpc('get_triggers_info');
+            
+            if (error) {
+                // Try alternative method
+                try {
+                    // Check if the trigger function exists
+                    const { data: functions, error: funcError } = await supabase
+                        .from('pg_proc')
+                        .select('proname')
+                        .eq('proname', 'link_biosync_to_master');
+                    
+                    if (functions && functions.length > 0) {
+                        triggerDiv.innerHTML = `
+                            <div class="status-warning">⚠️ Trigger function exists but couldn't verify trigger</div>
+                            <p>The link_biosync_to_master() function is present but the trigger status is unknown.</p>
+                        `;
+                    } else {
+                        triggerDiv.innerHTML = `
+                            <div class="status-error">❌ Trigger NOT Found</div>
+                            <p>The trigger to create master patients from BioSync submissions is missing!</p>
+                        `;
+                    }
+                } catch (e) {
+                    triggerDiv.innerHTML = `
+                        <div class="status-warning">⚠️ Cannot verify trigger status</div>
+                        <p>Unable to check trigger existence. You may need admin access.</p>
+                    `;
+                }
+                return;
+            }
+            
+            const biosyncTrigger = triggers?.find(t => t.trigger_name === 'trigger_link_biosync_to_master');
+            
+            if (biosyncTrigger) {
+                triggerDiv.innerHTML = `
+                    <div class="status-ok">✅ Trigger EXISTS</div>
+                    <table>
+                        <tr><th>Property</th><th>Value</th></tr>
+                        <tr><td>Trigger Name</td><td>${biosyncTrigger.trigger_name}</td></tr>
+                        <tr><td>Table</td><td>${biosyncTrigger.event_object_table}</td></tr>
+                        <tr><td>Function</td><td>${biosyncTrigger.action_statement}</td></tr>
+                        <tr><td>Timing</td><td>${biosyncTrigger.action_timing}</td></tr>
+                        <tr><td>Events</td><td>${biosyncTrigger.event_manipulation}</td></tr>
+                    </table>
+                `;
+                log('Trigger is properly configured', 'success');
+            } else {
+                triggerDiv.innerHTML = `
+                    <div class="status-error">❌ Trigger NOT Found</div>
+                    <p>The trigger to create master patients from BioSync submissions is missing!</p>
+                `;
+                log('Trigger is missing!', 'error');
+            }
+        }
+        
+        async function createTrigger() {
+            if (!confirm('This will create/recreate the BioSync to Master Patient trigger. Continue?')) {
+                return;
+            }
+            
+            log('Creating trigger and functions...');
+            
+            // Since we can't run raw SQL from the browser, we'll need to use a different approach
+            alert('To create the trigger, you need to run the SQL script on the server. Check the logs for the SQL commands.');
+            
+            const sql = `
+-- Create or replace the function to find/create master patient
+CREATE OR REPLACE FUNCTION find_or_create_master_patient(
+    p_first_name TEXT,
+    p_last_name TEXT,
+    p_email TEXT,
+    p_phone TEXT,
+    p_source TEXT DEFAULT 'BioSync'
+) RETURNS UUID AS $$
+DECLARE
+    v_patient_id UUID;
+BEGIN
+    -- First try to find by email
+    SELECT id INTO v_patient_id
+    FROM master_patients
+    WHERE LOWER(email) = LOWER(p_email)
+    LIMIT 1;
+    
+    -- If not found, create new patient
+    IF v_patient_id IS NULL THEN
+        INSERT INTO master_patients (
+            first_name,
+            last_name,
+            email,
+            phone,
+            patient_type,
+            referral_source,
+            created_by
+        ) VALUES (
+            p_first_name,
+            p_last_name,
+            p_email,
+            p_phone,
+            'prospective',
+            p_source,
+            'BioSync System'
+        )
+        RETURNING id INTO v_patient_id;
+    END IF;
+    
+    RETURN v_patient_id;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Create the trigger function
+CREATE OR REPLACE FUNCTION link_biosync_to_master()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_master_id UUID;
+    v_first_name TEXT;
+    v_last_name TEXT;
+    v_email TEXT;
+    v_phone TEXT;
+BEGIN
+    -- Extract data from form_data JSON
+    v_first_name := COALESCE(NEW.form_data->>'first_name', split_part(NEW.patient_name, ' ', 1));
+    v_last_name := COALESCE(NEW.form_data->>'last_name', split_part(NEW.patient_name, ' ', 2));
+    v_email := COALESCE(NEW.patient_email, NEW.form_data->>'email');
+    v_phone := COALESCE(NEW.patient_phone, NEW.form_data->>'phone');
+    
+    -- Find or create master patient
+    v_master_id := find_or_create_master_patient(
+        v_first_name,
+        v_last_name,
+        v_email,
+        v_phone,
+        'BioSync Form'
+    );
+    
+    -- Link to master patient
+    NEW.master_patient_id := v_master_id;
+    
+    -- Add BioSync service
+    INSERT INTO master_patient_services (
+        patient_id,
+        service_name,
+        service_category,
+        status,
+        first_inquiry_date,
+        service_notes
+    ) VALUES (
+        v_master_id,
+        'BioSync Consultation',
+        'program',
+        'active',
+        CURRENT_DATE,
+        'Submitted BioSync health assessment form'
+    ) ON CONFLICT DO NOTHING;
+    
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Create the trigger
+DROP TRIGGER IF EXISTS trigger_link_biosync_to_master ON biosync_reports;
+CREATE TRIGGER trigger_link_biosync_to_master
+    BEFORE INSERT OR UPDATE ON biosync_reports
+    FOR EACH ROW
+    EXECUTE FUNCTION link_biosync_to_master();
+
+-- Update existing records
+UPDATE biosync_reports br
+SET master_patient_id = (
+    SELECT find_or_create_master_patient(
+        COALESCE(br.form_data->>'first_name', split_part(br.patient_name, ' ', 1)),
+        COALESCE(br.form_data->>'last_name', split_part(br.patient_name, ' ', 2)),
+        COALESCE(br.patient_email, br.form_data->>'email'),
+        COALESCE(br.patient_phone, br.form_data->>'phone'),
+        'BioSync Historical'
+    )
+)
+WHERE master_patient_id IS NULL;
+`;
+            
+            log('SQL to create trigger:\n' + sql);
+            log('Copy the SQL above and run it in your database admin tool', 'warning');
+        }
+        
+        async function manuallyLinkPatient() {
+            if (!targetReport) {
+                alert('Please search for the patient first!');
+                return;
+            }
+            
+            if (targetReport.master_patient_id) {
+                alert('This patient already has a master_patient_id!');
+                return;
+            }
+            
+            log('Manually creating master patient record...');
+            
+            // Extract patient info
+            const firstName = targetReport.form_data?.first_name || targetReport.patient_name.split(' ')[0];
+            const lastName = targetReport.form_data?.last_name || targetReport.patient_name.split(' ').slice(1).join(' ');
+            
+            // Create master patient
+            const { data: newPatient, error: createError } = await supabase
+                .from('master_patients')
+                .insert({
+                    first_name: firstName,
+                    last_name: lastName,
+                    email: targetReport.patient_email,
+                    phone: targetReport.patient_phone,
+                    patient_type: 'prospective',
+                    referral_source: 'BioSync Form',
+                    created_by: 'Manual Fix'
+                })
+                .select()
+                .single();
+            
+            if (createError) {
+                log(`Error creating master patient: ${createError.message}`, 'error');
+                return;
+            }
+            
+            log(`Created master patient: ${newPatient.patient_id}`, 'success');
+            
+            // Update BioSync report
+            const { error: updateError } = await supabase
+                .from('biosync_reports')
+                .update({ master_patient_id: newPatient.id })
+                .eq('id', targetReport.id);
+            
+            if (updateError) {
+                log(`Error updating BioSync report: ${updateError.message}`, 'error');
+                return;
+            }
+            
+            log('Successfully linked BioSync report to master patient!', 'success');
+            
+            // Refresh search
+            await searchForPatient();
+        }
+        
+        async function loadRecentSubmissions() {
+            const { data: recent, error } = await supabase
+                .from('biosync_reports')
+                .select('id, patient_name, patient_email, master_patient_id, created_at')
+                .order('created_at', { ascending: false })
+                .limit(10);
+            
+            const container = document.getElementById('recentSubmissions');
+            
+            if (error) {
+                container.innerHTML = `<div class="status-error">Error loading submissions: ${error.message}</div>`;
+                return;
+            }
+            
+            if (!recent || recent.length === 0) {
+                container.innerHTML = '<div class="status-warning">No recent submissions found</div>';
+                return;
+            }
+            
+            let html = '<table><thead><tr><th>Name</th><th>Email</th><th>Master Patient ID</th><th>Created</th></tr></thead><tbody>';
+            
+            for (const sub of recent) {
+                const hasMaster = sub.master_patient_id ? '✅' : '❌';
+                html += `
+                    <tr>
+                        <td>${sub.patient_name}</td>
+                        <td>${sub.patient_email || 'N/A'}</td>
+                        <td>${hasMaster} ${sub.master_patient_id || 'MISSING'}</td>
+                        <td>${new Date(sub.created_at).toLocaleString()}</td>
+                    </tr>
+                `;
+            }
+            
+            html += '</tbody></table>';
+            container.innerHTML = html;
+        }
+        
+        // Initialize
+        async function init() {
+            await searchForPatient();
+            await checkTrigger();
+            await loadRecentSubmissions();
+        }
+        
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Reserve Thank You Notification</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+            background: #f5f7fa;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #3E5B3D;
+            margin-bottom: 2rem;
+        }
+        .form-group {
+            margin-bottom: 1.5rem;
+        }
+        label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            color: #333;
+        }
+        input, select {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+        button {
+            background: #FFD700;
+            color: #3E5B3D;
+            border: none;
+            padding: 1rem 2rem;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            margin-right: 1rem;
+        }
+        button:hover {
+            background: #e6c200;
+        }
+        .secondary {
+            background: #6c757d;
+            color: white;
+        }
+        .secondary:hover {
+            background: #5a6268;
+        }
+        .result {
+            margin-top: 2rem;
+            padding: 1rem;
+            border-radius: 8px;
+            display: none;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .preview {
+            margin-top: 2rem;
+            padding: 1rem;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        .qr-preview {
+            text-align: center;
+            margin-top: 1rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Test Reserve Thank You Notification</h1>
+        
+        <div class="form-group">
+            <label>Search Patient</label>
+            <input type="text" id="patientSearch" placeholder="Search by name, email, or phone..." onkeyup="searchPatients()">
+            <div id="searchResults" style="display: none; background: white; border: 1px solid #ddd; border-radius: 8px; margin-top: 0.5rem; max-height: 200px; overflow-y: auto;">
+            </div>
+        </div>
+        
+        <div class="form-group">
+            <label>Patient ID</label>
+            <input type="text" id="patientId" value="221ca795-d1f6-469c-a58e-7dfe69e9ec99" placeholder="Enter patient UUID">
+            <div id="patientInfo" style="margin-top: 0.5rem; padding: 0.75rem; background: #f0f8ff; border-radius: 6px; display: none;">
+                <strong id="patientName"></strong><br>
+                <span id="patientEmail" style="color: #666;"></span><br>
+                <span id="patientPhone" style="color: #666;"></span>
+            </div>
+        </div>
+        
+        <div class="form-group">
+            <label>Select Recent Transaction</label>
+            <select id="transactionSelect">
+                <option value="">Loading transactions...</option>
+            </select>
+        </div>
+        
+        <div class="form-group">
+            <label>Notification Type</label>
+            <select id="notificationType">
+                <option value="both">Email & SMS</option>
+                <option value="email">Email Only</option>
+                <option value="sms">SMS Only</option>
+            </select>
+        </div>
+        
+        <button onclick="sendTestNotification()">Send Thank You Notification</button>
+        <button class="secondary" onclick="loadTransactions()">Refresh Transactions</button>
+        <button class="secondary" onclick="showManualTransaction()" style="background: #28a745;">Create Test Transaction</button>
+        <button class="secondary" onclick="window.location.href='/test-email-config.html'" style="background: #17a2b8;">Check Email Config</button>
+        
+        <div id="result" class="result"></div>
+        
+        <div class="preview">
+            <h3>What the customer will receive:</h3>
+            <ul>
+                <li><strong>Email:</strong> Professional HTML email with transaction details and QR code</li>
+                <li><strong>SMS:</strong> Text message with balance confirmation and link to view Reserve</li>
+                <li><strong>QR Code:</strong> Scannable code for quick balance check at checkout</li>
+            </ul>
+            
+            <div class="qr-preview">
+                <p>Sample QR Code (actual code will be personalized):</p>
+                <img id="qrPreview" src="" alt="QR Code Preview" style="max-width: 200px; display: none;">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        let searchTimeout;
+        
+        async function searchPatients() {
+            clearTimeout(searchTimeout);
+            const query = document.getElementById('patientSearch').value.trim();
+            const resultsDiv = document.getElementById('searchResults');
+            
+            if (query.length < 2) {
+                resultsDiv.style.display = 'none';
+                return;
+            }
+            
+            searchTimeout = setTimeout(async () => {
+                try {
+                    // Search for patients
+                    const { data: patients, error } = await supabase
+                        .from('master_patients')
+                        .select('id, first_name, last_name, email, phone')
+                        .or(`first_name.ilike.%${query}%,last_name.ilike.%${query}%,email.ilike.%${query}%,phone.ilike.%${query}%`)
+                        .order('last_name')
+                        .limit(10);
+                    
+                    if (error) throw error;
+                    
+                    if (!patients || patients.length === 0) {
+                        resultsDiv.innerHTML = '<div style="padding: 0.75rem; color: #666;">No patients found</div>';
+                    } else {
+                        resultsDiv.innerHTML = patients.map(p => `
+                            <div style="padding: 0.75rem; border-bottom: 1px solid #eee; cursor: pointer;" 
+                                 onclick="selectPatient('${p.id}', '${p.first_name}', '${p.last_name}', '${p.email || ''}', '${p.phone || ''}')"
+                                 onmouseover="this.style.background='#f0f0f0'" 
+                                 onmouseout="this.style.background='white'">
+                                <strong>${p.first_name} ${p.last_name}</strong><br>
+                                <small style="color: #666;">
+                                    ${p.email || 'No email'} | ${p.phone || 'No phone'}
+                                </small>
+                            </div>
+                        `).join('');
+                    }
+                    
+                    resultsDiv.style.display = 'block';
+                } catch (error) {
+                    console.error('Search error:', error);
+                    resultsDiv.innerHTML = '<div style="padding: 0.75rem; color: red;">Search error</div>';
+                    resultsDiv.style.display = 'block';
+                }
+            }, 300);
+        }
+        
+        function selectPatient(id, firstName, lastName, email, phone) {
+            document.getElementById('patientId').value = id;
+            document.getElementById('patientSearch').value = `${firstName} ${lastName}`;
+            document.getElementById('searchResults').style.display = 'none';
+            
+            // Show patient info
+            const infoDiv = document.getElementById('patientInfo');
+            document.getElementById('patientName').textContent = `${firstName} ${lastName}`;
+            document.getElementById('patientEmail').textContent = email || 'No email';
+            document.getElementById('patientPhone').textContent = phone || 'No phone';
+            infoDiv.style.display = 'block';
+            
+            // Load transactions for this patient
+            loadTransactions();
+        }
+        
+        async function loadTransactions() {
+            const patientId = document.getElementById('patientId').value;
+            const select = document.getElementById('transactionSelect');
+            
+            if (!patientId) {
+                select.innerHTML = '<option value="">Enter patient ID first</option>';
+                return;
+            }
+            
+            try {
+                // Get patient's wallet summary to find wallet ID
+                const { data: walletSummary } = await supabase
+                    .from('patient_wallet_summary')
+                    .select('wallet_id')
+                    .eq('patient_uuid', patientId)
+                    .single();
+                
+                let walletId;
+                
+                if (walletSummary && walletSummary.wallet_id) {
+                    walletId = walletSummary.wallet_id;
+                } else {
+                    // Try to get transactions directly by searching for patient ID in metadata
+                    select.innerHTML = '<option value="">Loading transactions differently...</option>';
+                    
+                    // Get all recent load transactions and filter
+                    const { data: allTx } = await supabase
+                        .from('wallet_transactions')
+                        .select('*')
+                        .eq('type', 'load')
+                        .order('created_at', { ascending: false })
+                        .limit(100);
+                    
+                    // Filter for this patient
+                    const transactions = allTx?.filter(tx => 
+                        tx.note?.includes(patientId) || 
+                        tx.external_ref?.includes(patientId)
+                    ) || [];
+                    
+                    if (transactions.length > 0) {
+                        select.innerHTML = '';
+                        transactions.slice(0, 10).forEach(tx => {
+                            const option = document.createElement('option');
+                            option.value = tx.id;
+                            const date = new Date(tx.created_at).toLocaleString();
+                            const amount = `$${(tx.amount_cents / 100).toFixed(2)}`;
+                            option.textContent = `${date} - ${amount} (${tx.bucket})`;
+                            select.appendChild(option);
+                        });
+                        return;
+                    } else {
+                        select.innerHTML = '<option value="">No transactions found for patient</option>';
+                        return;
+                    }
+                }
+                
+                // Get recent transactions
+                const { data: transactions, error } = await supabase
+                    .from('wallet_transactions')
+                    .select('*')
+                    .eq('wallet_id', walletId)
+                    .eq('type', 'load')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                select.innerHTML = '';
+                
+                if (!transactions || transactions.length === 0) {
+                    select.innerHTML = '<option value="">No transactions found</option>';
+                    return;
+                }
+                
+                transactions.forEach(tx => {
+                    const option = document.createElement('option');
+                    option.value = tx.id;
+                    const date = new Date(tx.created_at).toLocaleString();
+                    const amount = `$${(tx.amount_cents / 100).toFixed(2)}`;
+                    option.textContent = `${date} - ${amount} (${tx.bucket})`;
+                    select.appendChild(option);
+                });
+                
+            } catch (error) {
+                console.error('Error loading transactions:', error);
+                select.innerHTML = '<option value="">Error loading transactions</option>';
+            }
+        }
+        
+        async function sendTestNotification() {
+            const patientId = document.getElementById('patientId').value;
+            const transactionId = document.getElementById('transactionSelect').value;
+            const resultDiv = document.getElementById('result');
+            
+            if (!patientId || !transactionId) {
+                resultDiv.className = 'result error';
+                resultDiv.style.display = 'block';
+                resultDiv.innerHTML = 'Please select a patient and transaction';
+                return;
+            }
+            
+            resultDiv.className = 'result';
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = 'Sending notification...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/send-reserve-thank-you', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        patient_id: patientId,
+                        transaction_id: transactionId
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    resultDiv.className = 'result success';
+                    
+                    let html = '<h3>✅ Notification Sent Successfully!</h3>';
+                    html += '<h4>Results:</h4><ul>';
+                    
+                    result.notifications.forEach(n => {
+                        if (n.status === 'sent') {
+                            html += `<li>✓ ${n.type.toUpperCase()} sent to ${n.to}</li>`;
+                        } else {
+                            html += `<li>✗ ${n.type.toUpperCase()} failed: ${n.error}</li>`;
+                        }
+                    });
+                    
+                    html += '</ul>';
+                    resultDiv.innerHTML = html;
+                    
+                } else {
+                    throw new Error(result.error || 'Failed to send notification');
+                }
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `<h3>❌ Error</h3><p>${error.message}</p>`;
+            }
+        }
+        
+        // Generate sample QR code
+        async function generateSampleQR() {
+            // Skip external QR generation due to CSP restrictions
+            const preview = document.getElementById('qrPreview');
+            preview.style.display = 'none';
+            
+            // Update preview text
+            const qrPreviewDiv = document.querySelector('.qr-preview');
+            qrPreviewDiv.innerHTML = `
+                <p><strong>QR Code Features:</strong></p>
+                <ul style="text-align: left; max-width: 400px; margin: 0 auto;">
+                    <li>Personalized for each customer</li>
+                    <li>Contains link to their Reserve balance</li>
+                    <li>Can be scanned at checkout</li>
+                    <li>Styled in Be Well green (#3E5B3D)</li>
+                </ul>
+                <p style="color: #666; font-size: 0.9rem; margin-top: 1rem;">
+                    Actual QR code will be generated and attached to the email notification
+                </p>
+            `;
+        }
+        
+        async function showManualTransaction() {
+            const patientId = document.getElementById('patientId').value;
+            if (!patientId) {
+                alert('Please select a patient first');
+                return;
+            }
+            
+            const resultDiv = document.getElementById('result');
+            resultDiv.className = 'result';
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = 'Creating test transaction...';
+            
+            try {
+                // First try to get the most recent transaction from any wallet
+                const { data: recentTx, error } = await supabase
+                    .from('wallet_transactions')
+                    .select('id')
+                    .eq('type', 'load')
+                    .order('created_at', { ascending: false })
+                    .limit(1)
+                    .single();
+                
+                if (recentTx) {
+                    const select = document.getElementById('transactionSelect');
+                    select.innerHTML = `<option value="${recentTx.id}">Use most recent transaction in system (for testing)</option>`;
+                    
+                    resultDiv.className = 'result success';
+                    resultDiv.innerHTML = 'Using most recent transaction for testing. The notification will be sent to the selected patient.';
+                } else {
+                    // No transactions exist, create one
+                    console.log('No transactions found, creating test transaction...');
+                    
+                    const response = await fetch('/.netlify/functions/create-test-transaction', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ patient_id: patientId })
+                    });
+                    
+                    const result = await response.json();
+                    
+                    if (response.ok && result.success) {
+                        const select = document.getElementById('transactionSelect');
+                        select.innerHTML = `<option value="${result.transaction.id}">Test transaction - $${(result.transaction.amount_cents / 100).toFixed(2)} (just created)</option>`;
+                        
+                        resultDiv.className = 'result success';
+                        resultDiv.innerHTML = `✓ Created test transaction of $${(result.transaction.amount_cents / 100).toFixed(2)} for testing. You can now send the notification.`;
+                        
+                        // Also update patient info to show new balance
+                        const balanceDisplay = ` (Reserve Balance: $${(result.transaction.balance_after / 100).toFixed(2)})`;
+                        const nameElement = document.getElementById('patientName');
+                        if (!nameElement.textContent.includes('Reserve Balance')) {
+                            nameElement.textContent += balanceDisplay;
+                        }
+                    } else {
+                        throw new Error(result.error || 'Failed to create test transaction');
+                    }
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `Error: ${error.message}`;
+            }
+        }
+        
+        // Load patient info when ID is entered manually
+        async function loadPatientInfo() {
+            const patientId = document.getElementById('patientId').value;
+            if (!patientId) return;
+            
+            try {
+                const { data: patient, error } = await supabase
+                    .from('master_patients')
+                    .select('first_name, last_name, email, phone')
+                    .eq('id', patientId)
+                    .single();
+                
+                if (patient) {
+                    const infoDiv = document.getElementById('patientInfo');
+                    document.getElementById('patientName').textContent = `${patient.first_name} ${patient.last_name}`;
+                    document.getElementById('patientEmail').textContent = patient.email || 'No email';
+                    document.getElementById('patientPhone').textContent = patient.phone || 'No phone';
+                    infoDiv.style.display = 'block';
+                }
+            } catch (error) {
+                console.error('Error loading patient info:', error);
+            }
+        }
+        
+        // Load on init
+        document.addEventListener('DOMContentLoaded', () => {
+            loadTransactions();
+            generateSampleQR();
+            loadPatientInfo(); // Load info for default patient ID
+        });
+        
+        // Reload when patient ID changes
+        document.getElementById('patientId').addEventListener('change', () => {
+            loadTransactions();
+            loadPatientInfo();
+        });
+    </script>
+</body>
+</html>

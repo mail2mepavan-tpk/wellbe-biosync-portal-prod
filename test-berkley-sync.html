@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Berkley Sync</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f0f0f0;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        .local {
+            background: #e3f2fd;
+        }
+        .cloud {
+            background: #f3e5f5;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .error {
+            color: #f44336;
+            background: #ffebee;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .success {
+            color: #4CAF50;
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .patient {
+            padding: 10px;
+            margin: 5px 0;
+            background: white;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Berkley Check-in Sync Diagnostic</h1>
+        
+        <div class="controls">
+            <button onclick="checkLocalStorage()">Check Local Storage</button>
+            <button onclick="checkCloudData()">Check Cloud Data</button>
+            <button onclick="testCheckin()">Test Manual Check-in</button>
+            <button onclick="clearBerkleyData()">Clear Berkley Data</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const resultsDiv = document.getElementById('results');
+        const today = new Date().toISOString().split('T')[0];
+        
+        function log(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = type;
+            div.innerHTML = message;
+            resultsDiv.appendChild(div);
+        }
+        
+        function clearResults() {
+            resultsDiv.innerHTML = '';
+        }
+        
+        async function checkLocalStorage() {
+            clearResults();
+            log('<h3>Local Storage Check for Berkley</h3>', 'section local');
+            
+            // Check all localStorage keys
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const berkleyCheckins = allCheckins.filter(c => c.location === 'Berkley');
+            const todayBerkley = berkleyCheckins.filter(c => c.dateIn === today || c.date_in === today);
+            
+            log(`Total check-ins in localStorage: ${allCheckins.length}`);
+            log(`Berkley check-ins (all time): ${berkleyCheckins.length}`);
+            log(`Berkley check-ins today: ${todayBerkley.length}`);
+            
+            if (todayBerkley.length > 0) {
+                log('<h4>Today\'s Berkley Check-ins in Local Storage:</h4>');
+                todayBerkley.forEach(checkin => {
+                    log(`<div class="patient">
+                        <strong>${checkin.name || checkin.patient_name}</strong> - 
+                        ${checkin.timeIn || checkin.time_in || checkin.check_in_time} - 
+                        ${checkin.reason || checkin.service1 || ''} 
+                        ${checkin.subReason || checkin.service2 ? '+ ' + (checkin.subReason || checkin.service2) : ''}
+                        <br>ID: ${checkin.id}
+                        <br>Status: ${checkin.status}
+                    </div>`);
+                });
+            }
+            
+            // Check for broadcast messages
+            const broadcasts = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.startsWith('broadcast_')) {
+                    try {
+                        const data = JSON.parse(localStorage.getItem(key));
+                        if (data.location === 'Berkley') {
+                            broadcasts.push(data);
+                        }
+                    } catch (e) {}
+                }
+            }
+            
+            if (broadcasts.length > 0) {
+                log(`<h4>Found ${broadcasts.length} Berkley broadcast messages</h4>`);
+            }
+        }
+        
+        async function checkCloudData() {
+            clearResults();
+            log('<h3>Cloud Data Check for Berkley</h3>', 'section cloud');
+            
+            try {
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=Berkley`);
+                const data = await response.json();
+                
+                if (data.success && data.checkins) {
+                    log(`<div class="success">Cloud returned ${data.checkins.length} Berkley check-ins for today</div>`);
+                    
+                    if (data.checkins.length > 0) {
+                        log('<h4>Berkley Check-ins in Cloud:</h4>');
+                        data.checkins.forEach(checkin => {
+                            log(`<div class="patient">
+                                <strong>${checkin.name || checkin.patient_name}</strong> - 
+                                ${checkin.timeIn || checkin.time_in || checkin.check_in_time} - 
+                                ${checkin.reason || checkin.service1 || ''} 
+                                ${checkin.subReason || checkin.service2 ? '+ ' + (checkin.subReason || checkin.service2) : ''}
+                                <br>ID: ${checkin.id}
+                                <br>Status: ${checkin.status}
+                                <br>Timestamp: ${new Date(checkin.timestamp).toLocaleTimeString()}
+                            </div>`);
+                        });
+                    }
+                } else {
+                    log(`<div class="error">Cloud sync failed: ${data.error || 'Unknown error'}</div>`);
+                }
+            } catch (error) {
+                log(`<div class="error">Network error: ${error.message}</div>`);
+            }
+        }
+        
+        async function testCheckin() {
+            clearResults();
+            log('<h3>Testing Manual Berkley Check-in</h3>', 'section');
+            
+            const testCheckin = {
+                id: Date.now().toString(),
+                name: 'TEST PATIENT ' + new Date().toLocaleTimeString(),
+                patient_name: 'TEST PATIENT ' + new Date().toLocaleTimeString(),
+                phone: '248-555-0000',
+                firstVisit: 'NO',
+                reason: 'Test Service',
+                subReason: '',
+                dateIn: today,
+                date_in: today,
+                timeIn: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true 
+                }),
+                check_in_time: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true 
+                }),
+                source: 'Test',
+                location: 'Berkley',
+                status: 'waiting',
+                timestamp: new Date().toISOString()
+            };
+            
+            // Save to localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(testCheckin);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            log('<div class="success">Saved test check-in to localStorage</div>');
+            
+            // Try to sync to cloud
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(testCheckin)
+                });
+                
+                const result = await response.json();
+                if (result.success) {
+                    log('<div class="success">Successfully synced test check-in to cloud</div>');
+                    log(`<pre>${JSON.stringify(result, null, 2)}</pre>`);
+                } else {
+                    log(`<div class="error">Cloud sync failed: ${result.error || 'Unknown error'}</div>`);
+                }
+            } catch (error) {
+                log(`<div class="error">Network error during sync: ${error.message}</div>`);
+            }
+            
+            // Broadcast
+            const broadcastKey = `broadcast_${Date.now()}_test`;
+            localStorage.setItem(broadcastKey, JSON.stringify({
+                type: 'checkin_add',
+                data: testCheckin,
+                timestamp: new Date().toISOString(),
+                location: 'Berkley'
+            }));
+            log('<div class="success">Created broadcast message</div>');
+            
+            setTimeout(() => {
+                localStorage.removeItem(broadcastKey);
+            }, 30000);
+        }
+        
+        function clearBerkleyData() {
+            if (!confirm('This will clear all Berkley check-ins from localStorage. Continue?')) {
+                return;
+            }
+            
+            clearResults();
+            log('<h3>Clearing Berkley Data</h3>', 'section');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const filtered = allCheckins.filter(c => c.location !== 'Berkley');
+            const removed = allCheckins.length - filtered.length;
+            
+            localStorage.setItem('allCheckins', JSON.stringify(filtered));
+            log(`<div class="success">Removed ${removed} Berkley check-ins from localStorage</div>`);
+            
+            // Clear broadcasts
+            let broadcastsCleared = 0;
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.startsWith('broadcast_')) {
+                    try {
+                        const data = JSON.parse(localStorage.getItem(key));
+                        if (data.location === 'Berkley') {
+                            keysToRemove.push(key);
+                            broadcastsCleared++;
+                        }
+                    } catch (e) {}
+                }
+            }
+            
+            keysToRemove.forEach(key => localStorage.removeItem(key));
+            if (broadcastsCleared > 0) {
+                log(`<div class="success">Cleared ${broadcastsCleared} Berkley broadcast messages</div>`);
+            }
+        }
+        
+        // Check on load
+        checkLocalStorage();
+    </script>
+</body>
+</html>

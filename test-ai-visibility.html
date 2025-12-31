@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Visibility Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .test-container {
+            background: #f5f5f5;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .report-section {
+            background: white;
+            padding: 20px;
+            margin: 10px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .ai-section {
+            background: #f0f4ff;
+            border: 2px solid #667eea;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+        .debug-info {
+            background: #e0e0e0;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            margin: 10px 0;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        .success {
+            color: #22c55e;
+            font-weight: bold;
+        }
+        .error {
+            color: #ef4444;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>AI Content Visibility Test</h1>
+    
+    <div class="test-container">
+        <h2>Test Controls</h2>
+        <button onclick="fetchReport()">Fetch Ben Meldrum's Report</button>
+        <button onclick="testAIInsertion()">Test AI Section Insertion</button>
+        <button onclick="checkVisibility()">Check Visibility Issues</button>
+        <button onclick="clearAndRebuild()">Clear and Rebuild Report</button>
+    </div>
+
+    <div class="test-container">
+        <h2>Report Content</h2>
+        <div id="reportContent" class="report-section">
+            <p>Report will appear here...</p>
+        </div>
+    </div>
+
+    <div class="test-container">
+        <h2>Debug Information</h2>
+        <div id="debugInfo" class="debug-info">Debug info will appear here...</div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+
+        let currentReportId = null;
+        let originalHTML = '';
+
+        async function fetchReport() {
+            const debug = document.getElementById('debugInfo');
+            const content = document.getElementById('reportContent');
+            
+            debug.innerHTML = 'Fetching Ben Meldrum\'s report...';
+            
+            try {
+                // Find Ben Meldrum's report
+                const { data: reports, error } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*')
+                    .ilike('patient_name', '%Ben Meldrum%')
+                    .order('created_at', { ascending: false })
+                    .limit(1);
+
+                if (error) throw error;
+                if (!reports || reports.length === 0) {
+                    throw new Error('No report found for Ben Meldrum');
+                }
+
+                const report = reports[0];
+                currentReportId = report.id;
+                originalHTML = report.report_html;
+                
+                content.innerHTML = report.report_html;
+                
+                // Debug info
+                debug.innerHTML = `<span class="success">✓ Report fetched successfully!</span>
+Report ID: ${report.id}
+Created: ${new Date(report.created_at).toLocaleString()}
+HTML Length: ${report.report_html.length} characters
+Practitioner Notes: ${report.practitioner_notes ? report.practitioner_notes.length + ' chars' : 'None'}
+
+Checking for AI markers:
+- AI_INSERTION_POINT: ${report.report_html.includes('<!-- AI_INSERTION_POINT -->') ? '✓ Found' : '✗ Not found'}
+- ai-clinical-section: ${report.report_html.includes('ai-clinical-section') ? '✓ Found' : '✗ Not found'}
+- Purple separator: ${report.report_html.includes('border-top: 3px solid #667eea') ? '✓ Found' : '✗ Not found'}`;
+
+                // Check for hidden elements
+                checkVisibility();
+                
+            } catch (error) {
+                debug.innerHTML = `<span class="error">✗ Error: ${error.message}</span>`;
+                console.error('Error:', error);
+            }
+        }
+
+        function testAIInsertion() {
+            const debug = document.getElementById('debugInfo');
+            const content = document.getElementById('reportContent');
+            
+            if (!currentReportId) {
+                debug.innerHTML = '<span class="error">Please fetch a report first!</span>';
+                return;
+            }
+            
+            // Create a test AI section with very obvious styling
+            const testSection = `
+<!-- AI Generated Section Test -->
+<div style="margin: 30px 0; padding: 30px; background: #ffff00; border: 5px solid #ff0000; position: relative; z-index: 9999;">
+    <h2 style="color: #ff0000; font-size: 24px; margin-bottom: 20px;">🚨 TEST AI SECTION - SHOULD BE VERY VISIBLE 🚨</h2>
+    <p style="color: #000; font-size: 18px; font-weight: bold;">If you can see this bright yellow box with red border, the AI section insertion is working!</p>
+    <p style="color: #000;">This section was inserted at: ${new Date().toLocaleString()}</p>
+    <ul style="color: #000;">
+        <li>Background: Bright Yellow (#ffff00)</li>
+        <li>Border: 5px solid red</li>
+        <li>Z-index: 9999 (should be on top)</li>
+        <li>Large padding and margins</li>
+    </ul>
+</div>
+<!-- End AI Generated Section Test -->`;
+
+            // Try to insert at AI_INSERTION_POINT
+            let newHTML = content.innerHTML;
+            if (newHTML.includes('<!-- AI_INSERTION_POINT -->')) {
+                newHTML = newHTML.replace('<!-- AI_INSERTION_POINT -->', testSection + '\n<!-- AI_INSERTION_POINT -->');
+                content.innerHTML = newHTML;
+                debug.innerHTML = '<span class="success">✓ Test section inserted at AI_INSERTION_POINT</span>';
+            } else {
+                // Insert before confidential notice
+                const insertBefore = '<div class="confidential-notice">';
+                if (newHTML.includes(insertBefore)) {
+                    newHTML = newHTML.replace(insertBefore, testSection + '\n' + insertBefore);
+                    content.innerHTML = newHTML;
+                    debug.innerHTML = '<span class="success">✓ Test section inserted before confidential notice</span>';
+                } else {
+                    debug.innerHTML = '<span class="error">✗ Could not find insertion point!</span>';
+                }
+            }
+        }
+
+        function checkVisibility() {
+            const debug = document.getElementById('debugInfo');
+            const content = document.getElementById('reportContent');
+            
+            // Get all elements in the report
+            const allElements = content.querySelectorAll('*');
+            let hiddenCount = 0;
+            let cssIssues = [];
+            
+            allElements.forEach(el => {
+                const style = window.getComputedStyle(el);
+                if (style.display === 'none') {
+                    hiddenCount++;
+                    cssIssues.push(`Element hidden by display:none - ${el.tagName} ${el.className || ''}`);
+                }
+                if (style.visibility === 'hidden') {
+                    hiddenCount++;
+                    cssIssues.push(`Element hidden by visibility:hidden - ${el.tagName} ${el.className || ''}`);
+                }
+                if (parseFloat(style.opacity) === 0) {
+                    hiddenCount++;
+                    cssIssues.push(`Element hidden by opacity:0 - ${el.tagName} ${el.className || ''}`);
+                }
+            });
+            
+            // Check for AI sections specifically
+            const aiSections = content.querySelectorAll('.ai-clinical-section, [class*="ai-"], [id*="ai-"]');
+            
+            debug.innerHTML += `\n\nVisibility Check:
+Total elements: ${allElements.length}
+Hidden elements: ${hiddenCount}
+AI-related elements found: ${aiSections.length}
+
+${cssIssues.length > 0 ? 'CSS Issues:\n' + cssIssues.join('\n') : 'No CSS visibility issues found'}
+
+Report container styles:
+- Display: ${window.getComputedStyle(content).display}
+- Visibility: ${window.getComputedStyle(content).visibility}
+- Opacity: ${window.getComputedStyle(content).opacity}
+- Overflow: ${window.getComputedStyle(content).overflow}`;
+        }
+
+        async function clearAndRebuild() {
+            const debug = document.getElementById('debugInfo');
+            const content = document.getElementById('reportContent');
+            
+            if (!currentReportId || !originalHTML) {
+                debug.innerHTML = '<span class="error">Please fetch a report first!</span>';
+                return;
+            }
+            
+            // Create a minimal report structure with AI section
+            const rebuiltHTML = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>BioSync Report - Ben Meldrum</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .report-container { max-width: 800px; margin: 0 auto; }
+        .ai-section { background: #e6f3ff; border: 2px solid #0066cc; padding: 20px; margin: 20px 0; }
+    </style>
+</head>
+<body>
+    <div class="report-container">
+        <h1>BioSync Report</h1>
+        <p>Patient: Ben Meldrum</p>
+        
+        <h2>Original Report Content</h2>
+        <p>This is the original report content area.</p>
+        
+        <!-- AI_INSERTION_POINT -->
+        <div class="ai-section">
+            <h2 style="color: #0066cc;">AI Clinical Analysis Section</h2>
+            <p><strong>This is a test AI section that should be clearly visible!</strong></p>
+            <ul>
+                <li>Light blue background (#e6f3ff)</li>
+                <li>Blue border (2px solid #0066cc)</li>
+                <li>20px padding and margin</li>
+            </ul>
+            <p>If you can see this section, the AI content is displaying correctly.</p>
+        </div>
+        
+        <div style="margin-top: 30px; padding: 10px; background: #f0f0f0;">
+            <p>End of report</p>
+        </div>
+    </div>
+</body>
+</html>`;
+            
+            content.innerHTML = rebuiltHTML;
+            
+            // Also update in database for testing
+            try {
+                const { error } = await supabaseClient
+                    .from('biosync_reports')
+                    .update({ report_html: rebuiltHTML })
+                    .eq('id', currentReportId);
+                
+                if (error) throw error;
+                
+                debug.innerHTML = '<span class="success">✓ Report rebuilt with test AI section and saved to database!</span>';
+            } catch (error) {
+                debug.innerHTML = `<span class="error">✗ Error saving: ${error.message}</span>`;
+            }
+        }
+    </script>
+</body>
+</html>

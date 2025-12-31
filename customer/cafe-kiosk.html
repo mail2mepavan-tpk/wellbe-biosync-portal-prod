@@ -1,0 +1,4372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Café Ordering Kiosk - Be Well LifeStyle Centers</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="/customer/cafe-kiosk-config.js"></script>
+    <script src="https://js.stripe.com/v3/"></script>
+    <!-- Stripe Test Mode Configuration -->
+    <script src="../js/stripe-test-mode.js"></script>
+    <script src="https://js.stripe.com/terminal/v1/"></script>
+    <!-- Supabase for Reserve Name Lookup -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Star Micronics Thermal Printer Integration -->
+    <script src="../js/star-webprnt-loader.js"></script>
+    <script src="../js/star-thermal-printer.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+            touch-action: manipulation;
+        }
+
+        .kiosk-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .header {
+            background: white;
+            padding: 20px 30px;
+            border-radius: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .logo {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .location-selector {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .location-btn {
+            padding: 8px 16px;
+            border: 2px solid #667eea;
+            border-radius: 10px;
+            background: white;
+            color: #667eea;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-decoration: none;
+            font-size: 0.9rem;
+        }
+
+        .location-btn:hover {
+            background: #667eea;
+            color: white;
+            transform: translateY(-1px);
+        }
+
+        .location-btn.active {
+            background: #667eea;
+            color: white;
+        }
+
+        .cart-summary {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .cart-badge {
+            background: #f39c12;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 15px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .cart-badge:hover {
+            background: #d68910;
+            transform: scale(1.05);
+        }
+
+        .main-content {
+            display: flex;
+            gap: 20px;
+            flex: 1;
+            height: calc(100vh - 140px);
+        }
+
+        .menu-section {
+            flex: 2;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            overflow-y: auto;
+        }
+
+        .categories {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .category-section {
+            cursor: pointer;
+            transition: all 0.3s ease;
+            touch-action: manipulation;
+        }
+
+        .category-header {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            padding: 15px 20px;
+            border-radius: 15px;
+            background: #f8f9fa;
+            border: 2px solid transparent;
+            transition: all 0.3s ease;
+        }
+
+        .category-section:hover .category-header {
+            background: rgba(102, 126, 234, 0.1);
+            border-color: #667eea;
+            transform: translateY(-2px);
+        }
+
+        .category-section.active .category-header {
+            background: #667eea;
+            border-color: #667eea;
+            color: white;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+        }
+
+        .category-header i {
+            font-size: 2rem;
+            color: #667eea;
+            transition: color 0.3s ease;
+        }
+
+        .category-section.active .category-header i {
+            color: white;
+        }
+
+        .category-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: #333;
+            text-align: center;
+            transition: color 0.3s ease;
+        }
+
+        .category-section.active .category-title {
+            color: white;
+        }
+
+        .menu-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 20px;
+        }
+
+        .menu-item {
+            background: #f8f9fa;
+            border-radius: 15px;
+            padding: 20px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border: 3px solid transparent;
+            touch-action: manipulation;
+        }
+
+        .menu-item:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+            border-color: #667eea;
+        }
+
+        .item-image {
+            width: 100%;
+            height: 150px;
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            border-radius: 10px;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 3rem;
+        }
+
+        .item-name {
+            font-size: 1.3rem;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 8px;
+        }
+
+        .item-description {
+            color: #666;
+            font-size: 0.95rem;
+            margin-bottom: 15px;
+            line-height: 1.4;
+        }
+
+        .item-price {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #667eea;
+            text-align: center;
+        }
+
+        .cart-section {
+            flex: 1;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .cart-header {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .cart-items {
+            flex: 1;
+            overflow-y: auto;
+            margin-bottom: 20px;
+        }
+
+        .cart-item {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .cart-item-info {
+            flex: 1;
+        }
+
+        .cart-item-name {
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 5px;
+        }
+
+        .cart-item-modifiers {
+            font-size: 0.85rem;
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .cart-item-price {
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .quantity-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-left: 15px;
+        }
+
+        .quantity-btn {
+            width: 40px;
+            height: 40px;
+            border: none;
+            border-radius: 50%;
+            background: #667eea;
+            color: white;
+            font-size: 1.2rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            touch-action: manipulation;
+        }
+
+        .quantity-btn:hover {
+            background: #5a67d8;
+            transform: scale(1.1);
+        }
+
+        .quantity-display {
+            font-size: 1.1rem;
+            font-weight: bold;
+            color: #333;
+            min-width: 30px;
+            text-align: center;
+        }
+
+        .cart-totals {
+            border-top: 2px solid #eee;
+            padding-top: 20px;
+            margin-top: auto;
+        }
+
+        .total-line {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 1.1rem;
+        }
+
+        .total-line.grand-total {
+            font-size: 1.4rem;
+            font-weight: bold;
+            color: #333;
+            border-top: 1px solid #ddd;
+            padding-top: 10px;
+            margin-top: 10px;
+        }
+
+        .checkout-btn {
+            width: 100%;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 15px;
+            font-size: 1.3rem;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 20px;
+            transition: all 0.3s ease;
+            touch-action: manipulation;
+        }
+
+        .checkout-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(102, 126, 234, 0.3);
+        }
+
+        .checkout-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .empty-cart {
+            text-align: center;
+            color: #999;
+            font-style: italic;
+            padding: 40px 20px;
+        }
+
+        /* Modal Styles */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal.show {
+            display: flex;
+        }
+
+        .modal-content {
+            background: white;
+            width: 900px;
+            max-width: 95%;
+            margin: 20px auto;
+            border-radius: 20px;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.4);
+            animation: slideUp 0.3s ease-out;
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .modal-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 25px 30px;
+            border-radius: 20px 20px 0 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .modal-header h3 {
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 2rem;
+            cursor: pointer;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+
+        .close-btn:hover {
+            background: rgba(255,255,255,0.2);
+        }
+
+        .modal-body {
+            padding: 30px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .payment-methods {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .payment-method {
+            padding: 20px;
+            border: 3px solid #eee;
+            border-radius: 15px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            background: #f8f9fa;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .payment-method:hover,
+        .payment-method.selected {
+            border-color: #667eea;
+            background: #f0f4ff;
+            transform: translateY(-2px);
+        }
+
+        .payment-method i {
+            font-size: 2.5rem;
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+
+        .payment-method .method-name {
+            font-weight: bold;
+            color: #333;
+        }
+
+        /* iPad and Mobile Responsive Design */
+        @media (max-width: 1024px) {
+            .kiosk-container {
+                padding: 15px;
+                height: 100vh;
+                max-height: 100vh;
+                overflow: hidden;
+            }
+            
+            .header {
+                padding: 15px 20px;
+                margin-bottom: 15px;
+                flex-wrap: wrap;
+                gap: 15px;
+            }
+            
+            .logo {
+                font-size: 2rem;
+            }
+            
+            .location-btn {
+                padding: 12px 20px;
+                font-size: 1rem;
+                min-height: 48px;
+                min-width: 80px;
+            }
+            
+            .cart-badge {
+                padding: 12px 16px;
+                font-size: 1.1rem;
+                min-height: 48px;
+            }
+            
+            .main-content {
+                flex-direction: column;
+                gap: 0;
+                height: calc(100vh - 140px);
+                overflow: hidden;
+            }
+            
+            .menu-section {
+                flex: 1;
+                padding: 20px;
+                margin-bottom: 0;
+                border-radius: 15px 15px 0 0;
+                overflow-y: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+            
+            .categories {
+                gap: 10px;
+                margin-bottom: 20px;
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+            
+            .category-header {
+                padding: 15px 12px;
+                min-height: 80px;
+                min-width: 120px;
+            }
+            
+            .category-header i {
+                font-size: 1.8rem;
+            }
+            
+            .category-title {
+                font-size: 0.9rem;
+            }
+            
+            .menu-grid {
+                grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+                gap: 15px;
+            }
+            
+            .menu-item {
+                padding: 15px;
+                border-radius: 12px;
+                min-height: 200px;
+            }
+            
+            .item-image {
+                height: 120px;
+                margin-bottom: 12px;
+                font-size: 2.5rem;
+            }
+            
+            .item-name {
+                font-size: 1.2rem;
+                margin-bottom: 6px;
+            }
+            
+            .item-description {
+                font-size: 0.9rem;
+                margin-bottom: 12px;
+            }
+            
+            .item-price {
+                font-size: 1.3rem;
+            }
+            
+            .cart-section {
+                position: fixed;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                height: 300px;
+                border-radius: 15px 15px 0 0;
+                z-index: 100;
+                padding: 20px;
+                background: white;
+                box-shadow: 0 -10px 30px rgba(0,0,0,0.15);
+                transform: translateY(250px);
+                transition: transform 0.3s ease;
+            }
+            
+            .cart-section.expanded {
+                transform: translateY(0);
+            }
+            
+            .cart-header {
+                font-size: 1.3rem;
+                margin-bottom: 15px;
+                cursor: pointer;
+                position: relative;
+            }
+            
+            .cart-header::after {
+                content: '\f077';
+                font-family: 'Font Awesome 6 Free';
+                font-weight: 900;
+                position: absolute;
+                right: 0;
+                transition: transform 0.3s ease;
+            }
+            
+            .cart-section:not(.expanded) .cart-header::after {
+                transform: rotate(180deg);
+            }
+            
+            .cart-items {
+                max-height: 120px;
+                margin-bottom: 15px;
+            }
+            
+            .cart-item {
+                padding: 12px;
+                margin-bottom: 10px;
+                border-radius: 8px;
+            }
+            
+            .cart-item-name {
+                font-size: 0.95rem;
+            }
+            
+            .cart-item-modifiers {
+                font-size: 0.8rem;
+            }
+            
+            .quantity-controls {
+                gap: 8px;
+            }
+            
+            .quantity-btn {
+                width: 36px;
+                height: 36px;
+                font-size: 1.1rem;
+            }
+            
+            .checkout-btn {
+                padding: 16px;
+                font-size: 1.2rem;
+                min-height: 60px;
+            }
+        }
+        
+        @media (max-width: 768px) {
+            .header {
+                flex-direction: column;
+                text-align: center;
+                padding: 12px;
+            }
+            
+            .location-selector {
+                order: 2;
+                width: 100%;
+                justify-content: space-around;
+            }
+            
+            .cart-summary {
+                order: 1;
+                width: 100%;
+                justify-content: center;
+                margin-bottom: 10px;
+            }
+            
+            .menu-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .categories {
+                grid-template-columns: repeat(3, 1fr);
+                gap: 8px;
+            }
+            
+            .category-header {
+                padding: 10px 8px;
+                min-height: 70px;
+                min-width: 100px;
+            }
+            
+            .category-header i {
+                font-size: 1.5rem;
+            }
+            
+            .category-title {
+                font-size: 0.8rem;
+            }
+            
+            .modal-content {
+                width: 95%;
+                margin: 10px;
+                max-height: 95vh;
+            }
+            
+            .modal-header {
+                padding: 20px;
+            }
+            
+            .modal-body {
+                padding: 20px;
+            }
+            
+            .payment-methods {
+                grid-template-columns: 1fr;
+                gap: 15px;
+            }
+            
+            .payment-method {
+                padding: 15px;
+            }
+        }
+        
+        /* Touch Targets for Accessibility */
+        @media (pointer: coarse) {
+            .menu-item {
+                min-height: 220px;
+                cursor: pointer;
+                -webkit-tap-highlight-color: transparent;
+            }
+            
+            .category-section {
+                -webkit-tap-highlight-color: transparent;
+            }
+            
+            .location-btn,
+            .cart-badge,
+            .checkout-btn,
+            .quantity-btn {
+                -webkit-tap-highlight-color: transparent;
+                min-height: 48px;
+            }
+            
+            .simple-option {
+                min-height: 60px;
+                -webkit-tap-highlight-color: transparent;
+            }
+            
+            .payment-method {
+                min-height: 70px;
+                -webkit-tap-highlight-color: transparent;
+            }
+        }
+
+        /* Toast Notifications */
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            background: #28a745;
+            color: white;
+            padding: 1rem 1.5rem;
+            border-radius: 12px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+            display: none;
+            z-index: 1001;
+            font-size: 1rem;
+            font-weight: 500;
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        .toast.warning {
+            background: #f39c12;
+        }
+
+        .toast.error {
+            background: #dc3545;
+        }
+
+        .toast.info {
+            background: #17a2b8;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+            color: #667eea;
+        }
+
+        .error {
+            background: #fee;
+            color: #dc2626;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 10px 0;
+            display: none;
+        }
+
+        .success {
+            background: #f0fdf4;
+            color: #16a34a;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 10px 0;
+            display: none;
+        }
+
+        .sold-out-badge {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #ef4444;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 15px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            z-index: 2;
+        }
+
+        .menu-item {
+            position: relative;
+        }
+
+        /* Simple Add-ons and Extras Styling */
+        .simple-option {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 15px 20px;
+            background: white;
+            border: 2px solid #e9ecef;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            user-select: none;
+        }
+
+        .simple-option:hover {
+            border-color: #667eea;
+            background: #f8f9ff;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.15);
+        }
+
+        .simple-check {
+            width: 24px;
+            height: 24px;
+            border: 2px solid #ddd;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: white;
+            transition: all 0.3s ease;
+        }
+
+        .simple-check i {
+            color: white;
+            font-size: 14px;
+            display: none;
+        }
+
+        .simple-option.selected .simple-check {
+            background: #28a745;
+            border-color: #28a745;
+        }
+
+        .simple-option.selected .simple-check i {
+            display: block;
+        }
+
+        /* Terminal Status Styles */
+        .terminal-status {
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-weight: 600;
+            text-align: center;
+            margin: 15px 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .terminal-status.connected {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .terminal-status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .terminal-status.processing {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+
+        /* Payment Method Selection Styles */
+        .payment-method {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 20px;
+            border: 2px solid #e9ecef;
+            border-radius: 12px;
+            margin-bottom: 15px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        .payment-method:hover {
+            border-color: #667eea;
+            background: #f8f9ff;
+        }
+
+        .payment-method.selected {
+            border-color: #667eea;
+            background: #f8f9ff;
+        }
+
+        .payment-method i {
+            font-size: 1.5rem;
+            color: #667eea;
+            width: 30px;
+            text-align: center;
+        }
+
+        .payment-method .method-info {
+            flex: 1;
+        }
+
+        .payment-method .method-name {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 5px;
+        }
+
+        .payment-method .method-desc {
+            font-size: 0.9rem;
+            color: #666;
+        }
+
+        .payment-method .method-check {
+            width: 24px;
+            height: 24px;
+            border: 2px solid #ddd;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: white;
+        }
+
+        .payment-method.selected .method-check {
+            background: #667eea;
+            border-color: #667eea;
+            color: white;
+        }
+
+        .payment-method .method-check i {
+            font-size: 0.8rem;
+            display: none;
+        }
+
+        .payment-method.selected .method-check i {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div class="kiosk-container">
+        <!-- Header -->
+        <div class="header">
+            <div class="logo">
+                <i class="fas fa-coffee"></i> Be Well Café
+            </div>
+            <!-- Location selector removed - location is set via URL parameter -->
+            <div class="cart-summary">
+                <div class="cart-badge" onclick="toggleCart()">
+                    <i class="fas fa-shopping-cart"></i>
+                    <span id="cartCount">0</span> items - $<span id="cartTotal">0.00</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <!-- Menu Section -->
+            <div class="menu-section">
+                <div class="categories" id="categories">
+                    <!-- Categories will be loaded here -->
+                </div>
+                
+                <div class="loading" id="menuLoading">
+                    <i class="fas fa-spinner fa-spin fa-2x"></i>
+                    <p>Loading menu...</p>
+                </div>
+                
+                <div class="error" id="menuError"></div>
+                
+                <div class="menu-grid" id="menuGrid">
+                    <!-- Menu items will be loaded here -->
+                </div>
+            </div>
+
+            <!-- Cart Section -->
+            <div class="cart-section">
+                <div class="cart-header">
+                    <i class="fas fa-shopping-cart"></i>
+                    Your Order
+                </div>
+                
+                <div class="cart-items" id="cartItems">
+                    <div class="empty-cart">
+                        <i class="fas fa-coffee" style="font-size: 3rem; color: #ddd; margin-bottom: 15px;"></i>
+                        <p>Your cart is empty</p>
+                        <p>Select items from the menu to get started!</p>
+                    </div>
+                </div>
+                
+                <div class="cart-totals" id="cartTotals" style="display: none;">
+                    <div class="total-line">
+                        <span>Subtotal:</span>
+                        <span id="subtotalAmount">$0.00</span>
+                    </div>
+                    <div class="total-line">
+                        <span>Tax (8.25%):</span>
+                        <span id="taxAmount">$0.00</span>
+                    </div>
+                    <div class="total-line grand-total">
+                        <span>Total:</span>
+                        <span id="totalAmount">$0.00</span>
+                    </div>
+                </div>
+                
+                <button class="checkout-btn" id="checkoutBtn" onclick="startCheckout()" disabled>
+                    <i class="fas fa-credit-card"></i> Checkout
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modifier Modal -->
+    <div class="modal" id="modifierModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="modalTitle">
+                    <i class="fas fa-sliders-h"></i>
+                    Customize Your Order
+                </h3>
+                <button class="close-btn" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="modalBody">
+                <!-- Modifier content will be loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast"></div>
+
+    <!-- Customer Name Modal -->
+    <div class="modal" id="customerNameModal">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header">
+                <h3>
+                    <i class="fas fa-user"></i>
+                    Enter Your Name
+                </h3>
+                <button class="close-btn" onclick="cancelNameEntry()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 40px 30px;">
+                <p style="text-align: center; color: #666; margin-bottom: 30px; font-size: 1.1rem;">
+                    Please enter a name for your order
+                </p>
+                
+                <input type="text" 
+                       id="customerNameInput" 
+                       placeholder="Enter name (e.g., John, Mary, Table 5)"
+                       style="width: 100%; padding: 15px 20px; font-size: 1.2rem; border: 2px solid #e9ecef; border-radius: 10px; text-align: center; margin-bottom: 20px;"
+                       maxlength="50"
+                       autocomplete="off">
+                
+                <div style="display: flex; gap: 15px;">
+                    <button onclick="skipCustomerName()" 
+                            style="flex: 1; padding: 15px; background: #6c757d; color: white; border: none; border-radius: 10px; font-size: 1.1rem; cursor: pointer;">
+                        Skip
+                    </button>
+                    <button onclick="submitCustomerName()" 
+                            id="submitNameBtn"
+                            style="flex: 2; padding: 15px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 10px; font-size: 1.1rem; cursor: pointer;">
+                        Continue to Payment
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Checkout Modal -->
+    <div class="modal" id="checkoutModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>
+                    <i class="fas fa-credit-card"></i>
+                    Complete Your Order
+                </h3>
+                <button class="close-btn" onclick="closeCheckoutModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="payment-methods" id="paymentMethods">
+                    <h4 style="margin-bottom: 20px; color: #333; text-align: center;">Choose Payment Method</h4>
+                    
+                    <div class="payment-method" onclick="selectPaymentMethod('terminal')" id="terminalMethod">
+                        <i class="fas fa-credit-card"></i>
+                        <div class="method-info">
+                            <div class="method-name">Terminal Payment</div>
+                            <div class="method-desc">Insert, tap, or swipe card on terminal</div>
+                        </div>
+                        <div class="method-check"><i class="fas fa-check"></i></div>
+                    </div>
+                    
+                    <div class="payment-method" onclick="selectPaymentMethod('manual')" id="manualMethod">
+                        <i class="fas fa-keyboard"></i>
+                        <div class="method-info">
+                            <div class="method-name">Manual Entry</div>
+                            <div class="method-desc">Type card details manually</div>
+                        </div>
+                        <div class="method-check"><i class="fas fa-check"></i></div>
+                    </div>
+                    
+                    <div class="payment-method" onclick="selectPaymentMethod('saved')" id="savedMethod">
+                        <i class="fas fa-bookmark"></i>
+                        <div class="method-info">
+                            <div class="method-name">Card on File</div>
+                            <div class="method-desc">Use previously saved payment method</div>
+                        </div>
+                        <div class="method-check"><i class="fas fa-check"></i></div>
+                    </div>
+                    
+                    <div class="payment-method" onclick="selectPaymentMethod('reserve')" id="reserveMethod">
+                        <i class="fas fa-id-card"></i>
+                        <div class="method-info">
+                            <div class="method-name">Be Well Reserve™</div>
+                            <div class="method-desc">Use your Reserve card balance</div>
+                        </div>
+                        <div class="method-check"><i class="fas fa-check"></i></div>
+                    </div>
+                    
+                    <button class="checkout-btn" id="continuePaymentBtn" onclick="continueWithSelectedPayment()" style="margin-top: 20px; width: 100%;" disabled>
+                        Continue with Selected Method
+                    </button>
+                </div>
+                
+                <div id="payment-element">
+                    <!-- Stripe Elements will create form elements here -->
+                </div>
+                
+                <div class="loading" id="paymentLoading">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    Processing payment...
+                </div>
+                
+                <div class="error" id="paymentError"></div>
+                <div class="success" id="paymentSuccess"></div>
+                
+                <button class="checkout-btn" id="payButton" onclick="processPayment()" style="margin-top: 20px;" disabled>
+                    Pay $<span id="payAmount">0.00</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Check if kiosk is closed on page load
+        const urlParams = new URLSearchParams(window.location.search);
+        const kioskLocation = urlParams.get('location') || 'Birmingham';
+        const locationLower = kioskLocation.toLowerCase();
+        
+        // Check manual close
+        if (localStorage.getItem(`kiosk_${locationLower}_open`) === 'false') {
+            window.location.href = `/customer/cafe-kiosk-welcome.html?location=${kioskLocation}`;
+        }
+        
+        // Check scheduled hours
+        const openTime = localStorage.getItem(`kiosk_${locationLower}_open_time`) || '08:00';
+        const closeTime = localStorage.getItem(`kiosk_${locationLower}_close_time`) || '16:00';
+        
+        const now = new Date();
+        const currentTimeInMinutes = now.getHours() * 60 + now.getMinutes();
+        
+        const [openHour, openMin] = openTime.split(':').map(Number);
+        const [closeHour, closeMin] = closeTime.split(':').map(Number);
+        const openTimeInMinutes = openHour * 60 + openMin;
+        const closeTimeInMinutes = closeHour * 60 + closeMin;
+        
+        if (currentTimeInMinutes < openTimeInMinutes || currentTimeInMinutes >= closeTimeInMinutes) {
+            window.location.href = `/customer/cafe-kiosk-welcome.html?location=${kioskLocation}`;
+        }
+        
+        // Check every minute
+        setInterval(() => {
+            const now = new Date();
+            const currentTimeInMinutes = now.getHours() * 60 + now.getMinutes();
+            
+            if (localStorage.getItem(`kiosk_${locationLower}_open`) === 'false' ||
+                currentTimeInMinutes < openTimeInMinutes || 
+                currentTimeInMinutes >= closeTimeInMinutes) {
+                window.location.href = `/customer/cafe-kiosk-welcome.html?location=${kioskLocation}`;
+            }
+        }, 60000);
+        
+        // Customer Kiosk JavaScript
+        let cart = [];
+        let currentCategory = null;
+        let currentCategoryGroup = null;
+        let selectedItem = null;
+        let selectedModifiers = {};
+        let modifierQuantities = {};
+        let catalogData = null;
+        let currentLocation = 'BIRMINGHAM'; // Default location (must be uppercase)
+        let editingCartIndex = -1; // -1 means not editing, >= 0 means editing that cart index
+        let currentOrderId = null; // Store order ID for payment confirmation
+        let customerName = ''; // Store customer name for the order
+        let isCheckoutInProgress = false; // Prevent multiple checkout attempts
+        
+        // Inactivity timer for kiosk auto-return to welcome screen
+        let inactivityTimer = null;
+        const INACTIVITY_TIMEOUT = KIOSK_CONFIG.settings.sessionTimeout; // 5 minutes from config
+        
+        // Stripe configuration using the config file
+        // Check if we're in test mode (either from config or URL parameter)
+        const isTerminalTestMode = KIOSK_CONFIG.terminal.useSimulator || 
+            (window.STRIPE_TEST_MODE && window.STRIPE_TEST_MODE.isTestMode);
+        
+        // Get location-specific Stripe key
+        let stripeKey;
+        
+        if (window.STRIPE_TEST_MODE) {
+            // Use location-specific key from STRIPE_TEST_MODE
+            stripeKey = window.STRIPE_TEST_MODE.getLocationPublishableKey(currentLocation);
+            console.log(`Using location-specific Stripe key for ${currentLocation}`);
+        } else if (isTerminalTestMode) {
+            // Use test key from config
+            stripeKey = KIOSK_CONFIG.stripe.terminal.publicKey;
+        } else {
+            // Use live key from config (Birmingham default)
+            stripeKey = KIOSK_CONFIG.stripe.publicKey;
+        }
+        
+        const stripe = Stripe(stripeKey);
+        console.log(`Stripe initialized with ${isTerminalTestMode ? 'TEST' : 'LIVE'} key for ${currentLocation}`);
+        
+        // Initialize Stripe Terminal
+        let terminal = null;
+        let reader = null;
+        let currentPaymentIntent = null;
+        let elements = null;
+        let paymentElement = null;
+        
+        // Terminal configuration
+        const terminalConfig = {
+            onFetchConnectionToken: fetchConnectionToken,
+            onUnexpectedReaderDisconnect: unexpectedDisconnect,
+        };
+        
+        // Initialize Terminal when page loads
+        async function initializeTerminal() {
+            try {
+                // Wait for StripeTerminal SDK to be available
+                let attempts = 0;
+                while (!window.StripeTerminal && attempts < 20) {
+                    console.log('⏳ Waiting for Stripe Terminal SDK...');
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                    attempts++;
+                }
+                
+                if (!window.StripeTerminal) {
+                    throw new Error('Stripe Terminal SDK not available after waiting');
+                }
+                
+                // Skip if already initialized
+                if (terminal) {
+                    console.log('Terminal already initialized');
+                    return;
+                }
+                
+                console.log('Initializing Stripe Terminal for location:', currentLocation);
+                console.log('Using Stripe key:', stripeKey.substring(0, 20) + '...');
+                
+                terminal = StripeTerminal.create(terminalConfig);
+                console.log('✅ Terminal SDK initialized successfully');
+                
+                // Add a small delay to ensure terminal is ready
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                
+                console.log('🔍 Discovering card readers...');
+                await discoverReaders();
+            } catch (error) {
+                console.error('❌ Failed to initialize terminal:', error);
+                console.error('Error details:', error.message, error.code);
+                showToast('Terminal initialization failed. Using manual card entry.', 'warning');
+            }
+        }
+
+        // Fetch connection token for Terminal
+        async function fetchConnectionToken() {
+            try {
+                const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        // For testing - location will be ignored since we're using simulated readers
+                        location: currentLocation
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error('Failed to fetch connection token');
+                }
+                
+                const data = await response.json();
+                return data.secret;
+            } catch (error) {
+                console.error('Error fetching connection token:', error);
+                throw error;
+            }
+        }
+
+        // Handle unexpected reader disconnect
+        function unexpectedDisconnect() {
+            console.log('Reader disconnected unexpectedly');
+            showToast('Card reader disconnected. Please reconnect the terminal.', 'error');
+            reader = null;
+        }
+
+        // Get assigned terminal ID from URL parameter (iPad-specific assignment)
+        function getAssignedTerminalId() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const assignedTerminal = urlParams.get('terminal');
+            if (assignedTerminal) {
+                console.log('🎯 iPad assigned to specific terminal:', assignedTerminal);
+            }
+            return assignedTerminal;
+        }
+        
+        // Connect to a specific assigned terminal
+        async function connectToAssignedTerminal(terminalId, discoveredReaders) {
+            console.log('🔍 Looking for assigned terminal:', terminalId);
+            
+            const assignedReader = discoveredReaders.find(reader => {
+                console.log('Checking reader:', reader.id, 'vs assigned:', terminalId);
+                return reader.id === terminalId;
+            });
+            
+            if (!assignedReader) {
+                console.log('⚠️ Assigned terminal not found in discovered readers');
+                console.log('Available readers:', discoveredReaders.map(r => r.id));
+                throw new Error(`Assigned terminal ${terminalId} not found`);
+            }
+            
+            console.log('✅ Found assigned terminal, connecting...');
+            const connectResult = await terminal.connectReader(assignedReader);
+            
+            if (connectResult.error) {
+                console.error('❌ Failed to connect to assigned terminal:', connectResult.error);
+                throw new Error(`Failed to connect to assigned terminal: ${connectResult.error.message}`);
+            }
+            
+            reader = connectResult.reader;
+            console.log('🎉 Successfully connected to assigned terminal:', reader.id);
+            updateTerminalStatus('connected');
+            showToast(`Terminal ${reader.label || reader.id} connected!`, 'success');
+            return reader;
+        }
+
+        // Discover and connect to card readers (Enhanced with iPad-specific assignment)
+        async function discoverReaders() {
+            try {
+                console.log('Starting reader discovery...');
+                console.log('Current location:', currentLocation);
+                console.log('Terminal location ID:', KIOSK_CONFIG.terminal.locationIds[currentLocation]);
+                
+                // Check if this iPad has a specific terminal assigned
+                const assignedTerminalId = getAssignedTerminalId();
+                
+                // Use real readers for production
+                const discoverResult = await terminal.discoverReaders({
+                    simulated: false, // Set to false for real hardware
+                    // Note: Real readers will be discovered based on the connection token's location
+                });
+
+                if (discoverResult.error) {
+                    console.error('Failed to discover readers:', discoverResult.error);
+                    console.error('Full error object:', JSON.stringify(discoverResult.error, null, 2));
+                    
+                    // More detailed error handling
+                    if (discoverResult.error.code === 'location_required') {
+                        console.log('Error: Terminal location not configured. Please set up locations in Stripe Dashboard.');
+                        showToast('Terminal location not configured. Please contact support.', 'error');
+                    } else if (discoverResult.error.message && discoverResult.error.message.includes('No readers found')) {
+                        console.log('No readers found at this location. Make sure:');
+                        console.log('1. Terminal is powered on and connected to internet');
+                        console.log('2. Terminal is registered in Stripe Dashboard');
+                        console.log('3. Terminal is assigned to location:', currentLocation);
+                        showToast('No card readers found. Please check terminal is connected and assigned to ' + currentLocation + '.', 'warning');
+                    } else {
+                        showToast('Terminal error: ' + (discoverResult.error.message || 'Connection failed'), 'warning');
+                    }
+                    return;
+                }
+
+                if (discoverResult.discoveredReaders.length === 0) {
+                    console.log('No readers discovered at this location');
+                    console.log('Available readers:', discoverResult.discoveredReaders);
+                    
+                    // Try discovering without location filter as a fallback
+                    console.log('Attempting to discover all available readers...');
+                    const allReadersResult = await terminal.discoverReaders({
+                        simulated: false
+                    });
+                    
+                    if (allReadersResult.discoveredReaders && allReadersResult.discoveredReaders.length > 0) {
+                        console.log('Found readers without location filter:', allReadersResult.discoveredReaders);
+                        console.log('Reader details:', allReadersResult.discoveredReaders.map(r => ({
+                            id: r.id,
+                            label: r.label,
+                            location: r.location,
+                            status: r.status
+                        })));
+                        
+                        // If iPad has assigned terminal, try to connect to it
+                        if (assignedTerminalId) {
+                            try {
+                                await connectToAssignedTerminal(assignedTerminalId, allReadersResult.discoveredReaders);
+                                return;
+                            } catch (error) {
+                                console.log('Failed to connect to assigned terminal, falling back:', error.message);
+                                showToast('Assigned terminal not available. Using first available reader.', 'warning');
+                            }
+                        }
+                        
+                        showToast('Found readers but they may not be assigned to ' + currentLocation + '. Using first available reader.', 'warning');
+                        
+                        // Use the first available reader (fallback)
+                        const selectedReader = allReadersResult.discoveredReaders[0];
+                        const connectResult = await terminal.connectReader(selectedReader);
+                        
+                        if (connectResult.error) {
+                            console.error('Failed to connect to reader:', connectResult.error);
+                            showToast('Failed to connect to card reader.', 'error');
+                        } else {
+                            reader = connectResult.reader;
+                            console.log('Connected to reader:', reader);
+                            updateTerminalStatus('connected');
+                            showToast('Terminal connected!', 'success');
+                        }
+                        return;
+                    }
+                    
+                    showToast('No card readers found. Please check terminal is powered on and connected.', 'warning');
+                    return;
+                }
+
+                // NEW: iPad-specific terminal assignment logic
+                if (assignedTerminalId) {
+                    try {
+                        await connectToAssignedTerminal(assignedTerminalId, discoverResult.discoveredReaders);
+                        return;
+                    } catch (error) {
+                        console.log('Failed to connect to assigned terminal, falling back to first available:', error.message);
+                        showToast('Assigned terminal not available. Using first available reader.', 'warning');
+                        // Fall through to existing logic below
+                    }
+                }
+
+                // EXISTING FALLBACK: Auto-connect to the first discovered reader
+                const selectedReader = discoverResult.discoveredReaders[0];
+                const connectResult = await terminal.connectReader(selectedReader);
+
+                if (connectResult.error) {
+                    console.error('Failed to connect to reader:', connectResult.error);
+                    showToast('Failed to connect to card reader.', 'error');
+                } else {
+                    reader = connectResult.reader;
+                    console.log('Connected to reader:', reader);
+                    updateTerminalStatus('connected');
+                    showToast('Terminal connected successfully!', 'success');
+                }
+            } catch (error) {
+                console.error('Error during reader discovery:', error);
+                showToast('Terminal not available. Manual entry will be used.', 'warning');
+            }
+        }
+
+        // Update terminal status indicator
+        function updateTerminalStatus(status) {
+            const statusElement = document.getElementById('terminalStatus');
+            if (statusElement) {
+                statusElement.className = `terminal-status ${status}`;
+                statusElement.innerHTML = {
+                    'connected': '<i class="fas fa-check-circle"></i> Terminal Ready',
+                    'disconnected': '<i class="fas fa-exclamation-circle"></i> Terminal Disconnected',
+                    'processing': '<i class="fas fa-spinner fa-spin"></i> Processing Payment...'
+                }[status] || status;
+            }
+        }
+        
+        // Load bulletproof payment handler
+        const script = document.createElement('script');
+        script.src = '/cafe-payment-bulletproof.js';
+        script.onload = () => console.log('Bulletproof payment system loaded');
+        document.head.appendChild(script);
+
+        // Show toast notification
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            toast.className = `toast ${type}`;
+            toast.textContent = message;
+            toast.style.display = 'block';
+            
+            setTimeout(() => {
+                toast.style.display = 'none';
+            }, 3000);
+        }
+
+        // Update selection count display for a modifier group
+        function updateSelectionCount(groupName, maxSelections) {
+            const countElement = document.getElementById(`selection_count_${groupName.replace(/\s+/g, '_')}`);
+            const groupElement = document.getElementById(`group_${groupName.replace(/\s+/g, '_')}`);
+            
+            if (countElement) {
+                const currentCount = Object.keys(selectedModifiers).filter(key => 
+                    key.startsWith(groupName + '_')
+                ).length;
+                
+                countElement.textContent = `(${currentCount} of ${maxSelections} selected)`;
+                
+                // Update colors based on selection status
+                if (currentCount === maxSelections) {
+                    countElement.style.color = '#27ae60';
+                    countElement.style.fontWeight = 'bold';
+                    if (groupElement) {
+                        groupElement.style.borderColor = '#27ae60';
+                        groupElement.style.background = '#f0fdf4';
+                    }
+                } else {
+                    countElement.style.color = '#666';
+                    countElement.style.fontWeight = 'normal';
+                    if (groupElement) {
+                        groupElement.style.borderColor = 'transparent';
+                        groupElement.style.background = '#f8f9fa';
+                    }
+                }
+            }
+        }
+
+        // Inactivity timer functions
+        function resetInactivityTimer() {
+            // Clear existing timer
+            if (inactivityTimer) {
+                clearTimeout(inactivityTimer);
+            }
+            
+            // Set new timer
+            inactivityTimer = setTimeout(() => {
+                returnToWelcomeScreen();
+            }, INACTIVITY_TIMEOUT);
+        }
+        
+        function returnToWelcomeScreen() {
+            console.log('⏰ Inactivity timeout reached, returning to welcome screen');
+            
+            // Clear any in-progress state
+            cart = [];
+            selectedItem = null;
+            selectedModifiers = {};
+            customerName = '';
+            isCheckoutInProgress = false;
+            
+            // Close any open modals
+            document.querySelectorAll('.modal').forEach(modal => {
+                modal.classList.remove('show');
+            });
+            
+            // Redirect to welcome screen with current location
+            window.location.href = `/customer/cafe-kiosk-welcome.html?location=${currentLocation}`;
+        }
+        
+        function initializeInactivityTimer() {
+            // Start the timer
+            resetInactivityTimer();
+            
+            // Reset timer on user interactions
+            const events = ['click', 'touchstart', 'touchmove', 'keydown', 'scroll', 'mousemove'];
+            events.forEach(event => {
+                document.addEventListener(event, resetInactivityTimer, { passive: true });
+            });
+            
+            console.log(`✅ Inactivity timer initialized: ${INACTIVITY_TIMEOUT / 1000 / 60} minutes`);
+        }
+
+        // Initialize the kiosk
+        document.addEventListener('DOMContentLoaded', async function() {
+            // Get location from URL, then localStorage, then default to Birmingham
+            const urlParams = new URLSearchParams(window.location.search);
+            currentLocation = urlParams.get('location') || localStorage.getItem('kioskLocation') || 'BIRMINGHAM';
+            
+            // Persist location for consistency across pages
+            localStorage.setItem('kioskLocation', currentLocation);
+            
+            // Highlight active location button
+            highlightActiveLocation();
+            
+            // Initialize Terminal in background (don't wait for it)
+            initializeTerminal().catch(err => {
+                console.error('Terminal initialization failed:', err);
+                // Continue without terminal - manual card entry will be used
+            });
+            
+            // Load catalog immediately without waiting for terminal
+            await loadCatalogFromDatabase();
+            loadCategories();
+            updateCartDisplay();
+            
+            // Initialize inactivity timer
+            initializeInactivityTimer();
+        });
+
+        function highlightActiveLocation() {
+            // Remove active class from all buttons
+            document.querySelectorAll('.location-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            
+            // Add active class to current location button
+            const activeBtn = document.getElementById(currentLocation.toLowerCase() + 'Btn');
+            if (activeBtn) {
+                activeBtn.classList.add('active');
+            }
+        }
+
+        async function loadCatalogFromDatabase() {
+            try {
+                console.log('Loading catalog for location:', currentLocation);
+                const response = await fetch(`/.netlify/functions/cafe-catalog?location=${currentLocation}`);
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                
+                catalogData = await response.json();
+                console.log('Catalog loaded:', catalogData);
+                
+                // Set default category to first available category
+                if (catalogData.categories && catalogData.categories.length > 0) {
+                    currentCategory = catalogData.categories[0].id;
+                }
+                
+            } catch (error) {
+                console.error('Failed to load catalog:', error);
+                // Fallback to empty catalog
+                catalogData = {
+                    categories: [],
+                    items_by_category: {},
+                    all_items: []
+                };
+            }
+        }
+
+        function loadCategories() {
+            const categoriesContainer = document.getElementById('categories');
+            
+            if (!catalogData || !catalogData.categories) {
+                categoriesContainer.innerHTML = '<p>Loading categories...</p>';
+                return;
+            }
+
+            // Filter categories for kiosk display
+            // Temporary fix: If kiosk_visible doesn't exist, show all categories
+            const kioskCategories = catalogData.categories.filter(cat => {
+                // If kiosk_visible is undefined (column doesn't exist), show the category
+                if (cat.kiosk_visible === undefined) return true;
+                // Otherwise, only show if explicitly set to true
+                return cat.kiosk_visible === true;
+            });
+
+            // Show each category as its own button (no grouping)
+            categoriesContainer.innerHTML = kioskCategories.map(category => `
+                <div class="category-section ${category.id === currentCategory ? 'active' : ''}" 
+                     onclick="selectCategory('${category.id}')">
+                    <div class="category-header">
+                        <i class="${getCategoryIcon(category.name)}"></i>
+                        <span class="category-title">${category.name}</span>
+                    </div>
+                </div>
+            `).join('');
+            
+            // Load items for current category
+            loadMenuItems();
+        }
+
+        function getCategoryIcon(categoryName) {
+            const icons = {
+                'Smoothies': 'fas fa-blender',
+                'Salads': 'fas fa-leaf',
+                'Bowls': 'fas fa-bowl-food',
+                'Wraps': 'fas fa-bread-slice',
+                'Drinks': 'fas fa-glass-water',
+                'Add-ons': 'fas fa-plus-circle',
+                'More': 'fas fa-ellipsis-h',
+                'Beverages': 'fas fa-coffee',
+                'Food': 'fas fa-hamburger', 
+                'Snacks': 'fas fa-cookie-bite',
+                'Supplements': 'fas fa-pills',
+                'Coffee': 'fas fa-coffee',
+                'Tea': 'fas fa-leaf',
+                'Sandwiches': 'fas fa-bread-slice',
+                'Pastries': 'fas fa-cookie'
+            };
+            return icons[categoryName] || 'fas fa-utensils';
+        }
+
+        function selectCategory(categoryId) {
+            currentCategory = categoryId;
+            currentCategoryGroup = null; // Clear group selection
+            loadCategories(); // Refresh active state
+        }
+
+        function loadMenuItems() {
+            const menuGrid = document.getElementById('menuGrid');
+            const loading = document.getElementById('menuLoading');
+            const error = document.getElementById('menuError');
+
+            loading.style.display = 'block';
+            error.style.display = 'none';
+            menuGrid.innerHTML = '';
+
+            try {
+                if (!catalogData || !catalogData.items_by_category) {
+                    throw new Error('Catalog data not loaded');
+                }
+
+                // Get items for current category
+                const categoryData = catalogData.items_by_category[currentCategory];
+                const items = categoryData ? categoryData.items : [];
+
+                loading.style.display = 'none';
+
+                if (items.length === 0) {
+                    menuGrid.innerHTML = `
+                        <div style="grid-column: 1 / -1; text-align: center; padding: 40px; color: #999;">
+                            <i class="fas fa-coffee" style="font-size: 3rem; margin-bottom: 15px;"></i>
+                            <p>No items available in this category</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                menuGrid.innerHTML = items.map(item => `
+                    <div class="menu-item" onclick="selectItem('${item.id}')">
+                        <div class="item-image">
+                            ${item.image_url ? 
+                                `<img src="${item.image_url}" alt="${item.name}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 8px;">` :
+                                `<i class="${getCategoryIcon(categoryData.name)}"></i>`
+                            }
+                        </div>
+                        <div class="item-name">${item.name}</div>
+                        <div class="item-description">${item.description || ''}</div>
+                        <div class="item-price">$${(item.price_cents / 100).toFixed(2)}</div>
+                        ${item.sold_out ? '<div class="sold-out-badge">Sold Out</div>' : ''}
+                    </div>
+                `).join('');
+
+            } catch (err) {
+                loading.style.display = 'none';
+                error.style.display = 'block';
+                error.textContent = 'Error loading menu items. Please try again.';
+                console.error('Error loading menu:', err);
+            }
+        }
+
+        function getItemIcon(category) {
+            const icons = {
+                'beverages': 'fas fa-coffee',
+                'food': 'fas fa-hamburger',
+                'snacks': 'fas fa-cookie-bite',
+                'supplements': 'fas fa-pills'
+            };
+            return icons[category] || 'fas fa-utensils';
+        }
+
+        async function selectItem(itemId) {
+            const item = catalogData.all_items.find(i => i.id === itemId);
+            if (!item) return;
+
+            selectedItem = { ...item };
+            
+            // Use add-ons and extras from the catalog data (which includes variations)
+            selectedItem.add_ons = item.add_ons || [];
+            selectedItem.extras = item.extras || [];
+            
+            // Debug logging to understand what data we have
+            console.log(`Item "${item.name}":`, {
+                total_add_ons: selectedItem.add_ons.length,
+                total_extras: selectedItem.extras.length,
+                variations: selectedItem.add_ons.filter(addon => addon.category === 'variation'),
+                all_add_ons: selectedItem.add_ons,
+                all_extras: selectedItem.extras
+            });
+            
+            // Check if item has modifier groups first (priority), then fallback to simple add-ons/extras
+            if (selectedItem.modifier_groups && Object.keys(selectedItem.modifier_groups).length > 0) {
+                showModifierModal();
+            } else if ((selectedItem.add_ons && selectedItem.add_ons.length > 0) || 
+                       (selectedItem.extras && selectedItem.extras.length > 0)) {
+                showSimpleAddOnsModal();
+            } else {
+                // No modifiers - add directly to cart
+                const cartItem = {
+                    id: Date.now(),
+                    itemId: item.id,
+                    name: item.name,
+                    basePrice: item.price_cents,
+                    modifiers: [],
+                    modifier_groups: {},
+                    specialInstructions: '',
+                    quantity: 1,
+                    totalPrice: item.price_cents
+                };
+                cart.push(cartItem);
+                updateCartDisplay();
+                showToast(`Added ${item.name} to cart`, 'success');
+            }
+        }
+
+        function showModifierModal() {
+            const modal = document.getElementById('modifierModal');
+            const modalTitle = document.getElementById('modalTitle');
+            const modalBody = document.getElementById('modalBody');
+
+            // Don't reset modifiers if we're editing - they were already set in editCartItem
+            if (editingCartIndex === -1) {
+                selectedModifiers = {};
+                modifierQuantities = {};
+            }
+
+            modalTitle.innerHTML = `
+                <i class="fas fa-${editingCartIndex >= 0 ? 'edit' : 'sliders-h'}"></i>
+                ${editingCartIndex >= 0 ? 'Edit' : 'Customize'} ${selectedItem.name}
+            `;
+
+            // Generate modifier groups HTML
+            let modifiersHTML = `
+                <div style="margin-bottom: 30px;">
+                    <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 20px;">
+                        <div style="width: 80px; height: 80px; background: linear-gradient(45deg, #667eea, #764ba2); border-radius: 15px; display: flex; align-items: center; justify-content: center; color: white; font-size: 2rem;">
+                            <i class="${getItemIcon(selectedItem.category)}"></i>
+                        </div>
+                        <div>
+                            <h3 style="color: #333; margin-bottom: 5px;">${selectedItem.name}</h3>
+                            <p style="color: #666; font-size: 1rem;">Base price: $${(selectedItem.price_cents / 100).toFixed(2)}</p>
+                            <p style="color: #888; font-size: 0.9rem;">${selectedItem.description || ''}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // Debug logging for modifier groups
+            console.log('Modifier groups data:', selectedItem.modifier_groups);
+            console.log('Modifier groups keys:', Object.keys(selectedItem.modifier_groups || {}));
+            
+            // If no modifier groups, create fallback using add-ons
+            if (!selectedItem.modifier_groups || Object.keys(selectedItem.modifier_groups).length === 0) {
+                console.log('No modifier groups found, creating fallback from add-ons');
+                selectedItem.modifier_groups = {};
+                
+                // Create variations group
+                const variations = selectedItem.add_ons?.filter(addon => addon.category === 'variation') || [];
+                if (variations.length > 0) {
+                    selectedItem.modifier_groups['Variations'] = {
+                        id: 'variations',
+                        description: 'Product variations',
+                        max_selections: 1,
+                        is_required: false,
+                        modifiers: variations.map(v => ({
+                            id: v.id,
+                            name: v.name,
+                            description: v.description || '',
+                            price_delta_cents: v.price_cents || 0
+                        }))
+                    };
+                }
+                
+                // Create add-ons group
+                const otherAddOns = selectedItem.add_ons?.filter(addon => addon.category !== 'variation') || [];
+                if (otherAddOns.length > 0) {
+                    selectedItem.modifier_groups['Add-ons'] = {
+                        id: 'addons',
+                        description: 'Additional options',
+                        max_selections: 10,
+                        is_required: false,
+                        modifiers: otherAddOns.map(a => ({
+                            id: a.id,
+                            name: a.name,
+                            description: a.description || '',
+                            price_delta_cents: a.price_cents || 0
+                        }))
+                    };
+                }
+                
+                // Create extras group
+                if (selectedItem.extras && selectedItem.extras.length > 0) {
+                    selectedItem.modifier_groups['Extras'] = {
+                        id: 'extras',
+                        description: 'Extra options',
+                        max_selections: 10,
+                        is_required: false,
+                        modifiers: selectedItem.extras.map(e => ({
+                            id: e.id,
+                            name: e.name,
+                            description: e.description || '',
+                            price_delta_cents: e.price_cents || 0
+                        }))
+                    };
+                }
+            }
+
+            Object.entries(selectedItem.modifier_groups).forEach(([groupName, groupData]) => {
+                // The group data now contains the group info and the modifiers array
+                const hasRequired = groupData.is_required || false;
+                const maxSelections = groupData.max_selections || 1;
+                const modifiers = groupData.modifiers || [];
+                
+                modifiersHTML += `
+                    <div id="group_${groupName.replace(/\s+/g, '_')}" style="margin-bottom: 30px; padding: 25px; background: #f8f9fa; border-radius: 15px; transition: all 0.3s ease; border: 2px solid transparent;">
+                        <h4 style="color: #333; margin-bottom: 15px; font-size: 1.2rem;">
+                            ${groupName} 
+                            ${hasRequired ? '<span style="color: #e74c3c;">*</span>' : ''}
+                            ${maxSelections > 1 ? `<span id="selection_count_${groupName.replace(/\s+/g, '_')}" style="color: #666; font-size: 0.9rem; font-weight: normal;">(0 of ${maxSelections} selected)</span>` : ''}
+                            ${groupData.description ? `<div style="color: #666; font-size: 0.85rem; margin-top: 5px;">${groupData.description}</div>` : ''}
+                        </h4>
+                        <div style="display: grid; gap: 12px;">
+                `;
+
+                modifiers.forEach(modifier => {
+                    const optionId = `${groupName}_${modifier.id}`;
+                    const isMultiple = maxSelections > 1;
+                    
+                    modifiersHTML += `
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border-radius: 10px; border: 2px solid #eee; cursor: pointer; transition: all 0.2s ease;" 
+                             onclick="toggleModifier('${groupName}', '${modifier.id}', ${modifier.price_cents || 0}, ${maxSelections})">
+                            <div style="display: flex; align-items: center; gap: 15px;">
+                                <div style="width: 24px; height: 24px; border: 2px solid #ddd; border-radius: ${isMultiple ? '4px' : '50%'}; display: flex; align-items: center; justify-content: center; background: white;" 
+                                     id="check_${optionId}">
+                                    <i class="fas fa-check" style="color: #667eea; font-size: 12px; display: none;" id="checkmark_${optionId}"></i>
+                                </div>
+                                <div>
+                                    <div style="font-weight: 600; color: #333;">${modifier.name}</div>
+                                    ${modifier.description ? `<div style="font-size: 0.85rem; color: #666; margin-top: 3px;">${modifier.description}</div>` : ''}
+                                </div>
+                            </div>
+                            <div style="font-weight: bold; color: #667eea;">
+                                ${(modifier.price_cents || 0) === 0 ? 'Free' : 
+                                  (modifier.price_cents > 0 ? '+$' : '-$') + (Math.abs(modifier.price_cents) / 100).toFixed(2)}
+                            </div>
+                        </div>
+                    `;
+                });
+
+                modifiersHTML += `
+                        </div>
+                    </div>
+                `;
+            });
+
+            // Add special instructions section
+            modifiersHTML += `
+                <div style="margin-bottom: 25px; padding: 20px; background: #f8f9fa; border-radius: 12px; border-left: 4px solid #667eea;">
+                    <h4 style="color: #333; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
+                        <i class="fas fa-sticky-note"></i> Special Instructions
+                    </h4>
+                    <textarea 
+                        id="specialInstructions" 
+                        placeholder="Any special requests? (e.g., extra hot, on the side, allergies, etc.)"
+                        style="width: 100%; min-height: 80px; padding: 12px; border: 2px solid #e9ecef; border-radius: 8px; font-size: 0.95rem; font-family: inherit; resize: vertical; background: white;"
+                        maxlength="200"
+                    ></textarea>
+                    <div style="text-align: right; margin-top: 8px; font-size: 0.8rem; color: #666;">
+                        <span id="instructionsCounter">0</span>/200 characters
+                    </div>
+                </div>
+            `;
+
+            // Add current price and action buttons
+            modifiersHTML += `
+                <div style="border-top: 2px solid #eee; padding-top: 20px; margin-top: 30px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                        <div style="font-size: 1.3rem; font-weight: bold; color: #333;">
+                            Current Price: $<span id="currentPrice">${(selectedItem.price_cents / 100).toFixed(2)}</span>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 15px;">
+                        <button onclick="closeModal()" style="flex: 1; padding: 15px; background: #6c757d; color: white; border: none; border-radius: 10px; font-size: 1.1rem; cursor: pointer;">
+                            Cancel
+                        </button>
+                        <button onclick="addCurrentItemToCart()" style="flex: 2; padding: 15px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 10px; font-size: 1.1rem; cursor: pointer;" id="addToCartBtn">
+                            ${editingCartIndex >= 0 ? 'Update Cart' : 'Add to Cart'}
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            modalBody.innerHTML = modifiersHTML;
+            modal.classList.add('show');
+            
+            // Initialize selection counts for all groups
+            Object.entries(selectedItem.modifier_groups).forEach(([groupName, groupData]) => {
+                const maxSelections = groupData.max_selections || 1;
+                if (maxSelections > 1) {
+                    updateSelectionCount(groupName, maxSelections);
+                }
+            });
+            
+            // If editing, show pre-selected modifiers
+            if (editingCartIndex >= 0) {
+                Object.entries(selectedModifiers).forEach(([key, modifier]) => {
+                    const checkDiv = document.getElementById(`check_${key}`);
+                    const checkmark = document.getElementById(`checkmark_${key}`);
+                    if (checkDiv && checkmark) {
+                        checkDiv.style.borderColor = '#667eea';
+                        checkDiv.style.background = '#f0f4ff';
+                        checkmark.style.display = 'block';
+                    }
+                });
+                
+                // Pre-fill special instructions if editing
+                const cartItem = cart[editingCartIndex];
+                if (cartItem.specialInstructions) {
+                    const instructionsTextarea = document.getElementById('specialInstructions');
+                    if (instructionsTextarea) {
+                        instructionsTextarea.value = cartItem.specialInstructions;
+                        const instructionsCounter = document.getElementById('instructionsCounter');
+                        if (instructionsCounter) {
+                            instructionsCounter.textContent = cartItem.specialInstructions.length;
+                        }
+                    }
+                }
+                
+                // Update selection counts for all groups
+                Object.entries(selectedItem.modifier_groups).forEach(([groupName, groupData]) => {
+                    const maxSelections = groupData.max_selections || 1;
+                    if (maxSelections > 1) {
+                        updateSelectionCount(groupName, maxSelections);
+                    }
+                });
+            }
+            
+            updateCurrentPrice();
+            validateModifiers();
+            
+            // Set up special instructions character counter
+            const instructionsTextarea = document.getElementById('specialInstructions');
+            const instructionsCounter = document.getElementById('instructionsCounter');
+            
+            instructionsTextarea.addEventListener('input', function() {
+                const length = this.value.length;
+                instructionsCounter.textContent = length;
+                
+                if (length > 180) {
+                    instructionsCounter.style.color = '#dc2626';
+                } else if (length > 150) {
+                    instructionsCounter.style.color = '#f59e0b';
+                } else {
+                    instructionsCounter.style.color = '#666';
+                }
+            });
+        }
+
+        function toggleModifier(groupName, modifierId, priceDelta, maxSelections) {
+            const optionId = `${groupName}_${modifierId}`;
+            const checkDiv = document.getElementById(`check_${optionId}`);
+            const checkmark = document.getElementById(`checkmark_${optionId}`);
+            
+            if (!checkDiv || !checkmark) {
+                console.error('Modifier elements not found:', optionId);
+                return;
+            }
+            
+            // Check if already selected
+            const isSelected = selectedModifiers[optionId];
+            
+            if (isSelected) {
+                // Deselect
+                delete selectedModifiers[optionId];
+                checkDiv.style.borderColor = '#ddd';
+                checkDiv.style.background = 'white';
+                checkmark.style.display = 'none';
+            } else {
+                // Count current selections in this group
+                const currentGroupSelections = Object.keys(selectedModifiers).filter(key => 
+                    key.startsWith(groupName + '_')
+                ).length;
+                
+                // If we've reached max selections, need to deselect something first
+                if (currentGroupSelections >= maxSelections && maxSelections > 0) {
+                    if (maxSelections === 1) {
+                        // For single select, deselect the other option
+                        Object.keys(selectedModifiers).forEach(key => {
+                            if (key.startsWith(groupName + '_')) {
+                                const otherCheckDiv = document.getElementById(`check_${key}`);
+                                const otherCheckmark = document.getElementById(`checkmark_${key}`);
+                                if (otherCheckDiv && otherCheckmark) {
+                                    otherCheckDiv.style.borderColor = '#ddd';
+                                    otherCheckDiv.style.background = 'white';
+                                    otherCheckmark.style.display = 'none';
+                                }
+                                delete selectedModifiers[key];
+                            }
+                        });
+                    } else {
+                        // For multiple select, show toast notification
+                        console.log(`Maximum ${maxSelections} selections allowed for ${groupName}`);
+                        showToast(`Maximum ${maxSelections} selections allowed for ${groupName}`, 'warning');
+                        return;
+                    }
+                }
+                
+                // Select this option
+                selectedModifiers[optionId] = {
+                    modifierId: modifierId,
+                    groupName: groupName,
+                    price: priceDelta
+                };
+                checkDiv.style.borderColor = '#667eea';
+                checkDiv.style.background = '#f0f4ff';
+                checkmark.style.display = 'block';
+            }
+
+            updateCurrentPrice();
+            validateModifiers();
+            
+            // Update selection count display
+            if (maxSelections > 1) {
+                updateSelectionCount(groupName, maxSelections);
+            }
+        }
+
+        function updateCurrentPrice() {
+            let totalPrice = selectedItem.price_cents;
+            
+            // Calculate total with modifiers
+            Object.values(selectedModifiers).forEach(modifier => {
+                totalPrice += (modifier.price || 0);
+            });
+
+            document.getElementById('currentPrice').textContent = (totalPrice / 100).toFixed(2);
+        }
+
+        function validateModifiers() {
+            const addButton = document.getElementById('addToCartBtn');
+            let isValid = true;
+
+            // Check for required modifiers
+            Object.entries(selectedItem.modifier_groups).forEach(([groupName, groupData]) => {
+                const isRequired = groupData.is_required || false;
+                if (isRequired) {
+                    // Check if any modifiers from this group are selected
+                    const groupSelections = Object.keys(selectedModifiers).filter(key => 
+                        selectedModifiers[key] && selectedModifiers[key].groupName === groupName
+                    );
+                    
+                    if (groupSelections.length === 0) {
+                        isValid = false;
+                    }
+                }
+            });
+
+            if (isValid) {
+                addButton.style.opacity = '1';
+                addButton.disabled = false;
+                addButton.textContent = editingCartIndex >= 0 ? 'Update Cart' : 'Add to Cart';
+            } else {
+                addButton.style.opacity = '0.6';
+                addButton.disabled = true;
+                addButton.textContent = 'Please select required options';
+            }
+        }
+
+        function addCurrentItemToCart() {
+            if (!selectedItem) return;
+
+            const specialInstructions = document.getElementById('specialInstructions')?.value || '';
+            
+            // Calculate total price
+            let totalPrice = selectedItem.price_cents || 0;
+            const modifiersList = [];
+            
+            // Convert the new modifier format to cart format
+            Object.entries(selectedModifiers).forEach(([key, modifier]) => {
+                totalPrice += (modifier.price || 0);
+                
+                // Find the modifier name from the item's modifier groups
+                let modifierName = '';
+                if (selectedItem.modifier_groups && selectedItem.modifier_groups[modifier.groupName]) {
+                    const groupData = selectedItem.modifier_groups[modifier.groupName];
+                    const modifierData = groupData.modifiers?.find(m => m.id === modifier.modifierId);
+                    modifierName = modifierData ? modifierData.name : modifier.modifierId;
+                } else {
+                    modifierName = modifier.modifierId;
+                }
+                
+                modifiersList.push({
+                    id: modifier.modifierId,
+                    name: modifierName,
+                    price_cents: modifier.price || 0,
+                    group: modifier.groupName
+                });
+            });
+            
+            const cartItem = {
+                id: editingCartIndex >= 0 ? cart[editingCartIndex].id : Date.now(), // Keep original ID if editing
+                itemId: selectedItem.id,
+                name: selectedItem.name,
+                basePrice: selectedItem.price_cents,
+                modifiers: modifiersList,
+                modifier_groups: selectedItem.modifier_groups || {}, // Include for cart display
+                specialInstructions: specialInstructions,
+                quantity: editingCartIndex >= 0 ? cart[editingCartIndex].quantity : 1, // Keep original quantity if editing
+                totalPrice: totalPrice
+            };
+            
+            if (editingCartIndex >= 0) {
+                // Update existing cart item
+                cart[editingCartIndex] = cartItem;
+                editingCartIndex = -1; // Reset editing state
+                updateCartDisplay();
+                
+                // Show success message
+                showToast(`Updated ${cartItem.name} in cart`, 'success');
+                closeModal();
+            } else {
+                // Add new item to cart
+                cart.push(cartItem);
+                updateCartDisplay();
+                
+                // Show success feedback
+                showToast(`Added ${cartItem.name} to cart`, 'success');
+                closeModal();
+            }
+        }
+
+
+        function removeFromCart(cartIndex) {
+            cart.splice(cartIndex, 1);
+            updateCartDisplay();
+        }
+
+        // Edit cart item function
+        function editCartItem(cartIndex) {
+            const cartItem = cart[cartIndex];
+            if (!cartItem) return;
+
+            editingCartIndex = cartIndex;
+            
+            // Find the original item from catalog to get its modifier structure
+            const originalItem = catalogData.all_items.find(i => i.id === cartItem.itemId);
+            if (!originalItem) {
+                console.warn('Original item not found for editing:', cartItem.itemId);
+                return;
+            }
+
+            // Set up selectedItem for editing
+            selectedItem = { ...originalItem };
+            
+            // Pre-populate existing modifiers from cart item
+            selectedModifiers = {};
+            if (cartItem.modifiers && cartItem.modifiers.length > 0) {
+                cartItem.modifiers.forEach(mod => {
+                    const key = `${mod.group}_${mod.id}`;
+                    selectedModifiers[key] = {
+                        modifierId: mod.id,
+                        groupName: mod.group,
+                        price: mod.price_cents
+                    };
+                });
+            }
+            
+            console.log('Editing cart item:', cartItem.name, 'with modifiers:', cartItem.modifiers);
+            console.log('Pre-populated selectedModifiers:', selectedModifiers);
+            
+            // Check if item has modifier groups or add-ons/extras
+            if (selectedItem.modifier_groups && Object.keys(selectedItem.modifier_groups).length > 0) {
+                showModifierModal();
+            } else if ((selectedItem.add_ons && selectedItem.add_ons.length > 0) || 
+                       (selectedItem.extras && selectedItem.extras.length > 0)) {
+                showSimpleAddOnsModal();
+            } else {
+                console.warn('No modifiers found for editing item:', selectedItem.name);
+            }
+        }
+
+        function updateQuantity(cartIndex, delta) {
+            if (cart[cartIndex]) {
+                cart[cartIndex].quantity = Math.max(1, cart[cartIndex].quantity + delta);
+                updateCartDisplay();
+            }
+        }
+
+        function updateCartDisplay() {
+            const cartItems = document.getElementById('cartItems');
+            const cartTotals = document.getElementById('cartTotals');
+            const cartCount = document.getElementById('cartCount');
+            const cartTotal = document.getElementById('cartTotal');
+            const checkoutBtn = document.getElementById('checkoutBtn');
+
+            if (cart.length === 0) {
+                cartItems.innerHTML = `
+                    <div class="empty-cart">
+                        <i class="fas fa-coffee" style="font-size: 3rem; color: #ddd; margin-bottom: 15px;"></i>
+                        <p>Your cart is empty</p>
+                        <p>Select items from the menu to get started!</p>
+                    </div>
+                `;
+                cartTotals.style.display = 'none';
+                checkoutBtn.disabled = true;
+                cartCount.textContent = '0';
+                cartTotal.textContent = '0.00';
+                return;
+            }
+
+            // Calculate totals
+            let subtotal = 0;
+            let totalItems = 0;
+
+            cart.forEach(cartItem => {
+                let itemTotal = cartItem.basePrice;
+                
+                // Add modifier prices
+                if (cartItem.modifiers && cartItem.modifiers.length > 0) {
+                    cartItem.modifiers.forEach(modifier => {
+                        itemTotal += modifier.price_cents;
+                    });
+                }
+
+                subtotal += itemTotal * cartItem.quantity;
+                totalItems += cartItem.quantity;
+            });
+
+            const tax = Math.round(subtotal * 0.0825); // 8.25% tax
+            const total = subtotal + tax;
+
+            // Update header
+            cartCount.textContent = totalItems;
+            cartTotal.textContent = (total / 100).toFixed(2);
+            
+            // Auto-expand cart on mobile/tablet when items are added
+            autoExpandCart();
+
+            // Update cart items display
+            cartItems.innerHTML = cart.map((cartItem, index) => {
+                let itemPrice = cartItem.basePrice;
+                let modifiersText = '';
+
+                if (cartItem.modifiers && cartItem.modifiers.length > 0) {
+                    const modifiersList = [];
+                    cartItem.modifiers.forEach(modifier => {
+                        modifiersList.push(modifier.name);
+                        itemPrice += modifier.price_cents;
+                    });
+                    modifiersText = modifiersList.join(', ');
+                }
+
+                const totalItemPrice = itemPrice * cartItem.quantity;
+
+                return `
+                    <div class="cart-item">
+                        <div class="cart-item-info">
+                            <div class="cart-item-name">${cartItem.name}</div>
+                            ${modifiersText ? `<div class="cart-item-modifiers">${modifiersText}</div>` : ''}
+                            ${cartItem.specialInstructions ? `<div class="cart-item-modifiers" style="font-style: italic;">Note: ${cartItem.specialInstructions}</div>` : ''}
+                            <div class="cart-item-price">$${(totalItemPrice / 100).toFixed(2)}</div>
+                        </div>
+                        <div class="quantity-controls">
+                            <button class="quantity-btn" onclick="updateQuantity(${index}, -1)">
+                                <i class="fas fa-minus"></i>
+                            </button>
+                            <span class="quantity-display">${cartItem.quantity}</span>
+                            <button class="quantity-btn" onclick="updateQuantity(${index}, 1)">
+                                <i class="fas fa-plus"></i>
+                            </button>
+                            <button class="quantity-btn" onclick="editCartItem(${index})" style="background: #28a745; margin-left: 10px;">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button class="quantity-btn" onclick="removeFromCart(${index})" style="background: #dc3545; margin-left: 5px;">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Update totals
+            document.getElementById('subtotalAmount').textContent = `$${(subtotal / 100).toFixed(2)}`;
+            document.getElementById('taxAmount').textContent = `$${(tax / 100).toFixed(2)}`;
+            document.getElementById('totalAmount').textContent = `$${(total / 100).toFixed(2)}`;
+
+            cartTotals.style.display = 'block';
+            checkoutBtn.disabled = false;
+        }
+
+        // Simple Add-ons and Extras Modal
+        function showSimpleAddOnsModal() {
+            const modal = document.getElementById('modifierModal');
+            const modalTitle = document.getElementById('modalTitle');
+            const modalBody = document.getElementById('modalBody');
+
+            modalTitle.innerHTML = `
+                <i class="fas fa-sliders-h"></i>
+                Customize ${selectedItem.name}
+            `;
+
+            let modalHTML = `
+                <div style="margin-bottom: 30px;">
+                    <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 20px;">
+                        <div style="width: 80px; height: 80px; background: linear-gradient(45deg, #667eea, #764ba2); border-radius: 15px; display: flex; align-items: center; justify-content: center; color: white; font-size: 2rem;">
+                            <i class="fas fa-coffee"></i>
+                        </div>
+                        <div>
+                            <h3 style="color: #333; margin-bottom: 5px;">${selectedItem.name}</h3>
+                            <p style="color: #666; font-size: 1rem;">Base price: $${(selectedItem.price_cents / 100).toFixed(2)}</p>
+                            <p style="color: #888; font-size: 0.9rem;">${selectedItem.description || ''}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // Variations section (separate from other add-ons)
+            const variations = selectedItem.add_ons.filter(addon => addon.category === 'variation');
+            const otherAddOns = selectedItem.add_ons.filter(addon => addon.category !== 'variation');
+            
+            if (variations && variations.length > 0) {
+                modalHTML += `
+                    <div style="margin-bottom: 25px; padding: 20px; background: #fff5f5; border-radius: 12px; border-left: 4px solid #e53e3e;">
+                        <h4 style="color: #333; margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
+                            <i class="fas fa-layer-group" style="color: #e53e3e;"></i> Variations
+                            <span style="font-size: 0.8rem; color: #666; font-weight: normal;">(choose one option)</span>
+                        </h4>
+                        <div style="display: grid; gap: 12px;">
+                `;
+
+                variations.forEach(variation => {
+                    modalHTML += `
+                        <div class="simple-option" onclick="toggleAddOn('${variation.id}')" id="addon_${variation.id}">
+                            <div class="simple-check" id="check_addon_${variation.id}">
+                                <i class="fas fa-check" id="checkmark_addon_${variation.id}"></i>
+                            </div>
+                            <div style="flex: 1;">
+                                <div style="font-weight: 500; color: #333;">${variation.name}</div>
+                            </div>
+                            <div style="font-weight: bold; color: #e53e3e;">
+                                ${variation.price_cents === 0 ? 'Included' : '+$' + (variation.price_cents / 100).toFixed(2)}
+                            </div>
+                        </div>
+                    `;
+                });
+
+                modalHTML += `
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Add-ons section (excluding variations)
+            if (otherAddOns && otherAddOns.length > 0) {
+                modalHTML += `
+                    <div style="margin-bottom: 25px; padding: 20px; background: #f0f8ff; border-radius: 12px; border-left: 4px solid #28a745;">
+                        <h4 style="color: #333; margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
+                            <i class="fas fa-plus-circle" style="color: #28a745;"></i> Add-ons
+                            <span style="font-size: 0.8rem; color: #666; font-weight: normal;">(modify your item)</span>
+                        </h4>
+                        <div style="display: grid; gap: 12px;">
+                `;
+
+                otherAddOns.forEach(addon => {
+                    modalHTML += `
+                        <div class="simple-option" onclick="toggleAddOn('${addon.id}')" id="addon_${addon.id}">
+                            <div class="simple-check" id="check_addon_${addon.id}">
+                                <i class="fas fa-check" id="checkmark_addon_${addon.id}"></i>
+                            </div>
+                            <div style="flex: 1;">
+                                <div style="font-weight: 500; color: #333;">${addon.name}</div>
+                            </div>
+                            <div style="font-weight: bold; color: #28a745;">
+                                ${addon.price_cents === 0 ? 'Free' : '+$' + (addon.price_cents / 100).toFixed(2)}
+                            </div>
+                        </div>
+                    `;
+                });
+
+                modalHTML += `
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Extras section
+            if (selectedItem.extras && selectedItem.extras.length > 0) {
+                modalHTML += `
+                    <div style="margin-bottom: 25px; padding: 20px; background: #fff8f0; border-radius: 12px; border-left: 4px solid #007bff;">
+                        <h4 style="color: #333; margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
+                            <i class="fas fa-shopping-cart" style="color: #007bff;"></i> Extras
+                            <span style="font-size: 0.8rem; color: #666; font-weight: normal;">(separate items)</span>
+                        </h4>
+                        <div style="display: grid; gap: 12px;">
+                `;
+
+                selectedItem.extras.forEach(extra => {
+                    modalHTML += `
+                        <div class="simple-option" onclick="toggleExtra('${extra.id}')" id="extra_${extra.id}">
+                            <div class="simple-check" id="check_extra_${extra.id}">
+                                <i class="fas fa-check" id="checkmark_extra_${extra.id}"></i>
+                            </div>
+                            <div style="flex: 1;">
+                                <div style="font-weight: 500; color: #333;">${extra.name}</div>
+                            </div>
+                            <div style="font-weight: bold; color: #007bff;">
+                                +$${(extra.price_cents / 100).toFixed(2)}
+                            </div>
+                        </div>
+                    `;
+                });
+
+                modalHTML += `
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Special instructions
+            modalHTML += `
+                <div style="margin-bottom: 25px; padding: 20px; background: #f8f9fa; border-radius: 12px; border-left: 4px solid #667eea;">
+                    <h4 style="color: #333; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
+                        <i class="fas fa-sticky-note"></i> Special Instructions
+                    </h4>
+                    <textarea 
+                        id="specialInstructions" 
+                        placeholder="Any special requests? (e.g., extra hot, on the side, allergies, etc.)"
+                        style="width: 100%; min-height: 80px; padding: 12px; border: 2px solid #e9ecef; border-radius: 8px; font-size: 0.95rem; font-family: inherit; resize: vertical; background: white;"
+                        maxlength="200"
+                    ></textarea>
+                    <div style="text-align: right; margin-top: 8px; font-size: 0.8rem; color: #666;">
+                        <span id="instructionsCounter">0</span>/200 characters
+                    </div>
+                </div>
+            `;
+
+            // Price and buttons
+            modalHTML += `
+                <div style="border-top: 2px solid #eee; padding-top: 20px; margin-top: 30px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                        <div style="font-size: 1.3rem; font-weight: bold; color: #333;">
+                            Current Price: $<span id="currentPrice">${(selectedItem.price_cents / 100).toFixed(2)}</span>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 15px;">
+                        <button onclick="closeModal()" style="flex: 1; padding: 15px; background: #6c757d; color: white; border: none; border-radius: 10px; font-size: 1.1rem; cursor: pointer;">
+                            Cancel
+                        </button>
+                        <button onclick="addSimpleItemToCart()" style="flex: 2; padding: 15px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 10px; font-size: 1.1rem; cursor: pointer;">
+                            Add to Cart
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            modalBody.innerHTML = modalHTML;
+            modal.classList.add('show');
+
+            // Set up special instructions character counter
+            const instructionsTextarea = document.getElementById('specialInstructions');
+            const instructionsCounter = document.getElementById('instructionsCounter');
+            
+            instructionsTextarea.addEventListener('input', function() {
+                const length = this.value.length;
+                instructionsCounter.textContent = length;
+                
+                if (length > 180) {
+                    instructionsCounter.style.color = '#dc2626';
+                } else if (length > 150) {
+                    instructionsCounter.style.color = '#f59e0b';
+                } else {
+                    instructionsCounter.style.color = '#666';
+                }
+            });
+
+            // Initialize selected add-ons and extras
+            selectedItem.selectedAddOns = selectedItem.selectedAddOns || [];
+            selectedItem.selectedExtras = selectedItem.selectedExtras || [];
+        }
+
+        function toggleAddOn(addonId) {
+            if (!selectedItem.selectedAddOns) selectedItem.selectedAddOns = [];
+            
+            const index = selectedItem.selectedAddOns.indexOf(addonId);
+            const checkElement = document.getElementById(`check_addon_${addonId}`);
+            const checkmarkElement = document.getElementById(`checkmark_addon_${addonId}`);
+            
+            if (index >= 0) {
+                // Remove add-on
+                selectedItem.selectedAddOns.splice(index, 1);
+                checkElement.style.background = 'white';
+                checkElement.style.borderColor = '#ddd';
+                checkmarkElement.style.display = 'none';
+            } else {
+                // Add add-on
+                selectedItem.selectedAddOns.push(addonId);
+                checkElement.style.background = '#28a745';
+                checkElement.style.borderColor = '#28a745';
+                checkmarkElement.style.display = 'block';
+            }
+            
+            updateSimplePrice();
+        }
+
+        function toggleExtra(extraId) {
+            if (!selectedItem.selectedExtras) selectedItem.selectedExtras = [];
+            
+            const index = selectedItem.selectedExtras.indexOf(extraId);
+            const checkElement = document.getElementById(`check_extra_${extraId}`);
+            const checkmarkElement = document.getElementById(`checkmark_extra_${extraId}`);
+            
+            if (index >= 0) {
+                // Remove extra
+                selectedItem.selectedExtras.splice(index, 1);
+                checkElement.style.background = 'white';
+                checkElement.style.borderColor = '#ddd';
+                checkmarkElement.style.display = 'none';
+            } else {
+                // Add extra
+                selectedItem.selectedExtras.push(extraId);
+                checkElement.style.background = '#007bff';
+                checkElement.style.borderColor = '#007bff';
+                checkmarkElement.style.display = 'block';
+            }
+            
+            updateSimplePrice();
+        }
+
+        function updateSimplePrice() {
+            let totalPrice = selectedItem.price_cents;
+            
+            // Add add-on prices
+            if (selectedItem.selectedAddOns && selectedItem.add_ons) {
+                selectedItem.selectedAddOns.forEach(addonId => {
+                    const addon = selectedItem.add_ons.find(a => a.id === addonId);
+                    if (addon) {
+                        totalPrice += addon.price_cents;
+                    }
+                });
+            }
+            
+            // Add extra prices  
+            if (selectedItem.selectedExtras && selectedItem.extras) {
+                selectedItem.selectedExtras.forEach(extraId => {
+                    const extra = selectedItem.extras.find(e => e.id === extraId);
+                    if (extra) {
+                        totalPrice += extra.price_cents;
+                    }
+                });
+            }
+            
+            const priceElement = document.getElementById('currentPrice');
+            if (priceElement) {
+                priceElement.textContent = (totalPrice / 100).toFixed(2);
+            }
+        }
+
+        function addSimpleItemToCart() {
+            const specialInstructions = document.getElementById('specialInstructions').value.trim();
+            
+            // Calculate total price with selected add-ons and extras
+            let totalPrice = selectedItem.price_cents;
+            const modifiersList = [];
+            
+            // Add selected add-ons to modifiers list
+            if (selectedItem.selectedAddOns) {
+                selectedItem.selectedAddOns.forEach(addOnId => {
+                    const addOn = selectedItem.add_ons.find(a => a.id === addOnId);
+                    if (addOn) {
+                        totalPrice += addOn.price_cents;
+                        modifiersList.push({
+                            id: addOn.id,
+                            name: addOn.name,
+                            price_cents: addOn.price_cents,
+                            group: 'add_ons'
+                        });
+                    }
+                });
+            }
+            
+            // Add selected extras to modifiers list
+            if (selectedItem.selectedExtras) {
+                selectedItem.selectedExtras.forEach(extraId => {
+                    const extra = selectedItem.extras.find(e => e.id === extraId);
+                    if (extra) {
+                        totalPrice += extra.price_cents;
+                        modifiersList.push({
+                            id: extra.id,
+                            name: extra.name,
+                            price_cents: extra.price_cents,
+                            group: 'extras'
+                        });
+                    }
+                });
+            }
+            
+            // Create cart item with proper structure
+            const cartItem = {
+                id: Date.now(),
+                itemId: selectedItem.id,
+                name: selectedItem.name,
+                basePrice: selectedItem.price_cents,
+                modifiers: modifiersList,
+                modifier_groups: {},
+                specialInstructions: specialInstructions,
+                quantity: 1,
+                totalPrice: totalPrice
+            };
+            
+            cart.push(cartItem);
+            updateCartDisplay();
+            showToast(`Added ${selectedItem.name} to cart`, 'success');
+            closeModal();
+        }
+
+        function closeModal() {
+            document.getElementById('modifierModal').classList.remove('show');
+            selectedItem = null;
+            selectedModifiers = {};
+            modifierQuantities = {};
+            editingCartIndex = -1; // Reset editing state
+        }
+
+        function toggleCart() {
+            if (window.innerWidth <= 1024) {
+                const cartSection = document.querySelector('.cart-section');
+                cartSection.classList.toggle('expanded');
+            } else {
+                // For desktop, scroll to cart section
+                document.querySelector('.cart-section').scrollIntoView({ behavior: 'smooth' });
+            }
+        }
+        
+        // Auto-expand cart for tablet/mobile when items are added
+        function autoExpandCart() {
+            if (window.innerWidth <= 1024 && cart.length > 0) {
+                const cartSection = document.querySelector('.cart-section');
+                cartSection.classList.add('expanded');
+            }
+        }
+        
+        // Collapse cart when window is resized to desktop
+        window.addEventListener('resize', function() {
+            const cartSection = document.querySelector('.cart-section');
+            if (window.innerWidth > 1024) {
+                cartSection.classList.remove('expanded');
+            }
+        });
+        
+        // Touch scroll momentum for iOS
+        document.addEventListener('DOMContentLoaded', function() {
+            const scrollElements = document.querySelectorAll('.menu-section, .cart-items, .modal-body');
+            scrollElements.forEach(element => {
+                element.style.webkitOverflowScrolling = 'touch';
+            });
+        });
+
+        function startCheckout() {
+            // Validate cart isn't empty
+            if (cart.length === 0) {
+                showToast('Your cart is empty. Please add items before checking out.', 'warning');
+                return;
+            }
+            
+            // Prevent multiple checkout attempts
+            if (isCheckoutInProgress) {
+                return;
+            }
+            
+            isCheckoutInProgress = true;
+            
+            // Show customer name modal first
+            const nameModal = document.getElementById('customerNameModal');
+            const nameInput = document.getElementById('customerNameInput');
+            
+            // Clear previous name and focus input
+            nameInput.value = '';
+            customerName = '';
+            nameModal.classList.add('show');
+            
+            // Focus on the input after modal is shown
+            setTimeout(() => {
+                nameInput.focus();
+            }, 100);
+            
+            // Handle keyboard events
+            nameInput.onkeydown = function(event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    submitCustomerName();
+                } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    cancelNameEntry();
+                }
+            };
+        }
+        
+        function skipCustomerName() {
+            // Use a default name when skipped
+            customerName = 'Guest ' + Math.floor(Math.random() * 900 + 100); // Guest 100-999
+            document.getElementById('customerNameModal').classList.remove('show');
+            proceedToPayment();
+        }
+        
+        function cancelNameEntry() {
+            // Cancel the checkout process
+            document.getElementById('customerNameModal').classList.remove('show');
+            isCheckoutInProgress = false; // Reset the flag
+            customerName = ''; // Clear any partial entry
+        }
+        
+        function submitCustomerName() {
+            const nameInput = document.getElementById('customerNameInput');
+            const name = nameInput.value.trim();
+            
+            if (name) {
+                customerName = name;
+                document.getElementById('customerNameModal').classList.remove('show');
+                proceedToPayment();
+            } else {
+                showToast('Please enter a name or click Skip', 'warning');
+                nameInput.focus();
+            }
+        }
+        
+        function proceedToPayment() {
+            const modal = document.getElementById('checkoutModal');
+            const payAmount = document.getElementById('payAmount');
+            
+            // Reset payment UI
+            document.getElementById('payment-element').innerHTML = '';
+            document.getElementById('paymentError').style.display = 'none';
+            document.getElementById('paymentSuccess').style.display = 'none';
+            document.getElementById('payButton').disabled = true;
+            document.querySelectorAll('.payment-method').forEach(el => {
+                el.classList.remove('selected');
+            });
+            
+            // Calculate total
+            let subtotal = 0;
+            cart.forEach(cartItem => {
+                let itemTotal = cartItem.basePrice;
+                if (cartItem.modifiers && cartItem.modifiers.length > 0) {
+                    cartItem.modifiers.forEach(modifier => {
+                        itemTotal += modifier.price_cents;
+                    });
+                }
+                subtotal += itemTotal * cartItem.quantity;
+            });
+
+            const tax = Math.round(subtotal * 0.0825);
+            const total = subtotal + tax;
+            
+            // Validate amount is at least 50 cents
+            if (total < 50) {
+                showToast('Order total must be at least $0.50', 'error');
+                return;
+            }
+            
+            payAmount.textContent = (total / 100).toFixed(2);
+            modal.classList.add('show');
+            
+            // Show payment method selection instead of auto-initializing
+            showPaymentMethodSelection();
+        }
+
+        function closeCheckoutModal() {
+            document.getElementById('checkoutModal').classList.remove('show');
+            
+            // Clean up Stripe elements safely
+            try {
+                if (typeof paymentElement !== 'undefined' && paymentElement) {
+                    paymentElement.destroy();
+                    paymentElement = null;
+                }
+                if (typeof elements !== 'undefined' && elements) {
+                    elements = null;
+                }
+            } catch (error) {
+                console.log('Error cleaning up payment elements:', error);
+            }
+            
+            // Reset payment state
+            selectedPaymentMethod = null;
+            currentPaymentIntent = null;
+            isCheckoutInProgress = false; // Reset the checkout flag
+        }
+
+        let selectedPaymentMethod = null;
+
+        function showPaymentMethodSelection() {
+            // Show payment method selection and hide payment form
+            document.getElementById('paymentMethods').style.display = 'block';
+            document.getElementById('payment-element').style.display = 'none';
+            document.getElementById('payButton').style.display = 'none';
+            
+            // Reset selection
+            selectedPaymentMethod = null;
+            document.querySelectorAll('.payment-method').forEach(el => {
+                el.classList.remove('selected');
+            });
+            document.getElementById('continuePaymentBtn').disabled = true;
+        }
+
+        function continueWithSelectedPayment() {
+            if (!selectedPaymentMethod) {
+                showToast('Please select a payment method', 'warning');
+                return;
+            }
+
+            // Hide payment method selection and show payment form
+            document.getElementById('paymentMethods').style.display = 'none';
+            document.getElementById('payment-element').style.display = 'block';
+            document.getElementById('payButton').style.display = 'block';
+            
+            // Initialize payment based on selected method
+            if (selectedPaymentMethod === 'saved') {
+                initializeSavedCardPayment();
+            } else if (selectedPaymentMethod === 'reserve') {
+                initializeReservePayment();
+            } else {
+                initializePayment(selectedPaymentMethod);
+            }
+        }
+
+        async function initializeSavedCardPayment() {
+            try {
+                document.getElementById('paymentLoading').style.display = 'block';
+                document.getElementById('payment-element').innerHTML = '';
+                document.getElementById('paymentError').style.display = 'none';
+                
+                // Show saved cards interface
+                document.getElementById('payment-element').innerHTML = `
+                    <div style="text-align: center; padding: 40px 20px; background: #f8f9fa; border-radius: 12px; border: 2px dashed #667eea;">
+                        <div style="font-size: 3rem; color: #667eea; margin-bottom: 20px;">
+                            <i class="fas fa-bookmark"></i>
+                        </div>
+                        <h3 style="color: #333; margin-bottom: 15px;">Saved Payment Methods</h3>
+                        <p style="color: #666; font-size: 1.1rem; margin-bottom: 20px;">
+                            Feature coming soon! For now, please use Terminal or Manual Entry.
+                        </p>
+                        <div style="margin-top: 20px;">
+                            <button onclick="showPaymentMethodSelection()" style="padding: 12px 24px; background: #6c757d; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 1rem;">
+                                Back to Payment Methods
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('paymentLoading').style.display = 'none';
+                document.getElementById('payButton').disabled = true;
+
+            } catch (error) {
+                console.error('Error initializing saved card payment:', error);
+                document.getElementById('paymentLoading').style.display = 'none';
+                showError('paymentError', 'Error loading saved payment methods. Please try another method.');
+            }
+        }
+
+        async function initializeReservePayment() {
+            try {
+                document.getElementById('paymentLoading').style.display = 'block';
+                document.getElementById('payment-element').innerHTML = '';
+                document.getElementById('paymentError').style.display = 'none';
+                
+                // Show Reserve card input form with name lookup option
+                document.getElementById('payment-element').innerHTML = `
+                    <div style="text-align: center; padding: 40px 20px; background: #f8f9fa; border-radius: 12px; border: 2px solid #667eea;">
+                        <div style="font-size: 3rem; color: #667eea; margin-bottom: 20px;">
+                            <i class="fas fa-id-card"></i>
+                        </div>
+                        <h3 style="color: #333; margin-bottom: 20px;">Be Well Reserve™ Payment</h3>
+                        
+                        <div style="max-width: 400px; margin: 0 auto;">
+                            <!-- Lookup Method Toggle -->
+                            <div style="margin-bottom: 20px; display: flex; gap: 10px; justify-content: center;">
+                                <button id="cardLookupBtn" onclick="switchToCardLookup()" 
+                                        style="flex: 1; padding: 10px; background: #667eea; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: 600;">
+                                    <i class="fas fa-credit-card"></i> Card Number
+                                </button>
+                                <button id="nameLookupBtn" onclick="switchToNameLookup()" 
+                                        style="flex: 1; padding: 10px; background: white; color: #667eea; border: 2px solid #667eea; border-radius: 8px; cursor: pointer; font-weight: 600;">
+                                    <i class="fas fa-user"></i> Name Lookup
+                                </button>
+                            </div>
+                            
+                            <!-- Card Number Input (default) -->
+                            <div id="cardLookupSection" style="margin-bottom: 20px;">
+                                <label style="display: block; margin-bottom: 8px; color: #333; font-weight: 600; text-align: left;">
+                                    Reserve Card Number
+                                </label>
+                                <input type="text" 
+                                       id="reserveCardNumber" 
+                                       placeholder="Enter 16-digit card number" 
+                                       maxlength="19"
+                                       style="width: 100%; padding: 12px; font-size: 1.1rem; border: 2px solid #e0e0e0; border-radius: 8px; text-align: center;"
+                                       autocomplete="off">
+                            </div>
+                            
+                            <!-- Name Lookup Section (hidden by default) -->
+                            <div id="nameLookupSection" style="display: none; margin-bottom: 20px;">
+                                <label style="display: block; margin-bottom: 8px; color: #333; font-weight: 600; text-align: left;">
+                                    Search by Name
+                                </label>
+                                <input type="text" 
+                                       id="nameSearchInput" 
+                                       placeholder="Enter first or last name" 
+                                       style="width: 100%; padding: 12px; font-size: 1.1rem; border: 2px solid #e0e0e0; border-radius: 8px; margin-bottom: 10px;"
+                                       autocomplete="off">
+                                <button onclick="searchPatientsByName()" 
+                                        style="width: 100%; padding: 12px; background: #667eea; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; margin-bottom: 10px;">
+                                    <i class="fas fa-search"></i> Search
+                                </button>
+                                <div id="searchResults" style="margin-top: 15px; max-height: 200px; overflow-y: auto;"></div>
+                            </div>
+                            
+                            <div style="margin-bottom: 30px;">
+                                <label style="display: block; margin-bottom: 8px; color: #333; font-weight: 600; text-align: left;">
+                                    PIN
+                                </label>
+                                <input type="password" 
+                                       id="reservePin" 
+                                       placeholder="Enter your PIN" 
+                                       maxlength="6"
+                                       style="width: 100%; padding: 12px; font-size: 1.1rem; border: 2px solid #e0e0e0; border-radius: 8px; text-align: center;"
+                                       autocomplete="off">
+                            </div>
+                            
+                            <div id="reserveBalanceInfo" style="display: none; margin-bottom: 20px; padding: 15px; background: #e8f4f8; border-radius: 8px;">
+                                <div style="font-size: 0.9rem; color: #666; margin-bottom: 5px;">Available Balance:</div>
+                                <div id="reserveBalance" style="font-size: 1.5rem; font-weight: bold; color: #2196F3;">$0.00</div>
+                            </div>
+                            
+                            <div style="margin-top: 20px;">
+                                <button onclick="showPaymentMethodSelection()" style="padding: 12px 24px; background: #6c757d; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 1rem;">
+                                    Back to Payment Methods
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                // Initialize Supabase for Reserve name lookup
+                window.initializeSupabaseForReserve = function() {
+                    if (!window.supabaseClient) {
+                        window.supabaseClient = window.supabase.createClient(
+                            'https://atkfcwdmmwayzyixlpum.supabase.co',
+                            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+                        );
+                    }
+                    return window.supabaseClient;
+                };
+
+                // Add Supabase script if not already loaded
+                if (typeof window.supabase === 'undefined') {
+                    const script = document.createElement('script');
+                    script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+                    script.onload = () => {
+                        window.initializeSupabaseForReserve();
+                    };
+                    document.head.appendChild(script);
+                } else {
+                    window.initializeSupabaseForReserve();
+                }
+
+                // Format card number as user types
+                document.getElementById('reserveCardNumber').addEventListener('input', function(e) {
+                    let value = e.target.value.replace(/\s+/g, '').replace(/[^0-9]/gi, '');
+                    let formattedValue = value.match(/.{1,4}/g)?.join(' ') || value;
+                    e.target.value = formattedValue;
+                    
+                    // Enable pay button if both fields have values
+                    const pin = document.getElementById('reservePin').value;
+                    document.getElementById('payButton').disabled = !(value.length === 16 && pin.length >= 4);
+                });
+                
+                // Enable pay button when PIN is entered
+                document.getElementById('reservePin').addEventListener('input', function(e) {
+                    const cardNumber = document.getElementById('reserveCardNumber').value.replace(/\s+/g, '');
+                    const pin = e.target.value;
+                    document.getElementById('payButton').disabled = !(cardNumber.length === 16 && pin.length >= 4);
+                });
+                
+                // Handle Enter key on PIN field
+                document.getElementById('reservePin').addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter') {
+                        const cardNumber = document.getElementById('reserveCardNumber').value.replace(/\s+/g, '');
+                        const pin = e.target.value;
+                        if (cardNumber.length === 16 && pin.length >= 4) {
+                            processPayment();
+                        }
+                    }
+                });
+
+                // Handle Enter key on search field
+                document.getElementById('nameSearchInput').addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        searchPatientsByName();
+                    }
+                });
+
+                document.getElementById('paymentLoading').style.display = 'none';
+                document.getElementById('payButton').disabled = true;
+
+            } catch (error) {
+                console.error('Error initializing Reserve payment:', error);
+                document.getElementById('paymentLoading').style.display = 'none';
+                showError('paymentError', 'Error initializing Reserve payment. Please try another method.');
+            }
+        }
+
+        function selectPaymentMethod(method) {
+            selectedPaymentMethod = method;
+            
+            // Update UI selection
+            document.querySelectorAll('.payment-method').forEach(el => {
+                el.classList.remove('selected');
+            });
+            document.getElementById(method + 'Method').classList.add('selected');
+            document.getElementById('continuePaymentBtn').disabled = false;
+        }
+
+        async function initializePayment(method) {
+            try {
+                // Show loading state
+                document.getElementById('paymentLoading').style.display = 'block';
+                document.getElementById('payment-element').innerHTML = '';
+                document.getElementById('paymentError').style.display = 'none';
+                
+                // Calculate total
+                let subtotal = 0;
+                cart.forEach(cartItem => {
+                    let itemTotal = cartItem.basePrice;
+                    if (cartItem.modifiers && cartItem.modifiers.length > 0) {
+                        cartItem.modifiers.forEach(modifier => {
+                            itemTotal += modifier.price_cents;
+                        });
+                    }
+                    subtotal += itemTotal * cartItem.quantity;
+                });
+
+                const tax = Math.round(subtotal * 0.0825);
+                const total = subtotal + tax;
+
+                console.log(`Creating ${method === 'manual' ? 'Web' : 'Terminal'} payment intent with:`, {
+                    amount: total,
+                    amountInDollars: (total / 100).toFixed(2),
+                    currency: 'usd',
+                    cartItems: cart.length,
+                    location: currentLocation,
+                    method: method,
+                    endpoint: method === 'manual' ? 'cafe-pos-payment-intent-web' : 'cafe-pos-payment-intent'
+                });
+
+                // First create the order in the database
+                const orderData = {
+                    location: currentLocation,
+                    items: cart.map(item => ({
+                        item_id: item.itemId,
+                        quantity: item.quantity,
+                        modifiers: item.modifiers || [],
+                        special_instructions: item.specialInstructions || ''
+                    })),
+                    customer: {
+                        name: customerName || 'Kiosk Customer' // Use collected name or fallback
+                    },
+                    channel: 'kiosk',
+                    service_type: 'for_here'
+                };
+
+                // Create order first
+                const orderResponse = await fetch('/.netlify/functions/cafe-pos-order-create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(orderData)
+                });
+
+                const orderResult = await orderResponse.json();
+                if (!orderResult.success) {
+                    throw new Error(orderResult.error || 'Failed to create order');
+                }
+
+                const orderId = orderResult.order.id;
+                currentOrderId = orderId; // Store order ID for later use
+
+                // Create Payment Intent - use terminal endpoint for terminal payments
+                const paymentEndpoint = method === 'terminal' 
+                    ? '/.netlify/functions/stripe-terminal-payment-intent'
+                    : '/.netlify/functions/cafe-pos-payment-intent';
+                    
+                const response = await fetch(paymentEndpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        order_id: orderId,
+                        amount_cents: total,
+                        location: currentLocation, // Add location for correct Stripe account
+                        customer_name: customerName || 'Kiosk Customer', // Use collected name
+                        capture_method: 'automatic',
+                        metadata: {
+                            source: method === 'manual' ? 'cafe_kiosk_web' : 'cafe_kiosk_terminal',
+                            location: currentLocation,
+                            payment_method: method || 'terminal',
+                            items_count: cart.length.toString(),
+                            order_summary: cart.slice(0, 3).map(item => 
+                                `${item.quantity}x ${item.name.substring(0, 20)}`
+                            ).join(', ') + (cart.length > 3 ? '...' : '')
+                        }
+                    }),
+                });
+
+                if (!response.ok) {
+                    let errorMessage = 'Failed to create payment intent';
+                    try {
+                        const errorData = await response.json();
+                        console.error('Payment intent error:', errorData);
+                        errorMessage = errorData.error || errorData.message || errorMessage;
+                    } catch (e) {
+                        console.error('Could not parse error response:', e);
+                    }
+                    throw new Error(errorMessage);
+                }
+
+                const paymentData = await response.json();
+                
+                if (!paymentData.success || !paymentData.payment) {
+                    throw new Error('Invalid payment response');
+                }
+                
+                const { payment_intent_id, client_secret } = paymentData.payment;
+                currentPaymentIntent = { id: payment_intent_id, client_secret: client_secret };
+                
+                if (!payment_intent_id) {
+                    throw new Error('No payment intent ID received');
+                }
+                
+                // For terminal payments, we need the full payment intent object
+                if (method === 'terminal' && payment_intent_id && !client_secret) {
+                    // Retrieve the payment intent to get the client secret
+                    try {
+                        const piResponse = await fetch('/.netlify/functions/get-payment-intent', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ payment_intent_id })
+                        });
+                        
+                        if (piResponse.ok) {
+                            const piData = await piResponse.json();
+                            if (piData.client_secret) {
+                                currentPaymentIntent = { id: payment_intent_id, client_secret: piData.client_secret };
+                            }
+                        }
+                    } catch (err) {
+                        console.warn('Could not retrieve payment intent details:', err);
+                        // Store what we have for terminal to use
+                        currentPaymentIntent = { id: payment_intent_id };
+                    }
+                }
+
+                // Show payment interface based on method
+                if (method === 'manual') {
+                    // Manual entry - fallback to web elements for card entry
+                    const { client_secret } = paymentData.payment;
+                    if (!client_secret) {
+                        throw new Error('No client secret received for manual payment');
+                    }
+
+                    // Initialize Stripe Elements for manual entry
+                    try {
+                        // Clear any existing elements first
+                        if (elements) {
+                            elements = null;
+                        }
+                        if (paymentElement) {
+                            paymentElement.destroy();
+                            paymentElement = null;
+                        }
+                        
+                        elements = stripe.elements({
+                            clientSecret: client_secret,
+                            appearance: {
+                                theme: 'stripe',
+                                variables: {
+                                    colorPrimary: '#667eea',
+                                    colorBackground: '#ffffff',
+                                    colorText: '#333333',
+                                    colorDanger: '#dc2626',
+                                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+                                    spacingUnit: '4px',
+                                    borderRadius: '8px'
+                                }
+                            }
+                        });
+
+                        const paymentElementOptions = {
+                            layout: 'tabs',
+                            defaultValues: {
+                                billingDetails: {
+                                    name: 'Kiosk Customer',
+                                    email: '',
+                                }
+                            }
+                        };
+
+                        paymentElement = elements.create('payment', paymentElementOptions);
+                        paymentElement.mount('#payment-element');
+                        
+                        // Add event listener for errors
+                        paymentElement.on('ready', function() {
+                            console.log('Payment element ready');
+                        });
+                        
+                        paymentElement.on('loaderror', function(event) {
+                            console.error('Payment element load error:', event.error);
+                            // More detailed error for debugging
+                            let errorMsg = 'Error loading payment form.';
+                            if (event.error && event.error.message) {
+                                errorMsg += ' ' + event.error.message;
+                                // Check for specific error types
+                                if (event.error.message.includes('API Key')) {
+                                    errorMsg = 'Payment configuration error. The payment system is not properly configured for manual card entry. Please use the Terminal reader.';
+                                }
+                            }
+                            showError('paymentError', errorMsg);
+                        });
+                        
+                    } catch (error) {
+                        console.error('Error creating payment elements:', error);
+                        
+                        // Fallback: Show terminal-only message for now
+                        document.getElementById('payment-element').innerHTML = `
+                            <div style="text-align: center; padding: 40px 20px; background: #fff3cd; border-radius: 12px; border: 2px solid #ffeeba;">
+                                <div style="font-size: 3rem; color: #856404; margin-bottom: 20px;">
+                                    <i class="fas fa-exclamation-triangle"></i>
+                                </div>
+                                <h3 style="color: #856404; margin-bottom: 15px;">Manual Entry Temporarily Unavailable</h3>
+                                <p style="color: #856404; font-size: 1.1rem; margin-bottom: 20px;">
+                                    Please use the Terminal reader for payment processing.
+                                </p>
+                                <p style="color: #666; font-size: 0.9rem; margin-top: 20px;">
+                                    Error: ${error.message}
+                                </p>
+                                <div style="margin-top: 20px;">
+                                    <button onclick="selectPaymentMethod('terminal'); continueWithSelectedPayment();" 
+                                            style="padding: 12px 24px; background: #667eea; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 1rem;">
+                                        Use Terminal Instead
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                        document.getElementById('paymentLoading').style.display = 'none';
+                        document.getElementById('payButton').style.display = 'none';
+                        return;
+                    }
+
+                } else {
+                    // Terminal payment - show terminal interface
+                    document.getElementById('payment-element').innerHTML = `
+                        <div style="text-align: center; padding: 40px 20px; background: #f8f9fa; border-radius: 12px; border: 2px dashed #667eea;">
+                            <div style="font-size: 3rem; color: #667eea; margin-bottom: 20px;">
+                                <i class="fas fa-credit-card"></i>
+                            </div>
+                            <h3 style="color: #333; margin-bottom: 15px;">Terminal Payment Ready</h3>
+                            <p style="color: #666; font-size: 1.1rem; margin-bottom: 20px;">
+                                Your payment of <strong>$${(total / 100).toFixed(2)}</strong> is ready to process
+                            </p>
+                            <div id="terminalStatus" class="terminal-status disconnected">
+                                <i class="fas fa-exclamation-circle"></i> Checking Terminal...
+                            </div>
+                            <div style="margin-top: 20px; padding: 15px; background: #e8f4f8; border-radius: 8px; border-left: 4px solid #2196F3;">
+                                <p style="color: #1976D2; font-weight: 500; margin: 0;">
+                                    <i class="fas fa-info-circle" style="margin-right: 8px;"></i>
+                                    Insert, tap, or swipe your card when prompted
+                                </p>
+                            </div>
+                            <div style="margin-top: 20px;">
+                                <button onclick="initializePayment('manual')" style="padding: 12px 24px; background: #6c757d; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 1rem;">
+                                    Use Manual Entry Instead
+                                </button>
+                            </div>
+                        </div>
+                    `;
+
+                    // Check if terminal is ready, if not try to initialize
+                    if (!terminal) {
+                        console.log('🔧 Terminal not initialized, initializing now...');
+                        await initializeTerminal();
+                    } else if (!reader) {
+                        console.log('🔧 Terminal initialized but no reader, discovering readers...');
+                        try {
+                            await discoverReaders();
+                        } catch (error) {
+                            console.log('Reader discovery failed, proceeding with manual entry option');
+                        }
+                    } else {
+                        // Terminal and reader are ready - update status
+                        console.log('✅ Terminal and reader ready');
+                        updateTerminalStatus('connected', 'Reader ready - starting payment...');
+                    }
+                }
+
+                // Hide loading and enable pay button
+                document.getElementById('paymentLoading').style.display = 'none';
+                document.getElementById('payButton').disabled = false;
+                
+                // Auto-start payment if terminal is ready
+                if (method === 'terminal' && terminal && reader && currentPaymentIntent) {
+                    console.log('🚀 Terminal ready, auto-starting payment collection...');
+                    // Add small delay to ensure UI is rendered
+                    setTimeout(() => {
+                        processPayment();
+                    }, 500);
+                }
+
+            } catch (error) {
+                console.error('Error initializing payment:', error);
+                document.getElementById('paymentLoading').style.display = 'none';
+                showError('paymentError', error.message || 'Error initializing payment. Please try again.');
+            }
+        }
+
+        // Reserve Name Lookup Functions
+        function switchToCardLookup() {
+            document.getElementById('cardLookupSection').style.display = 'block';
+            document.getElementById('nameLookupSection').style.display = 'none';
+            document.getElementById('cardLookupBtn').style.background = '#667eea';
+            document.getElementById('cardLookupBtn').style.color = 'white';
+            document.getElementById('cardLookupBtn').style.border = 'none';
+            document.getElementById('nameLookupBtn').style.background = 'white';
+            document.getElementById('nameLookupBtn').style.color = '#667eea';
+            document.getElementById('nameLookupBtn').style.border = '2px solid #667eea';
+            
+            // Clear search results
+            document.getElementById('searchResults').innerHTML = '';
+            document.getElementById('nameSearchInput').value = '';
+        }
+
+        function switchToNameLookup() {
+            document.getElementById('cardLookupSection').style.display = 'none';
+            document.getElementById('nameLookupSection').style.display = 'block';
+            document.getElementById('nameLookupBtn').style.background = '#667eea';
+            document.getElementById('nameLookupBtn').style.color = 'white';
+            document.getElementById('nameLookupBtn').style.border = 'none';
+            document.getElementById('cardLookupBtn').style.background = 'white';
+            document.getElementById('cardLookupBtn').style.color = '#667eea';
+            document.getElementById('cardLookupBtn').style.border = '2px solid #667eea';
+            
+            // Focus on search input
+            document.getElementById('nameSearchInput').focus();
+        }
+
+        async function searchPatientsByName() {
+            const searchInput = document.getElementById('nameSearchInput').value.trim();
+            const resultsDiv = document.getElementById('searchResults');
+            
+            if (!searchInput) {
+                resultsDiv.innerHTML = '<p style="color: #dc2626; text-align: center;">Please enter a name to search</p>';
+                return;
+            }
+            
+            resultsDiv.innerHTML = '<p style="text-align: center; color: #666;"><i class="fas fa-spinner fa-spin"></i> Searching...</p>';
+            
+            try {
+                // Get Supabase client
+                const supabase = window.supabaseClient || window.initializeSupabaseForReserve();
+                if (!supabase) {
+                    throw new Error('Database connection not available. Please try again.');
+                }
+                
+                // Search for patients by name - using master_patients table
+                const { data: patients, error } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name')
+                    .or(`first_name.ilike.%${searchInput}%,last_name.ilike.%${searchInput}%`)
+                    .order('last_name', { ascending: true })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                if (!patients || patients.length === 0) {
+                    resultsDiv.innerHTML = '<p style="color: #666; text-align: center;">No patients found</p>';
+                    return;
+                }
+                
+                // Display results
+                resultsDiv.innerHTML = patients.map(patient => `
+                    <div onclick="selectPatientForReserve('${patient.id}', '${patient.first_name}', '${patient.last_name}')" 
+                         style="padding: 10px; margin-bottom: 5px; background: #f0f0f0; border-radius: 8px; cursor: pointer; transition: background 0.2s;"
+                         onmouseover="this.style.background='#e0e0e0'" 
+                         onmouseout="this.style.background='#f0f0f0'">
+                        <strong>${patient.first_name} ${patient.last_name}</strong>
+                    </div>
+                `).join('');
+                
+            } catch (error) {
+                console.error('Error searching patients:', error);
+                resultsDiv.innerHTML = '<p style="color: #dc2626; text-align: center;">Error searching patients. Please try again.</p>';
+            }
+        }
+
+        async function selectPatientForReserve(patientId, firstName, lastName) {
+            const resultsDiv = document.getElementById('searchResults');
+            resultsDiv.innerHTML = '<p style="text-align: center; color: #666;"><i class="fas fa-spinner fa-spin"></i> Loading card number...</p>';
+            
+            try {
+                // Get Supabase client
+                const supabase = window.supabaseClient || window.initializeSupabaseForReserve();
+                
+                // Fetch wallet account for this patient
+                const { data: walletAccount, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('wallet_number, wallet_status')
+                    .eq('patient_id', patientId)
+                    .eq('wallet_status', 'active')
+                    .single();
+                
+                if (error || !walletAccount) {
+                    resultsDiv.innerHTML = `<p style="color: #dc2626; text-align: center;">No active Reserve card found for ${firstName} ${lastName}</p>`;
+                    return;
+                }
+                
+                // Fill in the card number
+                document.getElementById('reserveCardNumber').value = walletAccount.wallet_number;
+                // Format the card number
+                let formattedValue = walletAccount.wallet_number.match(/.{1,4}/g)?.join(' ') || walletAccount.wallet_number;
+                document.getElementById('reserveCardNumber').value = formattedValue;
+                
+                // Switch back to card view
+                switchToCardLookup();
+                
+                // Show success message
+                resultsDiv.innerHTML = `<p style="color: #10b981; text-align: center;">Card found for ${firstName} ${lastName}. Please enter PIN.</p>`;
+                
+                // Focus on PIN field
+                document.getElementById('reservePin').focus();
+                
+                // Check if pay button should be enabled
+                const pin = document.getElementById('reservePin').value;
+                document.getElementById('payButton').disabled = !(walletAccount.wallet_number.length === 16 && pin.length >= 4);
+                
+            } catch (error) {
+                console.error('Error fetching wallet account:', error);
+                resultsDiv.innerHTML = '<p style="color: #dc2626; text-align: center;">Error loading card information</p>';
+            }
+        }
+
+        async function processPayment() {
+            const payButton = document.getElementById('payButton');
+            const loading = document.getElementById('paymentLoading');
+            
+            payButton.disabled = true;
+            loading.style.display = 'block';
+            updateTerminalStatus('processing');
+
+            try {
+                // Handle Reserve payment
+                if (selectedPaymentMethod === 'reserve') {
+                    console.log('Processing Reserve payment...');
+                    
+                    const cardNumber = document.getElementById('reserveCardNumber').value.replace(/\s+/g, '');
+                    const pin = document.getElementById('reservePin').value;
+                    
+                    if (!cardNumber || !pin) {
+                        throw new Error('Please enter your Reserve card number and PIN');
+                    }
+                    
+                    // Calculate total
+                    let subtotal = 0;
+                    cart.forEach(cartItem => {
+                        let itemTotal = cartItem.basePrice;
+                        if (cartItem.modifiers && cartItem.modifiers.length > 0) {
+                            cartItem.modifiers.forEach(modifier => {
+                                itemTotal += modifier.price_cents;
+                            });
+                        }
+                        subtotal += itemTotal * cartItem.quantity;
+                    });
+                    
+                    const tax = Math.round(subtotal * 0.0825);
+                    const total = subtotal + tax;
+                    
+                    // Create order first if not already created
+                    if (!currentOrderId) {
+                        const orderData = {
+                            location: currentLocation,
+                            items: cart.map(item => ({
+                                item_id: item.itemId,
+                                quantity: item.quantity,
+                                modifiers: item.modifiers || [],
+                                special_instructions: item.specialInstructions || ''
+                            })),
+                            customer: {
+                                name: customerName || 'Kiosk Customer'
+                            },
+                            channel: 'kiosk',
+                            service_type: 'for_here'
+                        };
+                        
+                        const orderResponse = await fetch('/.netlify/functions/cafe-pos-order-create', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(orderData)
+                        });
+                        
+                        const orderResult = await orderResponse.json();
+                        if (!orderResult.success) {
+                            throw new Error(orderResult.error || 'Failed to create order');
+                        }
+                        
+                        currentOrderId = orderResult.order.id;
+                    }
+                    
+                    // Verify the card via API endpoints (removed direct database check)
+                    console.log('Verifying Reserve card...');
+                    
+                    // For now, we'll use the old wallet endpoints that are known to work
+                    // TODO: Migrate to new Reserve Engine when properly configured
+                    const quoteResponse = await fetch('/.netlify/functions/pos-wallet-quote-v2', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            wallet_number: cardNumber,
+                            pin: pin,
+                            order_total_cents: total,
+                            context: 'cafe_kiosk'
+                        })
+                    });
+                    
+                    if (!quoteResponse.ok) {
+                        let errorMessage = 'Failed to verify Reserve card';
+                        try {
+                            const errorText = await quoteResponse.text();
+                            console.error('Quote response error:', errorText);
+                            console.error('Quote response status:', quoteResponse.status);
+                            
+                            // Try to parse JSON error
+                            try {
+                                const errorJson = JSON.parse(errorText);
+                                if (errorJson.error) {
+                                    errorMessage = errorJson.error.message || errorJson.error || errorMessage;
+                                } else if (errorJson.message) {
+                                    errorMessage = errorJson.message;
+                                }
+                            } catch (e) {
+                                // If not JSON, use the text directly if it's meaningful
+                                if (errorText && errorText.length < 200) {
+                                    errorMessage = errorText;
+                                }
+                            }
+                        } catch (e) {
+                            console.error('Error parsing quote error response:', e);
+                        }
+                        
+                        throw new Error(errorMessage + ' (Status: ' + quoteResponse.status + ')');
+                    }
+                    
+                    let quoteResult;
+                    try {
+                        quoteResult = await quoteResponse.json();
+                        console.log('Reserve quote result:', quoteResult);
+                        
+                        // Debug logging
+                        if (quoteResult.data) {
+                            console.log('Quote data:', quoteResult.data);
+                            console.log('Current balances:', quoteResult.data.current_balances);
+                            console.log('Wallet can cover:', quoteResult.data.wallet_can_cover_cents);
+                        }
+                    } catch (e) {
+                        console.error('Failed to parse quote response:', e);
+                        throw new Error('Invalid response from Reserve system');
+                    }
+                    
+                    if (!quoteResult.success) {
+                        throw new Error(quoteResult.error?.message || quoteResult.message || 'Invalid Reserve card or PIN');
+                    }
+                    
+                    // Check if we have balance data
+                    const balanceData = quoteResult.data || quoteResult;
+                    let availableBalance = 0;
+                    
+                    if (balanceData.current_balances) {
+                        availableBalance = balanceData.current_balances.total_cents || 0;
+                        console.log('Using current_balances.total_cents:', availableBalance);
+                        document.getElementById('reserveBalanceInfo').style.display = 'block';
+                        document.getElementById('reserveBalance').textContent = balanceData.current_balances.total_display || `$${(availableBalance / 100).toFixed(2)}`;
+                    } else if (balanceData.wallet_can_cover_cents !== undefined) {
+                        availableBalance = balanceData.wallet_can_cover_cents;
+                        console.log('Using wallet_can_cover_cents:', availableBalance);
+                        document.getElementById('reserveBalanceInfo').style.display = 'block';
+                        document.getElementById('reserveBalance').textContent = `$${(availableBalance / 100).toFixed(2)}`;
+                    } else {
+                        console.error('No balance data found in response');
+                    }
+                    
+                    // Check if wallet can cover the order
+                    if (availableBalance < total) {
+                        throw new Error(`Insufficient Reserve balance. Available: $${(availableBalance/100).toFixed(2)}, Required: $${(total/100).toFixed(2)}`);
+                    }
+                    
+                    // Process Reserve payment
+                    const paymentResponse = await fetch('/.netlify/functions/pos-wallet-pay-v2', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            wallet_number: cardNumber,
+                            pin: pin,
+                            order_total_cents: total,
+                            external_ref: `KIOSK-${currentLocation}-${Date.now()}`,
+                            context: 'cafe_kiosk'
+                        })
+                    });
+                    
+                    if (!paymentResponse.ok) {
+                        let errorMessage = 'Failed to process Reserve payment';
+                        try {
+                            const errorText = await paymentResponse.text();
+                            console.error('Payment response error:', errorText);
+                            console.error('Payment response status:', paymentResponse.status);
+                            
+                            // Try to parse JSON error
+                            try {
+                                const errorJson = JSON.parse(errorText);
+                                if (errorJson.error) {
+                                    errorMessage = errorJson.error.message || errorJson.error || errorMessage;
+                                } else if (errorJson.message) {
+                                    errorMessage = errorJson.message;
+                                }
+                            } catch (e) {
+                                // If not JSON, use the text directly if it's meaningful
+                                if (errorText && errorText.length < 200) {
+                                    errorMessage = errorText;
+                                }
+                            }
+                        } catch (e) {
+                            console.error('Error parsing payment error response:', e);
+                        }
+                        
+                        throw new Error(errorMessage + ' (Status: ' + paymentResponse.status + ')');
+                    }
+                    
+                    let paymentResult;
+                    try {
+                        paymentResult = await paymentResponse.json();
+                        console.log('Reserve payment result:', paymentResult);
+                    } catch (e) {
+                        console.error('Failed to parse payment response:', e);
+                        throw new Error('Invalid response from payment system');
+                    }
+                    
+                    if (!paymentResult.success) {
+                        throw new Error(paymentResult.error?.message || paymentResult.message || 'Reserve payment failed');
+                    }
+                    
+                    // Update order status
+                    if (currentOrderId) {
+                        await fetch('/.netlify/functions/cafe-pos-order-update', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                order_id: currentOrderId,
+                                status: 'placed',
+                                payment_status: 'paid',
+                                payment_method: 'reserve',
+                                paid_at: new Date().toISOString()
+                            })
+                        });
+                    }
+                    
+                    showSuccess('paymentSuccess', 'Reserve payment successful! Your order has been submitted.');
+                    
+                    setTimeout(() => {
+                        cart = [];
+                        customerName = '';
+                        isCheckoutInProgress = false;
+                        updateCartDisplay();
+                        closeCheckoutModal();
+                        window.location.href = `/customer/order-success.html?reserve_payment=true&location=${currentLocation}`;
+                    }, 2000);
+                    
+                    return;
+                }
+                
+                // Check if we have an S700 reader connected
+                if (terminal && reader && selectedPaymentMethod === 'terminal') {
+                    // Use S700 for payment
+                    console.log('🔷 Processing payment with S700 reader');
+                    updateTerminalStatus('processing', 'Insert, tap, or swipe card on reader...');
+                    
+                    // Get client secret for terminal payment
+                    const clientSecret = currentPaymentIntent.client_secret;
+                    
+                    if (!clientSecret) {
+                        throw new Error('No client secret available for terminal payment');
+                    }
+                    
+                    console.log('Collecting payment method on terminal with client secret...');
+                    
+                    // Collect payment method using Terminal
+                    const result = await terminal.collectPaymentMethod(clientSecret);
+                    
+                    if (result.error) {
+                        throw new Error(result.error.message);
+                    }
+                    
+                    console.log('💳 Payment method collected, processing...');
+                    updateTerminalStatus('processing', 'Processing payment...');
+                    
+                    // Process the payment
+                    const processResult = await terminal.processPayment(result.paymentIntent);
+                    
+                    if (processResult.error) {
+                        throw new Error(processResult.error.message);
+                    }
+                    
+                    if (processResult.paymentIntent.status === 'succeeded') {
+                        console.log('✅ Payment successful via S700!');
+                        updateTerminalStatus('success', 'Payment successful!');
+                        
+                        // Handle success
+                        window.location.href = `/customer/order-success.html?payment_intent=${processResult.paymentIntent.id}&amount=${cart.total}`;
+                    } else {
+                        throw new Error('Payment not completed');
+                    }
+                    
+                } else if (elements && paymentElement) {
+                    // Fallback to manual payment using Stripe Elements
+                    console.log('Processing manual payment with Elements (S700 not available)');
+                    
+                    if (!stripe) {
+                        throw new Error('Stripe not initialized for manual payment');
+                    }
+
+                    const { error, paymentIntent } = await stripe.confirmPayment({
+                        elements,
+                        confirmParams: {
+                            return_url: window.location.origin + '/customer/order-success.html?location=' + currentLocation,
+                        },
+                        redirect: 'if_required'
+                    });
+
+                    if (error) {
+                        showError('paymentError', error.message);
+                        return;
+                    } else if (paymentIntent.status === 'succeeded') {
+                        await submitOrder(paymentIntent.id);
+                        
+                        // Print thermal receipt for customer (non-blocking)
+                        await printKioskReceiptIfAvailable(paymentIntent);
+                        
+                        showSuccess('paymentSuccess', 'Payment successful! Your order has been submitted.');
+                        
+                        setTimeout(() => {
+                            cart = [];
+                            customerName = ''; // Reset customer name for next order
+                            isCheckoutInProgress = false; // Reset checkout flag
+                            updateCartDisplay();
+                            closeCheckoutModal();
+                            window.location.href = '/customer/order-success.html?order_id=' + paymentIntent.id + '&location=' + currentLocation;
+                        }, 2000);
+                    }
+
+                } else {
+                    // Terminal payment using Stripe Terminal
+                    console.log('Processing terminal payment');
+                    
+                    if (!terminal) {
+                        throw new Error('Terminal not initialized. Please try manual entry.');
+                    }
+
+                    if (!reader) {
+                        throw new Error('No card reader connected. Please check terminal connection.');
+                    }
+
+                    if (!currentPaymentIntent) {
+                        throw new Error('No payment intent found. Please restart checkout.');
+                    }
+
+                    // Collect payment method using Terminal
+                    console.log('Collecting payment method from terminal...');
+                    const collectResult = await terminal.collectPaymentMethod(currentPaymentIntent);
+
+                    if (collectResult.error) {
+                        console.error('Error collecting payment method:', collectResult.error);
+                        throw new Error(collectResult.error.message || 'Failed to collect payment method');
+                    }
+
+                    console.log('Payment method collected, processing payment...');
+                    
+                    // Process the payment
+                    const processResult = await terminal.processPayment(collectResult.paymentIntent);
+
+                    if (processResult.error) {
+                        console.error('Error processing payment:', processResult.error);
+                        throw new Error(processResult.error.message || 'Payment processing failed');
+                    }
+
+                    console.log('Payment processed successfully:', processResult.paymentIntent);
+
+                    // Payment successful
+                    await submitOrder(processResult.paymentIntent.id);
+                    showSuccess('paymentSuccess', 'Payment successful! Your order has been submitted.');
+                    
+                    setTimeout(() => {
+                        cart = [];
+                        customerName = ''; // Reset customer name for next order
+                        isCheckoutInProgress = false; // Reset checkout flag
+                        updateCartDisplay();
+                        closeCheckoutModal();
+                        window.location.href = '/customer/order-success.html?order_id=' + processResult.paymentIntent.id + '&location=' + currentLocation;
+                    }, 2000);
+                }
+
+            } catch (err) {
+                console.error('Payment error:', err);
+                updateTerminalStatus('disconnected');
+                showError('paymentError', err.message || 'Payment failed. Please try again.');
+            } finally {
+                payButton.disabled = false;
+                loading.style.display = 'none';
+            }
+        }
+
+        async function submitOrder(paymentIntentId) {
+            try {
+                // Update the existing order with payment confirmation
+                const response = await fetch('/.netlify/functions/cafe-pos-order-update', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        order_id: currentOrderId,
+                        status: 'placed',  // Changed from 'completed' so kitchen display will show it
+                        payment_status: 'paid',
+                        payment_intent_id: paymentIntentId,
+                        paid_at: new Date().toISOString()
+                    }),
+                });
+
+                if (!response.ok) {
+                    throw new Error('Failed to update order status');
+                }
+
+                const result = await response.json();
+                console.log('Order submitted:', result);
+                
+            } catch (error) {
+                console.error('Error submitting order:', error);
+                // Don't throw error here - payment already succeeded
+            }
+        }
+
+        function showError(elementId, message) {
+            const errorEl = document.getElementById(elementId);
+            errorEl.textContent = message;
+            errorEl.style.display = 'block';
+            setTimeout(() => {
+                errorEl.style.display = 'none';
+            }, 5000);
+        }
+
+        function showSuccess(elementId, message) {
+            const successEl = document.getElementById(elementId);
+            successEl.textContent = message;
+            successEl.style.display = 'block';
+        }
+
+        // Thermal printer integration for kiosk orders
+        async function printKioskReceiptIfAvailable(paymentIntent) {
+            try {
+                // Check if thermal printer service is available
+                if (!window.thermalPrinter) {
+                    console.log('🖨️ Thermal printer service not available for kiosk');
+                    return { success: false, reason: 'service_not_available' };
+                }
+
+                // Prepare order data for printing
+                const orderData = {
+                    id: paymentIntent.id,
+                    customer_name: customerName || 'Kiosk Customer',
+                    items: cart.map(item => ({
+                        name: item.name,
+                        quantity: item.quantity,
+                        price: item.price,
+                        modifiers: item.selectedModifiers || []
+                    })),
+                    subtotal: cart.reduce((sum, item) => sum + (item.price * item.quantity), 0),
+                    tax: 0, // Calculate if needed
+                    total: cart.reduce((sum, item) => sum + (item.price * item.quantity), 0)
+                };
+
+                // Prepare payment data
+                const paymentData = {
+                    payment_intent_id: paymentIntent.id,
+                    payment_status: paymentIntent.status,
+                    payment_method: 'kiosk_payment'
+                };
+
+                console.log('🖨️ Attempting to print kiosk receipt for order:', orderData.id);
+
+                // Attempt to print receipt
+                const printResult = await window.thermalPrinter.printOrderReceipt(orderData, paymentData);
+
+                if (printResult.success) {
+                    console.log('✅ Kiosk receipt printed successfully');
+                } else if (printResult.reason === 'printer_not_available') {
+                    // Silent failure - don't disrupt customer experience
+                    console.log('🖨️ Thermal printer not available for kiosk order');
+                } else {
+                    // Log error but don't block customer experience
+                    console.warn('⚠️ Kiosk receipt printing failed:', printResult.error);
+                }
+
+                return printResult;
+
+            } catch (error) {
+                console.error('❌ Kiosk thermal printer error:', error);
+                // Don't let printer errors affect customer experience
+                return { success: false, error: error.message };
+            }
+        }
+
+        // Close modals when clicking outside
+        window.onclick = function(event) {
+            const modifierModal = document.getElementById('modifierModal');
+            const checkoutModal = document.getElementById('checkoutModal');
+            const nameModal = document.getElementById('customerNameModal');
+            
+            if (event.target === modifierModal) {
+                closeModal();
+            }
+            if (event.target === checkoutModal) {
+                closeCheckoutModal();
+            }
+            // Don't allow closing name modal by clicking outside - they must choose Skip or enter a name
+        };
+
+        // Initialize Stripe Elements  
+        function initializeStripe() {
+            if (!window.Stripe) {
+                console.error('Stripe not loaded');
+                return;
+            }
+            
+            // Get location-specific Stripe key
+            let stripeKey;
+            
+            if (window.STRIPE_TEST_MODE) {
+                // Use location-specific key from STRIPE_TEST_MODE
+                stripeKey = window.STRIPE_TEST_MODE.getLocationPublishableKey(currentLocation);
+                console.log(`✅ Kiosk Stripe initialized with location-specific key for ${currentLocation}`);
+            } else {
+                // Use Birmingham Stripe key from config or fallback
+                stripeKey = KIOSK_CONFIG?.stripe?.publicKey || 'pk_live_51IJPG4LrCFd5UBBLlQ7y7a5PFVU0wFKMNNFOHJbSsqZQhkS1HTVfJF4GLRZ4aA3gXMdFOWUHHHvEDfvjPzFDg6MK00Uf5FNXo0';
+                console.log('✅ Kiosk Stripe initialized with default key');
+            }
+            
+            window.stripe = Stripe(stripeKey);
+        }
+
+        // Fetch connection token for Terminal
+        async function fetchConnectionToken() {
+            try {
+                // Get the correct location ID from kiosk config
+                const kioskLocationIds = KIOSK_CONFIG?.terminal?.locationIds || {};
+                const locationMap = {
+                    'birmingham': kioskLocationIds.Birmingham || 'tml_GPj1XgZmFrO9Yn',
+                    'berkley': kioskLocationIds.Berkley || 'tml_GPj1tQJXTDoUNt',
+                    'uwm': kioskLocationIds.UWM || 'tml_GPj17AJ781btoy'
+                };
+                
+                const location = currentLocation.toLowerCase();
+                const locationId = locationMap[location] || locationMap['birmingham'];
+                
+                console.log('🔑 Fetching connection token for location:', location, 'ID:', locationId);
+                
+                const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        location: location,
+                        locationId: locationId 
+                    })
+                });
+                
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    console.error('Connection token response error:', errorText);
+                    throw new Error('Server error: ' + response.status);
+                }
+                
+                const result = await response.json();
+                if (!result.secret) {
+                    throw new Error('No connection token received');
+                }
+                
+                console.log('✅ Kiosk connection token fetched successfully');
+                return result.secret;
+            } catch (error) {
+                console.error('❌ Kiosk connection token error:', error);
+                throw error;
+            }
+        }
+
+        // Update terminal status with visual indicator
+        function updateTerminalStatus(status, message) {
+            console.log(`Terminal status: ${status}${message ? ' - ' + message : ''}`);
+            
+            // Create or update visual status indicator
+            let statusDiv = document.getElementById('terminalStatus');
+            if (!statusDiv) {
+                statusDiv = document.createElement('div');
+                statusDiv.id = 'terminalStatus';
+                statusDiv.style.cssText = `
+                    position: fixed;
+                    bottom: 20px;
+                    right: 20px;
+                    background: white;
+                    padding: 15px 20px;
+                    border-radius: 8px;
+                    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+                    font-size: 14px;
+                    z-index: 1000;
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                `;
+                document.body.appendChild(statusDiv);
+            }
+            
+            const statusColors = {
+                connected: '#4CAF50',
+                connecting: '#FF9800',
+                processing: '#2196F3',
+                error: '#F44336',
+                disconnected: '#757575',
+                success: '#4CAF50'
+            };
+            
+            const statusIcons = {
+                connected: '✅',
+                connecting: '⏳',
+                processing: '💳',
+                error: '❌',
+                disconnected: '🔌',
+                success: '✅'
+            };
+            
+            statusDiv.innerHTML = `
+                <span style="font-size: 20px;">${statusIcons[status] || '📟'}</span>
+                <div>
+                    <div style="font-weight: bold; color: ${statusColors[status] || '#000'};">
+                        S700 Reader ${status.charAt(0).toUpperCase() + status.slice(1)}
+                    </div>
+                    ${message ? `<div style="font-size: 12px; color: #666;">${message}</div>` : ''}
+                </div>
+            `;
+        }
+
+        // Initialize Stripe Terminal for S700 reader
+        async function initializeTerminal() {
+            try {
+                if (terminal) {
+                    console.log('Terminal already initialized');
+                    return;
+                }
+                
+                // Get location-specific configuration from kiosk config
+                const kioskLocationIds = KIOSK_CONFIG?.terminal?.locationIds || {};
+                const locationConfig = {
+                    'birmingham': {
+                        locationId: kioskLocationIds.Birmingham || 'tml_GPj1XgZmFrO9Yn',
+                        readerId: null // Will connect to any available reader
+                    },
+                    'berkley': {
+                        locationId: kioskLocationIds.Berkley || 'tml_GPj1tQJXTDoUNt',
+                        readerId: null // Will connect to any available reader
+                    },
+                    'uwm': {
+                        locationId: kioskLocationIds.UWM || 'tml_GPj17AJ781btoy',
+                        readerId: null // Will connect to any available reader
+                    }
+                };
+                
+                const location = currentLocation.toLowerCase();
+                const config = locationConfig[location] || locationConfig['birmingham'];
+                
+                console.log('🚀 Initializing Terminal for location:', location);
+                console.log('📍 Using location ID:', config.locationId);
+                
+                updateTerminalStatus('connecting', 'Initializing Terminal...');
+                
+                // Create Terminal instance
+                terminal = StripeTerminal.create({
+                    onFetchConnectionToken: fetchConnectionToken,
+                    onUnexpectedReaderDisconnect: () => {
+                        console.log('Reader disconnected unexpectedly');
+                        updateTerminalStatus('disconnected', 'Reader disconnected');
+                        if (typeof showToast === 'function') {
+                            showToast('Card reader disconnected. Please reconnect.', 'warning');
+                        }
+                        reader = null;
+                    }
+                });
+                
+                console.log('✅ Terminal created, discovering readers...');
+                updateTerminalStatus('connecting', 'Searching for card readers...');
+                
+                // Discover and connect to S700
+                const discoverResult = await terminal.discoverReaders({
+                    location: config.locationId
+                });
+                
+                console.log('Discover result:', discoverResult);
+                
+                // Check if we have readers (handle undefined case)
+                if (!discoverResult || !discoverResult.discoveredReaders || discoverResult.discoveredReaders.length === 0) {
+                    throw new Error('No readers found at this location. Make sure the S700 is powered on and connected to the same network.');
+                }
+                
+                console.log(`🔍 Found ${discoverResult.discoveredReaders.length} reader(s)`);
+                updateTerminalStatus('connecting', `Found ${discoverResult.discoveredReaders.length} reader(s)`);
+                
+                // Connect to the first available reader (or specific one by ID)
+                const targetReader = discoverResult.discoveredReaders.find(r => r.id === config.readerId) 
+                                   || discoverResult.discoveredReaders[0];
+                
+                console.log('🔌 Connecting to reader:', targetReader.label);
+                updateTerminalStatus('connecting', `Connecting to ${targetReader.label}...`);
+                
+                const connectResult = await terminal.connectReader(targetReader);
+                reader = connectResult.reader;
+                
+                console.log('✅ Successfully connected to S700:', reader.label);
+                console.log('✅ Reader supports:', reader.device_type);
+                updateTerminalStatus('connected', `${reader.label} ready`);
+                
+                if (typeof showToast === 'function') {
+                    showToast(`Connected to ${reader.label}`, 'success');
+                }
+                
+                return true;
+            } catch (error) {
+                console.error('❌ Terminal initialization failed:', error);
+                updateTerminalStatus('error', error.message || 'Failed to connect');
+                
+                if (typeof showToast === 'function') {
+                    showToast('Card reader not available. Using manual entry.', 'warning');
+                }
+                return false;
+            }
+        }
+
+        // Wait for Stripe to load before initializing
+        function waitForStripe() {
+            if (window.Stripe && window.StripeTerminal) {
+                console.log('✅ Kiosk Stripe libraries loaded successfully');
+                initializeStripe();
+                // Mark payment system as ready for both terminal and manual payments
+                window.paymentSystemReady = true;
+                console.log('✅ Payment system marked as ready');
+                console.log('✅ Stripe Terminal SDK ready for initialization');
+                
+                // Initialize Terminal for S700 connection
+                initializeTerminal().then(success => {
+                    if (success) {
+                        console.log('🎉 S700 reader ready for tap, swipe, and chip payments');
+                    } else {
+                        console.log('⚠️ Falling back to manual card entry');
+                    }
+                });
+            } else {
+                console.log('⏳ Kiosk waiting for Stripe libraries...');
+                setTimeout(waitForStripe, 100);
+            }
+        }
+
+        // Initialize when page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('🚀 Kiosk loaded, waiting for Stripe...');
+            waitForStripe();
+        });
+
+        // Also try when window loads (backup)
+        window.addEventListener('load', function() {
+            console.log('🔄 Kiosk window loaded, checking Stripe again...');
+            waitForStripe();
+        });
+    </script>
+</body>
+</html>

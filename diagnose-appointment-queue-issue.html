@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Appointment Queue Issue</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .diagnostic-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .full-width {
+            grid-column: 1 / -1;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        h2 {
+            color: #3E5B3D;
+            margin-bottom: 15px;
+            border-bottom: 2px solid #3E5B3D;
+            padding-bottom: 5px;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow: auto;
+            max-height: 400px;
+            font-size: 12px;
+        }
+        .status {
+            padding: 5px 10px;
+            border-radius: 5px;
+            display: inline-block;
+            font-weight: bold;
+            margin: 5px 0;
+        }
+        .status.success { background: #4caf50; color: white; }
+        .status.error { background: #f44336; color: white; }
+        .status.warning { background: #ff9800; color: white; }
+        .status.info { background: #2196f3; color: white; }
+        button {
+            background: #3E5B3D;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 0;
+        }
+        button:hover {
+            background: #2d4328;
+        }
+        .test-result {
+            margin: 10px 0;
+            padding: 10px;
+            border-left: 4px solid #ccc;
+            background: #fafafa;
+        }
+        .test-result.pass { border-left-color: #4caf50; }
+        .test-result.fail { border-left-color: #f44336; }
+        .summary-box {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .appointment-item {
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+            background: #fafafa;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Appointment Queue Diagnostic Tool</h1>
+    
+    <div class="section full-width summary-box">
+        <h3>Issue Summary</h3>
+        <p>User reports that appointments are not showing in the approval queue after booking, despite seeing "uncaptured" status in Stripe (which is correct for manual capture).</p>
+        <button onclick="runCompleteDiagnostic()">Run Complete Diagnostic</button>
+    </div>
+
+    <div class="diagnostic-container">
+        <div class="section">
+            <h2>1. Database Connection Test</h2>
+            <div id="dbTest"></div>
+        </div>
+
+        <div class="section">
+            <h2>2. Recent Appointments Check</h2>
+            <div id="recentAppointments"></div>
+        </div>
+
+        <div class="section">
+            <h2>3. Pending Appointments Query</h2>
+            <div id="pendingQuery"></div>
+        </div>
+
+        <div class="section">
+            <h2>4. RLS Policy Check</h2>
+            <div id="rlsCheck"></div>
+        </div>
+
+        <div class="section full-width">
+            <h2>5. Complete Booking Flow Test</h2>
+            <div id="bookingFlowTest"></div>
+        </div>
+
+        <div class="section full-width">
+            <h2>6. Diagnostic Summary</h2>
+            <div id="diagnosticSummary"></div>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkJYVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let diagnosticResults = {
+            dbConnection: false,
+            recentAppointments: 0,
+            pendingAppointments: 0,
+            rlsEnabled: null,
+            issues: []
+        };
+
+        async function runCompleteDiagnostic() {
+            console.log('🚀 Starting complete diagnostic...');
+            diagnosticResults.issues = [];
+            
+            await testDatabaseConnection();
+            await checkRecentAppointments();
+            await checkPendingAppointments();
+            await checkRLSPolicies();
+            await testBookingFlow();
+            generateSummary();
+        }
+
+        async function testDatabaseConnection() {
+            const container = document.getElementById('dbTest');
+            container.innerHTML = '<p>Testing database connection...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('id')
+                    .limit(1);
+                
+                if (error) {
+                    diagnosticResults.dbConnection = false;
+                    diagnosticResults.issues.push('Database connection failed: ' + error.message);
+                    container.innerHTML = `
+                        <div class="test-result fail">
+                            <span class="status error">FAIL</span>
+                            <p>Error: ${error.message}</p>
+                            <p>Code: ${error.code}</p>
+                        </div>
+                    `;
+                } else {
+                    diagnosticResults.dbConnection = true;
+                    container.innerHTML = `
+                        <div class="test-result pass">
+                            <span class="status success">PASS</span>
+                            <p>Database connection successful</p>
+                        </div>
+                    `;
+                }
+            } catch (err) {
+                diagnosticResults.dbConnection = false;
+                diagnosticResults.issues.push('Database exception: ' + err.message);
+                container.innerHTML = `
+                    <div class="test-result fail">
+                        <span class="status error">EXCEPTION</span>
+                        <p>${err.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function checkRecentAppointments() {
+            const container = document.getElementById('recentAppointments');
+            container.innerHTML = '<p>Checking recent appointments...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) {
+                    diagnosticResults.issues.push('Cannot fetch recent appointments: ' + error.message);
+                    container.innerHTML = `<span class="status error">Error: ${error.message}</span>`;
+                } else {
+                    diagnosticResults.recentAppointments = data?.length || 0;
+                    
+                    let html = `<span class="status info">Found ${data?.length || 0} recent appointments</span>`;
+                    
+                    if (data && data.length > 0) {
+                        html += '<div style="margin-top: 10px;">';
+                        data.forEach(appt => {
+                            const createdDate = new Date(appt.created_at);
+                            const isRecent = (Date.now() - createdDate.getTime()) < 24 * 60 * 60 * 1000;
+                            
+                            html += `
+                                <div class="appointment-item">
+                                    <strong>${appt.patient_name || 'Unknown'}</strong><br>
+                                    Status: <span class="status ${appt.status === 'pending_payment' ? 'warning' : 'info'}">${appt.status}</span><br>
+                                    Created: ${createdDate.toLocaleString()} ${isRecent ? '<span class="status success">NEW</span>' : ''}<br>
+                                    ID: ${appt.id.substring(0, 8)}...
+                                </div>
+                            `;
+                        });
+                        html += '</div>';
+                        
+                        // Check for specific statuses
+                        const pendingPayment = data.filter(a => a.status === 'pending_payment').length;
+                        const pendingApproval = data.filter(a => a.status === 'pending_approval').length;
+                        
+                        if (pendingPayment > 0) {
+                            html += `<p><span class="status warning">${pendingPayment} with pending_payment status</span></p>`;
+                        }
+                        if (pendingApproval > 0) {
+                            html += `<p><span class="status warning">${pendingApproval} with pending_approval status</span></p>`;
+                        }
+                    } else {
+                        diagnosticResults.issues.push('No appointments found in database');
+                    }
+                    
+                    container.innerHTML = html;
+                }
+            } catch (err) {
+                diagnosticResults.issues.push('Recent appointments exception: ' + err.message);
+                container.innerHTML = `<span class="status error">Exception: ${err.message}</span>`;
+            }
+        }
+
+        async function checkPendingAppointments() {
+            const container = document.getElementById('pendingQuery');
+            container.innerHTML = '<p>Running approval queue query...</p>';
+            
+            try {
+                // This is the exact query from appointment-approval-queue.html
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .in('status', ['pending_approval', 'pending_payment'])
+                    .order('created_at', { ascending: true });
+                
+                if (error) {
+                    diagnosticResults.issues.push('Pending appointments query failed: ' + error.message);
+                    container.innerHTML = `
+                        <div class="test-result fail">
+                            <span class="status error">QUERY FAILED</span>
+                            <p>Error: ${error.message}</p>
+                            <pre>${JSON.stringify(error, null, 2)}</pre>
+                        </div>
+                    `;
+                } else {
+                    diagnosticResults.pendingAppointments = data?.length || 0;
+                    
+                    let html = `
+                        <div class="test-result ${data?.length > 0 ? 'pass' : 'fail'}">
+                            <span class="status ${data?.length > 0 ? 'success' : 'warning'}">
+                                Found ${data?.length || 0} pending appointments
+                            </span>
+                    `;
+                    
+                    if (data && data.length > 0) {
+                        html += '<p>These should appear in the approval queue:</p>';
+                        data.forEach(appt => {
+                            html += `
+                                <div class="appointment-item">
+                                    <strong>${appt.patient_name || 'Unknown'}</strong><br>
+                                    Status: <span class="status warning">${appt.status}</span><br>
+                                    Service: ${appt.service_name}<br>
+                                    Location: ${appt.location}<br>
+                                    Created: ${new Date(appt.created_at).toLocaleString()}
+                                </div>
+                            `;
+                        });
+                    } else {
+                        diagnosticResults.issues.push('No appointments with pending_approval or pending_payment status found');
+                        html += '<p class="status warning">This is why the approval queue appears empty!</p>';
+                    }
+                    
+                    html += '</div>';
+                    container.innerHTML = html;
+                }
+            } catch (err) {
+                diagnosticResults.issues.push('Pending query exception: ' + err.message);
+                container.innerHTML = `<span class="status error">Exception: ${err.message}</span>`;
+            }
+        }
+
+        async function checkRLSPolicies() {
+            const container = document.getElementById('rlsCheck');
+            container.innerHTML = '<p>Checking RLS policies...</p>';
+            
+            try {
+                // Try to access without authentication
+                const { data, error, count } = await supabase
+                    .from('appointments')
+                    .select('*', { count: 'exact', head: true });
+                
+                let html = '';
+                
+                if (error && (error.message.includes('permission denied') || error.code === '42501')) {
+                    diagnosticResults.rlsEnabled = true;
+                    diagnosticResults.issues.push('RLS is blocking anonymous access to appointments');
+                    html = `
+                        <div class="test-result fail">
+                            <span class="status error">RLS BLOCKING</span>
+                            <p>Row Level Security is preventing access</p>
+                            <p>This could be why appointments aren't visible</p>
+                        </div>
+                    `;
+                } else if (error) {
+                    html = `
+                        <div class="test-result fail">
+                            <span class="status error">ERROR</span>
+                            <p>${error.message}</p>
+                        </div>
+                    `;
+                } else {
+                    diagnosticResults.rlsEnabled = false;
+                    html = `
+                        <div class="test-result pass">
+                            <span class="status success">RLS ALLOWS ACCESS</span>
+                            <p>Can access ${count !== null ? count : 'unknown'} appointments</p>
+                        </div>
+                    `;
+                }
+                
+                container.innerHTML = html;
+            } catch (err) {
+                container.innerHTML = `<span class="status error">Exception: ${err.message}</span>`;
+            }
+        }
+
+        async function testBookingFlow() {
+            const container = document.getElementById('bookingFlowTest');
+            container.innerHTML = '<h3>Testing Complete Booking Flow</h3>';
+            
+            let html = '<div class="test-steps">';
+            
+            // Step 1: Check for recent Stripe session appointments
+            html += '<h4>Step 1: Check for Stripe Payment Appointments</h4>';
+            try {
+                const { data: stripeAppts, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .not('meta->stripe_session_id', 'is', null)
+                    .order('created_at', { ascending: false })
+                    .limit(3);
+                
+                if (stripeAppts && stripeAppts.length > 0) {
+                    html += `<p class="status success">Found ${stripeAppts.length} appointments with Stripe sessions</p>`;
+                    stripeAppts.forEach(appt => {
+                        const isInQueue = ['pending_approval', 'pending_payment'].includes(appt.status);
+                        html += `
+                            <div class="appointment-item">
+                                <strong>Appointment: ${appt.appointment_id}</strong><br>
+                                Status: <span class="status ${isInQueue ? 'warning' : 'info'}">${appt.status}</span> 
+                                ${isInQueue ? '✓ Should be in queue' : '✗ Not in queue'}<br>
+                                Payment Status: ${appt.payment_status}<br>
+                                Stripe Session: ${appt.meta?.stripe_session_id?.substring(0, 20)}...<br>
+                                Created: ${new Date(appt.created_at).toLocaleString()}
+                            </div>
+                        `;
+                    });
+                } else {
+                    html += '<p class="status warning">No appointments found with Stripe payment</p>';
+                    diagnosticResults.issues.push('No appointments found with Stripe session IDs');
+                }
+            } catch (err) {
+                html += `<p class="status error">Error checking Stripe appointments: ${err.message}</p>`;
+            }
+            
+            // Step 2: Check activity log
+            html += '<h4>Step 2: Check Activity Log for Recent Bookings</h4>';
+            try {
+                const { data: activities, error } = await supabase
+                    .from('activity_log')
+                    .select('*')
+                    .eq('activity_type', 'appointments_booked_online')
+                    .order('created_at', { ascending: false })
+                    .limit(3);
+                
+                if (activities && activities.length > 0) {
+                    html += `<p class="status success">Found ${activities.length} recent online bookings in activity log</p>`;
+                    activities.forEach(activity => {
+                        html += `
+                            <div class="appointment-item">
+                                <strong>${activity.activity_description}</strong><br>
+                                Time: ${new Date(activity.created_at).toLocaleString()}<br>
+                                Details: ${JSON.stringify(activity.metadata).substring(0, 100)}...
+                            </div>
+                        `;
+                    });
+                } else {
+                    html += '<p class="status warning">No online booking activities found</p>';
+                    diagnosticResults.issues.push('No appointments_booked_online activities in activity log');
+                }
+            } catch (err) {
+                html += `<p class="status error">Error checking activity log: ${err.message}</p>`;
+            }
+            
+            html += '</div>';
+            container.innerHTML = html;
+        }
+
+        function generateSummary() {
+            const container = document.getElementById('diagnosticSummary');
+            
+            let html = '<h3>Diagnostic Results</h3>';
+            
+            // Overall status
+            const hasIssues = diagnosticResults.issues.length > 0;
+            html += `<div class="summary-box">`;
+            html += `<h4>Overall Status: <span class="status ${hasIssues ? 'error' : 'success'}">${hasIssues ? 'ISSUES FOUND' : 'OK'}</span></h4>`;
+            
+            // Key findings
+            html += '<h4>Key Findings:</h4><ul>';
+            html += `<li>Database Connection: ${diagnosticResults.dbConnection ? '✅ Working' : '❌ Failed'}</li>`;
+            html += `<li>Recent Appointments: ${diagnosticResults.recentAppointments} found</li>`;
+            html += `<li>Pending Appointments in Queue: ${diagnosticResults.pendingAppointments} found</li>`;
+            html += `<li>RLS Status: ${diagnosticResults.rlsEnabled === null ? 'Unknown' : diagnosticResults.rlsEnabled ? '🔒 Blocking access' : '✅ Allowing access'}</li>`;
+            html += '</ul>';
+            
+            if (diagnosticResults.issues.length > 0) {
+                html += '<h4>Issues Identified:</h4><ol>';
+                diagnosticResults.issues.forEach(issue => {
+                    html += `<li style="color: red;">${issue}</li>`;
+                });
+                html += '</ol>';
+                
+                // Recommendations
+                html += '<h4>Recommendations:</h4><ol>';
+                
+                if (diagnosticResults.pendingAppointments === 0) {
+                    html += '<li><strong>Primary Issue:</strong> No appointments have pending_approval or pending_payment status';
+                    html += '<ul>';
+                    html += '<li>Check if appointments are being created with the correct status in complete-booking-after-payment.js</li>';
+                    html += '<li>Verify that the status is not being immediately changed after creation</li>';
+                    html += '<li>Check for any database triggers or functions that might be changing the status</li>';
+                    html += '</ul></li>';
+                }
+                
+                if (diagnosticResults.rlsEnabled) {
+                    html += '<li><strong>RLS Issue:</strong> Row Level Security may be preventing access';
+                    html += '<ul>';
+                    html += '<li>Check if the approval queue page is using proper authentication</li>';
+                    html += '<li>Verify RLS policies allow staff/admin to view appointments</li>';
+                    html += '</ul></li>';
+                }
+                
+                if (!diagnosticResults.dbConnection) {
+                    html += '<li><strong>Connection Issue:</strong> Cannot connect to the database</li>';
+                }
+                
+                html += '</ol>';
+            } else {
+                html += '<p class="status success">No issues detected. The approval queue should be working correctly.</p>';
+            }
+            
+            html += '</div>';
+            
+            // Add action buttons
+            html += `
+                <div style="margin-top: 20px;">
+                    <button onclick="location.reload()">Refresh Page</button>
+                    <button onclick="window.open('/staff/appointment-approval-queue.html', '_blank')">Open Approval Queue</button>
+                    <button onclick="window.open('/test-appointment-creation-flow.html', '_blank')">Test Creation Flow</button>
+                </div>
+            `;
+            
+            container.innerHTML = html;
+        }
+
+        // Run diagnostic on page load
+        window.addEventListener('DOMContentLoaded', runCompleteDiagnostic);
+    </script>
+</body>
+</html>

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix BioSync Display Issue</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f6fa;
+            padding: 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        .section {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        h1, h2 {
+            color: #6B46C1;
+        }
+        
+        .status-box {
+            padding: 1rem;
+            border-radius: 6px;
+            margin-bottom: 1rem;
+        }
+        
+        .error { background: #f8d7da; color: #721c24; }
+        .success { background: #d4edda; color: #155724; }
+        .warning { background: #fff3cd; color: #856404; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        
+        .btn {
+            padding: 0.75rem 1.5rem;
+            background: #6B46C1;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            margin-right: 1rem;
+            margin-bottom: 1rem;
+        }
+        
+        .btn:hover {
+            background: #5936A1;
+        }
+        
+        .form-item {
+            padding: 1rem;
+            border-bottom: 1px solid #e5e7eb;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .form-item:last-child {
+            border-bottom: none;
+        }
+        
+        pre {
+            background: #f4f4f4;
+            padding: 1rem;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔧 Fix BioSync Display Issue</h1>
+    
+    <div class="section">
+        <h2>📊 Issue Diagnosis</h2>
+        <div class="info status-box">
+            <p><strong>Problem:</strong> BioSync forms are not displaying in the Master Patient Database. Users see "error loading form" message.</p>
+            <p><strong>Root Cause:</strong> The unified forms handler correctly returns BioSync forms from the biosync_reports table, but the viewer tries to find them using the wrong ID.</p>
+        </div>
+    </div>
+    
+    <div class="section">
+        <h2>🔍 Test Database Connection</h2>
+        <button class="btn" onclick="testSupabaseConnection()">Test Supabase Connection</button>
+        <button class="btn" onclick="checkBiosyncReports()">Check BioSync Reports</button>
+        <button class="btn" onclick="checkPatientForms()">Check Patient Forms</button>
+        <div id="connectionResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>📝 Recent BioSync Forms</h2>
+        <div id="biosyncFormsList">Loading...</div>
+    </div>
+    
+    <div class="section">
+        <h2>🛠️ Apply Fix</h2>
+        <p>This will update the view-biosync-report.html file to handle both direct IDs and lookups from the unified forms table.</p>
+        <button class="btn" onclick="showFixInstructions()">Show Fix Instructions</button>
+        <div id="fixInstructions" style="display: none; margin-top: 1rem;">
+            <h3>Manual Fix Instructions:</h3>
+            <p>The issue is in the view-biosync-report.html file. It needs to handle cases where:</p>
+            <ol>
+                <li>The ID passed is directly from biosync_reports table (works fine)</li>
+                <li>The ID passed is from patient_forms table (currently broken)</li>
+            </ol>
+            <p>The fix has been implemented in the view-biosync-report.html file to check both scenarios.</p>
+        </div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function testSupabaseConnection() {
+            const resultsDiv = document.getElementById('connectionResults');
+            try {
+                const { data, error } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('count', { count: 'exact', head: true });
+                
+                if (error) throw error;
+                
+                resultsDiv.innerHTML = '<div class="success status-box">✅ Successfully connected to Supabase</div>';
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error status-box">❌ Connection error: ${error.message}</div>`;
+            }
+        }
+        
+        async function checkBiosyncReports() {
+            const resultsDiv = document.getElementById('connectionResults');
+            try {
+                const { data, error, count } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*', { count: 'exact' })
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                let html = `<div class="success status-box">✅ Found ${count} BioSync reports in database</div>`;
+                if (data && data.length > 0) {
+                    html += '<h4>Recent BioSync Reports:</h4><ul>';
+                    data.forEach(report => {
+                        html += `<li>${report.patient_name} - ${new Date(report.created_at).toLocaleDateString()} (ID: ${report.id})</li>`;
+                    });
+                    html += '</ul>';
+                }
+                
+                resultsDiv.innerHTML = html;
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error status-box">❌ Error checking reports: ${error.message}</div>`;
+            }
+        }
+        
+        async function checkPatientForms() {
+            const resultsDiv = document.getElementById('connectionResults');
+            try {
+                // Check if patient_forms has any biosync entries
+                const { data, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .or('form_type.eq.biosync,form_type.eq.biosync_assessment')
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    let html = '<div class="warning status-box">⚠️ Found BioSync entries in patient_forms table (this might be the issue)</div>';
+                    html += '<h4>BioSync in patient_forms:</h4><ul>';
+                    data.forEach(form => {
+                        html += `<li>${form.patient_name} - Form Type: ${form.form_type} (ID: ${form.id})</li>`;
+                    });
+                    html += '</ul>';
+                    resultsDiv.innerHTML = html;
+                } else {
+                    resultsDiv.innerHTML = '<div class="info status-box">ℹ️ No BioSync forms found in patient_forms table (this is expected)</div>';
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error status-box">❌ Error checking patient forms: ${error.message}</div>`;
+            }
+        }
+        
+        async function loadBiosyncForms() {
+            const listDiv = document.getElementById('biosyncFormsList');
+            try {
+                // Fetch recent BioSync reports
+                const { data, error } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    let html = '';
+                    data.forEach(report => {
+                        const viewUrl = `/staff/view-biosync-report.html?id=${report.id}`;
+                        html += `
+                            <div class="form-item">
+                                <div>
+                                    <strong>${report.patient_name || 'Unknown Patient'}</strong>
+                                    <br><small>Submitted: ${new Date(report.created_at).toLocaleString()}</small>
+                                    <br><small>Status: ${report.report_status || 'pending'}</small>
+                                </div>
+                                <div>
+                                    <a href="${viewUrl}" target="_blank" class="btn" style="text-decoration: none;">View Report</a>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    listDiv.innerHTML = html;
+                } else {
+                    listDiv.innerHTML = '<p>No BioSync reports found</p>';
+                }
+            } catch (error) {
+                listDiv.innerHTML = `<div class="error status-box">Error loading forms: ${error.message}</div>`;
+            }
+        }
+        
+        function showFixInstructions() {
+            document.getElementById('fixInstructions').style.display = 'block';
+        }
+        
+        // Load forms on page load
+        document.addEventListener('DOMContentLoaded', () => {
+            loadBiosyncForms();
+        });
+    </script>
+</body>
+</html>

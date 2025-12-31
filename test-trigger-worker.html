@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trigger BioSync Worker</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 600px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+        .job {
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+            background: #f9f9f9;
+        }
+        .queued { border-left: 4px solid #fbbf24; }
+        .running { border-left: 4px solid #3b82f6; }
+        .done { border-left: 4px solid #10b981; }
+        .error { border-left: 4px solid #ef4444; }
+        button {
+            background: #667eea;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #5a67d8; }
+        .status { margin: 20px 0; padding: 15px; background: #e0f2fe; border-radius: 6px; }
+    </style>
+</head>
+<body>
+    <h1>BioSync Worker Trigger</h1>
+    
+    <div class="status">
+        <p><strong>Stuck Jobs Found:</strong></p>
+        <div class="job queued">
+            <strong>Job 1:</strong> cc7663b1-e90a-4fa3-8481-68d120aa504f<br>
+            Created: 2025-09-03 00:44:58 UTC<br>
+            Status: QUEUED (never started)
+        </div>
+        <div class="job queued">
+            <strong>Job 2:</strong> 5aaf6aa7-7269-4e5a-8631-dad5e783dd32<br>
+            Created: 2025-09-03 00:43:42 UTC<br>
+            Status: QUEUED (never started)
+        </div>
+    </div>
+    
+    <h2>Trigger Background Worker</h2>
+    <p>Click below to manually trigger the worker for each job:</p>
+    
+    <button onclick="triggerWorker('cc7663b1-e90a-4fa3-8481-68d120aa504f')">
+        Process Job 1 (Latest)
+    </button>
+    
+    <button onclick="triggerWorker('5aaf6aa7-7269-4e5a-8631-dad5e783dd32')">
+        Process Job 2 (Older)
+    </button>
+    
+    <button onclick="checkDeployment()">
+        Check Deployment Status
+    </button>
+    
+    <div id="result" style="margin-top: 20px;"></div>
+    
+    <script>
+        async function triggerWorker(jobId) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<p>Triggering worker for job: ' + jobId + '...</p>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-ai-worker-background', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ job_id: jobId })
+                });
+                
+                if (response.ok) {
+                    resultDiv.innerHTML += '<p style="color: green;">✓ Worker triggered successfully! Check status in a few seconds.</p>';
+                    
+                    // Check status after 3 seconds
+                    setTimeout(() => checkJobStatus(jobId), 3000);
+                } else {
+                    resultDiv.innerHTML += '<p style="color: red;">✗ Worker trigger failed: HTTP ' + response.status + '</p>';
+                    const text = await response.text();
+                    resultDiv.innerHTML += '<pre>' + text + '</pre>';
+                }
+            } catch (error) {
+                resultDiv.innerHTML += '<p style="color: red;">✗ Error: ' + error.message + '</p>';
+            }
+        }
+        
+        async function checkJobStatus(jobId) {
+            try {
+                const response = await fetch('/.netlify/functions/biosync-ai-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ job_id: jobId })
+                });
+                
+                const data = await response.json();
+                const resultDiv = document.getElementById('result');
+                
+                if (data.job) {
+                    resultDiv.innerHTML += `
+                        <div class="job ${data.job.status}">
+                            <strong>Job Status Update:</strong><br>
+                            Status: ${data.job.status}<br>
+                            ${data.job.error_detail ? 'Error: ' + data.job.error_detail + '<br>' : ''}
+                            ${data.job.documents_analyzed ? 'Documents: ' + data.job.documents_analyzed + '<br>' : ''}
+                            ${data.message || ''}
+                        </div>
+                    `;
+                    
+                    // Continue polling if still processing
+                    if (data.job.status === 'running' || data.job.status === 'queued') {
+                        setTimeout(() => checkJobStatus(jobId), 2000);
+                    }
+                }
+            } catch (error) {
+                console.error('Status check error:', error);
+            }
+        }
+        
+        async function checkDeployment() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<p>Checking if functions are deployed...</p>';
+            
+            // Try to hit the functions
+            const functions = [
+                'biosync-generate-comprehensive-analysis-async',
+                'biosync-ai-worker-background',
+                'biosync-ai-status'
+            ];
+            
+            for (const func of functions) {
+                try {
+                    const response = await fetch(`/.netlify/functions/${func}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({})
+                    });
+                    
+                    const status = response.status;
+                    const color = status === 404 ? 'red' : (status >= 400 ? 'orange' : 'green');
+                    resultDiv.innerHTML += `<p style="color: ${color};">${func}: HTTP ${status}</p>`;
+                } catch (error) {
+                    resultDiv.innerHTML += `<p style="color: red;">${func}: Network error</p>`;
+                }
+            }
+        }
+    </script>
+</body>
+</html>

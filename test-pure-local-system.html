@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Pure Local System</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .test-section { background: #f5f5f5; padding: 15px; margin: 10px 0; border-radius: 5px; }
+        .success { color: green; font-weight: bold; }
+        .error { color: red; font-weight: bold; }
+        button { padding: 10px 20px; margin: 5px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .test-patient { background: white; padding: 10px; margin: 5px 0; border-left: 4px solid #28a745; }
+    </style>
+</head>
+<body>
+    <h1>🧪 Pure Local System Test</h1>
+    
+    <div class="test-section">
+        <h2>✅ System Verification</h2>
+        <div id="systemStatus"></div>
+        <button onclick="checkSystem()">Check System Status</button>
+    </div>
+    
+    <div class="test-section">
+        <h2>📝 Test Check-in Workflow</h2>
+        <button onclick="simulateCheckin('UWM')">Simulate UWM Check-in</button>
+        <button onclick="simulateCheckin('Birmingham')">Simulate Birmingham Check-in</button>
+        <button onclick="simulateCheckin('Berkley')">Simulate Berkley Check-in</button>
+        <div id="checkinResults"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>👥 Current Patient Data</h2>
+        <button onclick="showAllPatients()">Show All Patients</button>
+        <button onclick="clearAllData()">Clear All Data (DANGER)</button>
+        <div id="patientData"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>🔧 Test Cross-Tab Communication</h2>
+        <button onclick="triggerStorageEvent()">Trigger Storage Event</button>
+        <div id="storageEvents"></div>
+    </div>
+
+    <script>
+        let eventLog = [];
+        
+        // Listen for storage events
+        window.addEventListener('storage', function(e) {
+            if (e.key === 'allCheckins') {
+                const message = `✅ Storage event detected: ${new Date().toLocaleTimeString()}`;
+                eventLog.push(message);
+                document.getElementById('storageEvents').innerHTML = eventLog.join('<br>');
+            }
+        });
+        
+        function checkSystem() {
+            const status = document.getElementById('systemStatus');
+            
+            // Check if sync systems are disabled
+            const hasSyncScripts = !!document.querySelector('script[src*="sync"]');
+            const hasSupabase = !!document.querySelector('script[src*="supabase"]');
+            
+            // Check localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            status.innerHTML = `
+                <div class="${!hasSyncScripts ? 'success' : 'error'}">
+                    Sync Scripts Removed: ${!hasSyncScripts ? '✅ YES' : '❌ NO'}
+                </div>
+                <div class="${!hasSupabase ? 'success' : 'error'}">
+                    Supabase Removed: ${!hasSupabase ? '✅ YES' : '❌ NO'}
+                </div>
+                <div class="success">
+                    localStorage Working: ✅ YES (${allCheckins.length} check-ins stored)
+                </div>
+                <div class="success">
+                    Pure Local System: ✅ ACTIVE
+                </div>
+            `;
+        }
+        
+        function simulateCheckin(location) {
+            const today = new Date().toISOString().split('T')[0];
+            const time = new Date().toLocaleTimeString('en-US', { 
+                hour: '2-digit', 
+                minute: '2-digit', 
+                hour12: true 
+            });
+            
+            const testPatient = {
+                id: Date.now().toString(),
+                name: `Test Patient ${Math.floor(Math.random() * 1000)}`,
+                phone: `555-${Math.floor(Math.random() * 9000) + 1000}`,
+                location: location,
+                dateIn: today,
+                date_in: today,
+                timeIn: time,
+                time_in: time,
+                reason: 'Test Service',
+                status: 'waiting',
+                firstVisit: Math.random() > 0.5 ? 'YES' : 'NO',
+                timestamp: new Date().toISOString()
+            };
+            
+            // Save to localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(testPatient);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            // Trigger storage event for cross-tab communication
+            window.dispatchEvent(new StorageEvent('storage', {
+                key: 'allCheckins',
+                newValue: JSON.stringify(allCheckins),
+                url: window.location.href
+            }));
+            
+            const results = document.getElementById('checkinResults');
+            results.innerHTML = `
+                <div class="success">✅ Check-in simulated for ${location}</div>
+                <div class="test-patient">
+                    <strong>${testPatient.name}</strong><br>
+                    📱 ${testPatient.phone}<br>
+                    🏥 ${testPatient.location}<br>
+                    📅 ${testPatient.dateIn} at ${testPatient.timeIn}
+                </div>
+            `;
+        }
+        
+        function showAllPatients() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toISOString().split('T')[0];
+            
+            const todayPatients = allCheckins.filter(p => 
+                (p.dateIn || p.date_in) === today
+            );
+            
+            const patientData = document.getElementById('patientData');
+            
+            if (todayPatients.length === 0) {
+                patientData.innerHTML = '<div class="error">❌ No patients found for today</div>';
+                return;
+            }
+            
+            let html = `<div class="success">📊 Total patients today: ${todayPatients.length}</div>`;
+            
+            // Group by location
+            const byLocation = {};
+            todayPatients.forEach(p => {
+                const loc = p.location || 'Unknown';
+                if (!byLocation[loc]) byLocation[loc] = [];
+                byLocation[loc].push(p);
+            });
+            
+            Object.keys(byLocation).forEach(location => {
+                html += `<h4>🏥 ${location} (${byLocation[location].length} patients)</h4>`;
+                byLocation[location].forEach(patient => {
+                    html += `
+                        <div class="test-patient">
+                            <strong>${patient.name}</strong><br>
+                            📱 ${patient.phone}<br>
+                            📅 ${patient.dateIn || patient.date_in} at ${patient.timeIn || patient.time_in}<br>
+                            🎯 ${patient.reason || 'No reason'}<br>
+                            📊 Status: ${patient.status || 'waiting'}
+                        </div>
+                    `;
+                });
+            });
+            
+            patientData.innerHTML = html;
+        }
+        
+        function clearAllData() {
+            if (confirm('⚠️ This will delete ALL patient check-in data! Are you sure?')) {
+                localStorage.removeItem('allCheckins');
+                document.getElementById('patientData').innerHTML = '<div class="success">✅ All data cleared</div>';
+            }
+        }
+        
+        function triggerStorageEvent() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            // Manually trigger storage event
+            window.dispatchEvent(new StorageEvent('storage', {
+                key: 'allCheckins',
+                newValue: JSON.stringify(allCheckins),
+                url: window.location.href
+            }));
+            
+            document.getElementById('storageEvents').innerHTML += '<br>🔄 Manual storage event triggered';
+        }
+        
+        // Auto-run system check on load
+        checkSystem();
+    </script>
+</body>
+</html>

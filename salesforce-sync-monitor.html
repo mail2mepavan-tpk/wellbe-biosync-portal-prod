@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Salesforce Sync Monitor - Be Well</title>
+    <link rel="stylesheet" href="css/styles.css">
+    <style>
+        .sync-monitor {
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+        
+        .sync-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .stat-card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        
+        .stat-number {
+            font-size: 2.5em;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+        
+        .stat-label {
+            color: #666;
+            font-size: 0.9em;
+        }
+        
+        .status-success { color: #28a745; }
+        .status-pending { color: #ffc107; }
+        .status-failed { color: #dc3545; }
+        .status-review { color: #6f42c1; }
+        
+        .sync-table {
+            width: 100%;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .sync-table th {
+            background: #A47C5B;
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: 500;
+        }
+        
+        .sync-table td {
+            padding: 15px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .sync-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 0.85em;
+            font-weight: 500;
+        }
+        
+        .sync-status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .sync-status.pending {
+            background: #fff3cd;
+            color: #856404;
+        }
+        
+        .sync-status.failed {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .sync-status.needs-review {
+            background: #e7e3f9;
+            color: #3d2752;
+        }
+        
+        .retry-btn {
+            padding: 5px 15px;
+            background: #A47C5B;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.85em;
+        }
+        
+        .retry-btn:hover {
+            background: #8f6947;
+        }
+        
+        .retry-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        
+        .error-details {
+            font-size: 0.8em;
+            color: #dc3545;
+            margin-top: 5px;
+        }
+        
+        .filter-controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .filter-controls select,
+        .filter-controls input {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        
+        .refresh-indicator {
+            display: inline-block;
+            margin-left: 10px;
+            color: #666;
+            font-size: 0.9em;
+        }
+        
+        .manual-sync-section {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        
+        .bulk-retry-btn {
+            padding: 10px 30px;
+            background: #28a745;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1em;
+            font-weight: 500;
+        }
+        
+        .bulk-retry-btn:hover {
+            background: #218838;
+        }
+    </style>
+</head>
+<body>
+    <nav>
+        <a href="secure-staff-portal.html" class="back-btn">← Back to Staff Portal</a>
+    </nav>
+
+    <div class="sync-monitor">
+        <h1>Salesforce Sync Monitor</h1>
+        <p class="description">Monitor patient check-in synchronization with Salesforce CRM</p>
+
+        <!-- Stats Overview -->
+        <div class="sync-stats">
+            <div class="stat-card">
+                <div class="stat-label">Total Check-ins Today</div>
+                <div class="stat-number" id="total-checkins">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Successfully Synced</div>
+                <div class="stat-number status-success" id="synced-count">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Pending Sync</div>
+                <div class="stat-number status-pending" id="pending-count">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Failed Syncs</div>
+                <div class="stat-number status-failed" id="failed-count">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Needs Review</div>
+                <div class="stat-number status-review" id="review-count">0</div>
+            </div>
+        </div>
+
+        <!-- Filter Controls -->
+        <div class="filter-controls">
+            <select id="location-filter">
+                <option value="">All Locations</option>
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+            <select id="status-filter">
+                <option value="">All Statuses</option>
+                <option value="success">Synced</option>
+                <option value="pending">Pending</option>
+                <option value="failed">Failed</option>
+                <option value="needs_disambiguation">Needs Review</option>
+            </select>
+            <input type="date" id="date-filter" value="">
+            <button class="retry-btn" onclick="refreshData()">
+                Refresh
+                <span class="refresh-indicator" id="last-refresh"></span>
+            </button>
+        </div>
+
+        <!-- Check-ins Table -->
+        <table class="sync-table">
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Patient Name</th>
+                    <th>Phone</th>
+                    <th>Location</th>
+                    <th>Service</th>
+                    <th>Sync Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="checkins-tbody">
+                <!-- Rows will be populated by JavaScript -->
+            </tbody>
+        </table>
+
+        <!-- Manual Sync Section -->
+        <div class="manual-sync-section">
+            <h3>Bulk Operations</h3>
+            <p>Process all failed syncs or trigger a manual sync for pending items.</p>
+            <button class="bulk-retry-btn" onclick="retryAllFailed()">
+                Retry All Failed Syncs
+            </button>
+            <button class="bulk-retry-btn" onclick="processPendingQueue()" style="background: #007bff;">
+                Process Pending Queue Now
+            </button>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = localStorage.getItem('supabaseUrl') || '';
+        const supabaseKey = localStorage.getItem('supabaseAnonKey') || '';
+        const supabase = supabaseUrl && supabaseKey ? supabase.createClient(supabaseUrl, supabaseKey) : null;
+
+        // Set today's date as default
+        document.getElementById('date-filter').value = new Date().toISOString().split('T')[0];
+
+        async function loadCheckIns() {
+            if (!supabase) {
+                console.error('Supabase not configured');
+                return;
+            }
+
+            const location = document.getElementById('location-filter').value;
+            const status = document.getElementById('status-filter').value;
+            const date = document.getElementById('date-filter').value;
+
+            let query = supabase
+                .from('patient_checkins')
+                .select('*')
+                .order('created_at', { ascending: false });
+
+            if (location) query = query.eq('location', location);
+            if (status) query = query.eq('sf_sync_status', status);
+            if (date) {
+                const startDate = new Date(date);
+                const endDate = new Date(date);
+                endDate.setDate(endDate.getDate() + 1);
+                query = query.gte('created_at', startDate.toISOString())
+                           .lt('created_at', endDate.toISOString());
+            }
+
+            const { data, error } = await query.limit(100);
+
+            if (error) {
+                console.error('Error loading check-ins:', error);
+                return;
+            }
+
+            updateStats(data);
+            displayCheckIns(data);
+            updateLastRefresh();
+        }
+
+        function updateStats(checkins) {
+            document.getElementById('total-checkins').textContent = checkins.length;
+            document.getElementById('synced-count').textContent = 
+                checkins.filter(c => c.sf_sync_status === 'success').length;
+            document.getElementById('pending-count').textContent = 
+                checkins.filter(c => c.sf_sync_status === 'pending').length;
+            document.getElementById('failed-count').textContent = 
+                checkins.filter(c => c.sf_sync_status === 'failed').length;
+            document.getElementById('review-count').textContent = 
+                checkins.filter(c => c.sf_sync_status === 'needs_disambiguation').length;
+        }
+
+        function displayCheckIns(checkins) {
+            const tbody = document.getElementById('checkins-tbody');
+            tbody.innerHTML = '';
+
+            checkins.forEach(checkin => {
+                const row = document.createElement('tr');
+                const syncStatus = getSyncStatusBadge(checkin.sf_sync_status);
+                const actions = getActions(checkin);
+
+                row.innerHTML = `
+                    <td>${formatTime(checkin.created_at)}</td>
+                    <td>${checkin.name}</td>
+                    <td>${checkin.phone}</td>
+                    <td>${checkin.location}</td>
+                    <td>${checkin.reason}${checkin.subReason ? ' - ' + checkin.subReason : ''}</td>
+                    <td>
+                        ${syncStatus}
+                        ${checkin.sf_last_sync_error ? 
+                            `<div class="error-details">${checkin.sf_last_sync_error}</div>` : ''}
+                    </td>
+                    <td>${actions}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        function getSyncStatusBadge(status) {
+            const statusMap = {
+                'success': { label: 'Synced', icon: '✓' },
+                'pending': { label: 'Pending', icon: '⏱' },
+                'failed': { label: 'Failed', icon: '✗' },
+                'needs_disambiguation': { label: 'Review', icon: '?' },
+                'processing': { label: 'Processing', icon: '⟳' }
+            };
+
+            const statusInfo = statusMap[status] || { label: status, icon: '•' };
+            return `<span class="sync-status ${status}">
+                ${statusInfo.icon} ${statusInfo.label}
+            </span>`;
+        }
+
+        function getActions(checkin) {
+            if (checkin.sf_sync_status === 'failed') {
+                return `<button class="retry-btn" onclick="retrySync('${checkin.id}')">Retry</button>`;
+            } else if (checkin.sf_sync_status === 'needs_disambiguation') {
+                return `<button class="retry-btn" onclick="reviewCheckin('${checkin.id}')">Review</button>`;
+            } else if (checkin.sf_sync_status === 'success' && checkin.salesforce_contact_id) {
+                return `<a href="#" onclick="viewInSalesforce('${checkin.salesforce_contact_id}')" 
+                        style="color: #A47C5B;">View in SF</a>`;
+            }
+            return '-';
+        }
+
+        function formatTime(timestamp) {
+            const date = new Date(timestamp);
+            return date.toLocaleTimeString('en-US', { 
+                hour: 'numeric', 
+                minute: '2-digit',
+                hour12: true 
+            });
+        }
+
+        async function retrySync(checkinId) {
+            try {
+                const response = await fetch('/.netlify/functions/checkin-salesforce-sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ checkInId: checkinId })
+                });
+
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    alert('Successfully synced to Salesforce!');
+                } else {
+                    alert('Sync failed: ' + (result.message || 'Unknown error'));
+                }
+                
+                loadCheckIns();
+            } catch (error) {
+                alert('Error retrying sync: ' + error.message);
+            }
+        }
+
+        async function retryAllFailed() {
+            if (!confirm('Retry all failed syncs? This may take a few moments.')) return;
+
+            try {
+                const response = await fetch('/.netlify/functions/process-sync-queue', {
+                    method: 'POST'
+                });
+
+                const result = await response.json();
+                alert(`Processed ${result.processed} items. Success: ${result.successful}, Failed: ${result.failed}`);
+                loadCheckIns();
+            } catch (error) {
+                alert('Error processing queue: ' + error.message);
+            }
+        }
+
+        function reviewCheckin(checkinId) {
+            // Open a modal or redirect to disambiguation page
+            alert('Review functionality coming soon. Check Salesforce for duplicate contacts.');
+        }
+
+        function viewInSalesforce(contactId) {
+            // Construct Salesforce URL (adjust based on your org)
+            const sfBaseUrl = 'https://bewelllifestyle.lightning.force.com';
+            window.open(`${sfBaseUrl}/lightning/r/Contact/${contactId}/view`, '_blank');
+        }
+
+        function updateLastRefresh() {
+            const now = new Date();
+            document.getElementById('last-refresh').textContent = 
+                `Last refresh: ${now.toLocaleTimeString()}`;
+        }
+
+        function refreshData() {
+            loadCheckIns();
+        }
+
+        async function processPendingQueue() {
+            if (!confirm('Process all pending syncs now?')) return;
+            
+            try {
+                const response = await fetch('/.netlify/functions/process-sync-queue', {
+                    method: 'POST'
+                });
+                
+                const result = await response.json();
+                alert(`Queue processed. Check the stats for results.`);
+                loadCheckIns();
+            } catch (error) {
+                alert('Error processing queue: ' + error.message);
+            }
+        }
+
+        // Auto-refresh every 30 seconds
+        setInterval(loadCheckIns, 30000);
+
+        // Initial load
+        loadCheckIns();
+
+        // Filter change handlers
+        document.getElementById('location-filter').addEventListener('change', loadCheckIns);
+        document.getElementById('status-filter').addEventListener('change', loadCheckIns);
+        document.getElementById('date-filter').addEventListener('change', loadCheckIns);
+    </script>
+</body>
+</html>

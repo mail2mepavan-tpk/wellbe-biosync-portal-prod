@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Clean Duplicates Tool</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { 
+            font-family: Arial; 
+            padding: 20px; 
+            max-width: 1000px; 
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button { 
+            padding: 12px 24px; 
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        .primary { background: #4CAF50; color: white; }
+        .primary:hover { background: #45a049; }
+        .danger { background: #f44336; color: white; }
+        .danger:hover { background: #d32f2f; }
+        .info { background: #2196F3; color: white; }
+        .info:hover { background: #1976D2; }
+        #output { 
+            background: #263238; 
+            color: #aed581; 
+            padding: 20px; 
+            margin: 20px 0;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            white-space: pre-wrap;
+            max-height: 500px;
+            overflow-y: auto;
+        }
+        .duplicate-group {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .patient-entry {
+            background: #f8f9fa;
+            padding: 8px;
+            margin: 5px 0;
+            border-radius: 3px;
+            border-left: 3px solid #dc3545;
+        }
+        .original {
+            border-left-color: #28a745;
+            background: #d4edda;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧹 Clean Duplicates Tool</h1>
+    
+    <div class="card">
+        <h2>Step 1: Analyze Database</h2>
+        <p>Check for duplicate patients across all locations</p>
+        <button class="info" onclick="analyzeDuplicates()">🔍 Analyze Duplicates</button>
+    </div>
+    
+    <div class="card">
+        <h2>Step 2: Preview Changes</h2>
+        <p>See which records will be kept and which will be removed</p>
+        <button class="primary" onclick="previewCleanup()">👁️ Preview Cleanup Plan</button>
+    </div>
+    
+    <div class="card">
+        <h2>Step 3: Clean Database</h2>
+        <p><strong>⚠️ Warning:</strong> This will soft-delete duplicate records, keeping only the oldest entry for each patient/time/location combination</p>
+        <button class="danger" onclick="cleanDuplicates()">🗑️ Remove All Duplicates</button>
+    </div>
+    
+    <div class="card">
+        <h2>Output</h2>
+        <div id="output">Ready to analyze database...</div>
+    </div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const { createClient } = supabase;
+        const client = createClient(SUPABASE_URL, SUPABASE_KEY);
+        const output = document.getElementById('output');
+        
+        function log(msg, type = '') {
+            const timestamp = new Date().toLocaleTimeString();
+            let prefix = '';
+            if (type === 'error') prefix = '❌ ';
+            else if (type === 'success') prefix = '✅ ';
+            else if (type === 'warning') prefix = '⚠️  ';
+            else if (type === 'info') prefix = 'ℹ️  ';
+            
+            output.textContent += `[${timestamp}] ${prefix}${msg}\n`;
+            output.scrollTop = output.scrollHeight;
+        }
+        
+        function clear() {
+            output.textContent = '';
+        }
+        
+        async function analyzeDuplicates() {
+            clear();
+            log('ANALYZING DATABASE FOR DUPLICATES', 'info');
+            log('=' .repeat(50));
+            
+            try {
+                // Get all active records
+                const { data: records, error } = await client
+                    .from('patient_checkins')
+                    .select('*')
+                    .is('deleted_at', null)
+                    .order('created_at');
+                    
+                if (error) throw error;
+                
+                log(`Total active records: ${records.length}`);
+                
+                // Group by location
+                const byLocation = {};
+                records.forEach(r => {
+                    if (!byLocation[r.location]) byLocation[r.location] = [];
+                    byLocation[r.location].push(r);
+                });
+                
+                // Analyze each location
+                let totalDuplicates = 0;
+                
+                for (const [location, locationRecords] of Object.entries(byLocation)) {
+                    log(`\n${location}: ${locationRecords.length} records`);
+                    
+                    // Find duplicates
+                    const seen = new Map();
+                    let locationDuplicates = 0;
+                    
+                    locationRecords.forEach(record => {
+                        const key = `${record.name}|${record.date_in}|${record.time_in}`;
+                        if (seen.has(key)) {
+                            seen.get(key).push(record);
+                            locationDuplicates++;
+                        } else {
+                            seen.set(key, [record]);
+                        }
+                    });
+                    
+                    if (locationDuplicates > 0) {
+                        log(`  Found ${locationDuplicates} duplicates`, 'warning');
+                        
+                        // Show some examples
+                        let shown = 0;
+                        for (const [key, duplicates] of seen.entries()) {
+                            if (duplicates.length > 1 && shown < 3) {
+                                const [name, date, time] = key.split('|');
+                                log(`  - ${name} on ${date} at ${time}: ${duplicates.length} copies`);
+                                shown++;
+                            }
+                        }
+                        
+                        if (locationDuplicates > 3) {
+                            log(`  ... and ${locationDuplicates - 3} more duplicates`);
+                        }
+                    } else {
+                        log(`  No duplicates found`, 'success');
+                    }
+                    
+                    totalDuplicates += locationDuplicates;
+                }
+                
+                log(`\nTOTAL DUPLICATES FOUND: ${totalDuplicates}`, totalDuplicates > 0 ? 'warning' : 'success');
+                
+            } catch (err) {
+                log(`Error: ${err.message}`, 'error');
+            }
+        }
+        
+        async function previewCleanup() {
+            clear();
+            log('PREVIEW CLEANUP PLAN', 'info');
+            log('=' .repeat(50));
+            
+            try {
+                const { data: records, error } = await client
+                    .from('patient_checkins')
+                    .select('*')
+                    .is('deleted_at', null)
+                    .order('created_at');
+                    
+                if (error) throw error;
+                
+                // Group duplicates
+                const groups = new Map();
+                
+                records.forEach(record => {
+                    const key = `${record.location}|${record.name}|${record.date_in}|${record.time_in}`;
+                    if (!groups.has(key)) {
+                        groups.set(key, []);
+                    }
+                    groups.get(key).push(record);
+                });
+                
+                // Show what will happen
+                let toDelete = 0;
+                let toKeep = 0;
+                
+                for (const [key, duplicates] of groups.entries()) {
+                    if (duplicates.length > 1) {
+                        const [location, name, date, time] = key.split('|');
+                        log(`\n${name} - ${location} - ${date} ${time}`);
+                        
+                        // Sort by created_at to find oldest
+                        duplicates.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+                        
+                        duplicates.forEach((dup, index) => {
+                            if (index === 0) {
+                                log(`  ✅ KEEP: ID ${dup.id} (created ${new Date(dup.created_at).toLocaleString()})`, 'success');
+                                toKeep++;
+                            } else {
+                                log(`  ❌ DELETE: ID ${dup.id} (created ${new Date(dup.created_at).toLocaleString()})`, 'error');
+                                toDelete++;
+                            }
+                        });
+                    } else {
+                        toKeep++;
+                    }
+                }
+                
+                log(`\n${'='.repeat(50)}`);
+                log(`SUMMARY:`, 'info');
+                log(`Records to keep: ${toKeep}`, 'success');
+                log(`Records to delete: ${toDelete}`, 'warning');
+                
+            } catch (err) {
+                log(`Error: ${err.message}`, 'error');
+            }
+        }
+        
+        async function cleanDuplicates() {
+            if (!confirm('Are you sure you want to remove all duplicate records? This cannot be undone.')) {
+                return;
+            }
+            
+            clear();
+            log('CLEANING DUPLICATES', 'info');
+            log('=' .repeat(50));
+            
+            try {
+                const { data: records, error } = await client
+                    .from('patient_checkins')
+                    .select('*')
+                    .is('deleted_at', null)
+                    .order('created_at');
+                    
+                if (error) throw error;
+                
+                // Group duplicates
+                const groups = new Map();
+                
+                records.forEach(record => {
+                    const key = `${record.location}|${record.name}|${record.date_in}|${record.time_in}`;
+                    if (!groups.has(key)) {
+                        groups.set(key, []);
+                    }
+                    groups.get(key).push(record);
+                });
+                
+                // Delete duplicates
+                let deleted = 0;
+                
+                for (const [key, duplicates] of groups.entries()) {
+                    if (duplicates.length > 1) {
+                        // Sort by created_at to keep oldest
+                        duplicates.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+                        
+                        // Skip first (oldest), delete the rest
+                        for (let i = 1; i < duplicates.length; i++) {
+                            const dup = duplicates[i];
+                            
+                            const { error: deleteError } = await client
+                                .from('patient_checkins')
+                                .update({
+                                    deleted_at: new Date().toISOString(),
+                                    deleted_by: 'Duplicate Cleanup Tool'
+                                })
+                                .eq('id', dup.id);
+                                
+                            if (deleteError) {
+                                log(`Failed to delete ${dup.name} (${dup.id}): ${deleteError.message}`, 'error');
+                            } else {
+                                log(`Deleted duplicate: ${dup.name} (${dup.id})`, 'success');
+                                deleted++;
+                            }
+                        }
+                    }
+                }
+                
+                log(`\n${'='.repeat(50)}`);
+                log(`CLEANUP COMPLETE`, 'info');
+                log(`Removed ${deleted} duplicate records`, 'success');
+                
+                // Run final analysis
+                log(`\nRunning final analysis...`);
+                setTimeout(analyzeDuplicates, 1000);
+                
+            } catch (err) {
+                log(`Error: ${err.message}`, 'error');
+            }
+        }
+        
+        // Auto-analyze on load
+        window.addEventListener('DOMContentLoaded', () => {
+            setTimeout(analyzeDuplicates, 500);
+        });
+    </script>
+</body>
+</html>

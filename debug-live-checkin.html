@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Check-in Debug - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/config.js"></script>
+    <script src="js/bewell-config.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            background: #f5f6fa;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .section {
+            background: #f9fafb;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            border: 1px solid #e5e7eb;
+        }
+        .error { 
+            color: #ef4444; 
+            background: #fef2f2; 
+            padding: 12px; 
+            border-radius: 6px; 
+            border: 1px solid #fecaca;
+            margin: 10px 0;
+        }
+        .success { 
+            color: #059669; 
+            background: #ecfdf5; 
+            padding: 12px; 
+            border-radius: 6px; 
+            border: 1px solid #a7f3d0;
+            margin: 10px 0;
+        }
+        .info { 
+            color: #0369a1; 
+            background: #f0f9ff; 
+            padding: 12px; 
+            border-radius: 6px; 
+            border: 1px solid #7dd3fc;
+            margin: 10px 0;
+        }
+        .warning {
+            color: #d97706;
+            background: #fffbeb;
+            padding: 12px;
+            border-radius: 6px;
+            border: 1px solid #fed7aa;
+            margin: 10px 0;
+        }
+        .btn {
+            background: #6366f1;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 8px;
+            transition: background 0.2s;
+        }
+        .btn:hover {
+            background: #4f46e5;
+        }
+        .log {
+            background: #1f2937;
+            color: #f9fafb;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: monospace;
+            max-height: 400px;
+            overflow-y: auto;
+            margin: 10px 0;
+            white-space: pre-wrap;
+            font-size: 12px;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .checkin-item {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #e5e7eb;
+            margin: 10px 0;
+        }
+        .checkin-linked {
+            border-color: #059669;
+            background: #f0fdf4;
+        }
+        .checkin-unlinked {
+            border-color: #ef4444;
+            background: #fef2f2;
+        }
+        .patient-info {
+            background: #e0f2fe;
+            padding: 10px;
+            border-radius: 6px;
+            margin: 10px 0;
+            font-size: 14px;
+        }
+        .auto-refresh {
+            background: #10b981;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .pulse {
+            width: 8px;
+            height: 8px;
+            background: white;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Live Check-in Debug Monitor</h1>
+        <div class="auto-refresh">
+            <div class="pulse"></div>
+            Auto-refreshing every 10 seconds
+        </div>
+        
+        <div class="section">
+            <h2>📊 Real-Time Check-in Monitor</h2>
+            <p>This page monitors check-ins in real-time and shows exactly what's happening with patient linking.</p>
+            <button class="btn" onclick="refreshAll()">🔄 Refresh Now</button>
+            <button class="btn" onclick="clearLogs()">🗑️ Clear Logs</button>
+            <div id="status"></div>
+        </div>
+
+        <div class="grid">
+            <!-- Recent Check-ins -->
+            <div class="section">
+                <h2>🕐 Recent Check-ins (Last 10)</h2>
+                <div id="recent-checkins"></div>
+            </div>
+
+            <!-- Patient Lookup Test -->
+            <div class="section">
+                <h2>🔍 Test Patient Lookup</h2>
+                <input type="text" id="test-phone" placeholder="Enter phone number" style="padding: 8px; border: 1px solid #ddd; border-radius: 4px; margin-right: 10px; width: 200px;">
+                <button class="btn" onclick="testLookup()">Test Lookup</button>
+                <div id="lookup-results"></div>
+            </div>
+        </div>
+
+        <!-- Detailed Analysis -->
+        <div class="section">
+            <h2>🔬 Detailed Analysis</h2>
+            <div id="analysis-results"></div>
+        </div>
+
+        <!-- Debug Log -->
+        <div class="section">
+            <h2>📝 Debug Log</h2>
+            <div class="log" id="debug-log"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize variables first
+        let debugLog = [];
+        let lastCheckTime = new Date();
+        let supabase = null;
+
+        // Initialize Supabase client
+        function initializeSupabase() {
+            try {
+                if (window.supabase && window.BEWELL_CONFIG) {
+                    supabase = window.supabase.createClient(
+                        window.BEWELL_CONFIG.SUPABASE_URL, 
+                        window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                    );
+                    console.log('Supabase initialized successfully');
+                    return true;
+                } else if (typeof createClient !== 'undefined' && window.SUPABASE_URL) {
+                    supabase = createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                    console.log('Supabase initialized with createClient');
+                    return true;
+                } else {
+                    console.error('Supabase not available');
+                    return false;
+                }
+            } catch (error) {
+                console.error('Failed to initialize Supabase:', error);
+                return false;
+            }
+        }
+
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const logEntry = `[${timestamp}] ${message}`;
+            debugLog.push(logEntry);
+            
+            // Keep only last 100 log entries
+            if (debugLog.length > 100) {
+                debugLog = debugLog.slice(-100);
+            }
+            
+            const logEl = document.getElementById('debug-log');
+            logEl.textContent = debugLog.join('\\n');
+            logEl.scrollTop = logEl.scrollHeight;
+            
+            console.log(logEntry);
+        }
+
+        function clearLogs() {
+            debugLog = [];
+            document.getElementById('debug-log').textContent = '';
+        }
+
+        function showResults(elementId, message, type = 'info') {
+            const el = document.getElementById(elementId);
+            el.innerHTML = `<div class="${type}">${message}</div>`;
+        }
+
+        async function refreshAll() {
+            log('🔄 Refreshing all data...', 'info');
+            await Promise.all([
+                loadRecentCheckins(),
+                runAnalysis()
+            ]);
+        }
+
+        async function loadRecentCheckins() {
+            try {
+                const { data: checkins, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+
+                if (error) throw error;
+
+                let html = '';
+                
+                if (!checkins || checkins.length === 0) {
+                    html = '<div class="info">No recent check-ins found.</div>';
+                } else {
+                    for (const checkin of checkins) {
+                        const isLinked = !!checkin.master_patient_id;
+                        const itemClass = isLinked ? 'checkin-linked' : 'checkin-unlinked';
+                        const statusIcon = isLinked ? '✅' : '❌';
+                        const statusText = isLinked ? 'LINKED' : 'UNLINKED';
+                        
+                        const createdTime = new Date(checkin.created_at);
+                        const timeAgo = Math.round((new Date() - createdTime) / 1000 / 60); // minutes ago
+                        
+                        let patientInfo = '';
+                        if (isLinked) {
+                            // Try to get patient details
+                            try {
+                                const { data: patient } = await supabase
+                                    .from('master_patients')
+                                    .select('first_name, last_name, phone, email')
+                                    .eq('id', checkin.master_patient_id)
+                                    .single();
+                                
+                                if (patient) {
+                                    patientInfo = `
+                                        <div class="patient-info">
+                                            <strong>Linked to:</strong> ${patient.first_name} ${patient.last_name}<br>
+                                            <strong>Phone:</strong> ${patient.phone}<br>
+                                            <strong>Email:</strong> ${patient.email}
+                                        </div>
+                                    `;
+                                }
+                            } catch (e) {
+                                patientInfo = '<div class="warning">Patient details not found</div>';
+                            }
+                        }
+                        
+                        html += `
+                            <div class="checkin-item ${itemClass}">
+                                <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 10px;">
+                                    <div>
+                                        <strong>${checkin.name}</strong>
+                                        <div style="font-size: 14px; color: #666;">
+                                            ${checkin.phone} • ${checkin.location}
+                                        </div>
+                                    </div>
+                                    <div style="text-align: right;">
+                                        <span style="background: ${isLinked ? '#059669' : '#ef4444'}; color: white; padding: 4px 8px; border-radius: 12px; font-size: 12px;">
+                                            ${statusIcon} ${statusText}
+                                        </span>
+                                        <div style="font-size: 12px; color: #666; margin-top: 4px;">
+                                            ${timeAgo} min ago
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div style="font-size: 14px; margin-bottom: 8px;">
+                                    <strong>Service:</strong> ${checkin.reason}${checkin.sub_reason ? ` + ${checkin.sub_reason}` : ''}
+                                </div>
+                                
+                                <div style="font-size: 12px; color: #666;">
+                                    <strong>ID:</strong> ${checkin.id}<br>
+                                    <strong>Master Patient ID:</strong> ${checkin.master_patient_id || 'NULL'}
+                                </div>
+                                
+                                ${patientInfo}
+                                
+                                ${!isLinked ? `
+                                    <button onclick="attemptLink('${checkin.id}', '${checkin.phone}', '${checkin.name}')" class="btn" style="margin-top: 10px; font-size: 12px; padding: 6px 12px;">
+                                        🔗 Try to Link
+                                    </button>
+                                ` : ''}
+                            </div>
+                        `;
+                    }
+                }
+
+                document.getElementById('recent-checkins').innerHTML = html;
+                log(`Loaded ${checkins.length} recent check-ins`);
+
+            } catch (error) {
+                console.error('Error loading check-ins:', error);
+                document.getElementById('recent-checkins').innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                log(`Error loading check-ins: ${error.message}`, 'error');
+            }
+        }
+
+        async function testLookup() {
+            const phone = document.getElementById('test-phone').value.trim();
+            if (!phone) {
+                showResults('lookup-results', 'Please enter a phone number', 'error');
+                return;
+            }
+
+            log(`🔍 Testing lookup for: ${phone}`);
+            showResults('lookup-results', 'Looking up patient...', 'info');
+
+            try {
+                // Test the same lookup the kiosk uses
+                const response = await fetch('/.netlify/functions/patient-lookup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ identifier: phone })
+                });
+
+                const result = await response.json();
+
+                if (response.ok && result.success) {
+                    const patient = result.patient;
+                    const html = `
+                        <div class="success">
+                            <h4>✅ Patient Found</h4>
+                            <div class="patient-info">
+                                <strong>ID:</strong> ${patient.id}<br>
+                                <strong>Name:</strong> ${patient.first_name} ${patient.last_name}<br>
+                                <strong>Phone:</strong> ${patient.phone}<br>
+                                <strong>Email:</strong> ${patient.email}
+                            </div>
+                        </div>
+                    `;
+                    showResults('lookup-results', html);
+                    log(`✅ Patient found: ${patient.first_name} ${patient.last_name} (${patient.id})`);
+                } else {
+                    showResults('lookup-results', `❌ Patient not found: ${result.error || 'Unknown error'}`, 'error');
+                    log(`❌ Patient not found for: ${phone}`);
+                }
+
+            } catch (error) {
+                showResults('lookup-results', `🚨 Lookup error: ${error.message}`, 'error');
+                log(`🚨 Lookup error: ${error.message}`, 'error');
+            }
+        }
+
+        async function attemptLink(checkinId, phone, name) {
+            log(`🔗 Attempting to link check-in ${checkinId} for ${name} (${phone})`);
+            
+            try {
+                // First try to find the patient
+                const response = await fetch('/.netlify/functions/patient-lookup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ identifier: phone })
+                });
+
+                const result = await response.json();
+
+                if (response.ok && result.success) {
+                    const patient = result.patient;
+                    
+                    // Update the check-in with the patient ID
+                    const { error: updateError } = await supabase
+                        .from('patient_checkins')
+                        .update({ master_patient_id: patient.id })
+                        .eq('id', checkinId);
+
+                    if (updateError) {
+                        log(`❌ Failed to update check-in: ${updateError.message}`, 'error');
+                    } else {
+                        log(`✅ Successfully linked check-in to ${patient.first_name} ${patient.last_name}`);
+                        // Refresh the display
+                        await loadRecentCheckins();
+                    }
+                } else {
+                    log(`❌ Cannot link - patient not found for ${phone}`);
+                }
+
+            } catch (error) {
+                log(`🚨 Link attempt failed: ${error.message}`, 'error');
+            }
+        }
+
+        async function runAnalysis() {
+            try {
+                const { data: recentCheckins, error: checkinError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()) // Last 24 hours
+                    .order('created_at', { ascending: false });
+
+                if (checkinError) throw checkinError;
+
+                const total = recentCheckins.length;
+                const linked = recentCheckins.filter(c => c.master_patient_id).length;
+                const unlinked = total - linked;
+                const linkRate = total > 0 ? ((linked / total) * 100).toFixed(1) : 0;
+
+                let html = `
+                    <div class="grid">
+                        <div>
+                            <h3>📊 Last 24 Hours</h3>
+                            <p><strong>Total Check-ins:</strong> ${total}</p>
+                            <p><strong>Linked:</strong> ${linked}</p>
+                            <p><strong>Unlinked:</strong> ${unlinked}</p>
+                            <p><strong>Link Rate:</strong> ${linkRate}%</p>
+                        </div>
+                        <div>
+                            <h3>🎯 Status</h3>
+                            ${linkRate >= 90 ? '<div class="success">✅ System working well</div>' : 
+                              linkRate >= 70 ? '<div class="warning">⚠️ Some issues detected</div>' : 
+                              '<div class="error">🚨 Major linking problems</div>'}
+                        </div>
+                    </div>
+                `;
+
+                if (unlinked > 0) {
+                    html += `
+                        <div class="warning">
+                            <h4>⚠️ Unlinked Check-ins Found</h4>
+                            <p>${unlinked} check-ins are not linked to patients in the Master Database.</p>
+                            <p>This means they won't appear in patient files.</p>
+                        </div>
+                    `;
+                }
+
+                document.getElementById('analysis-results').innerHTML = html;
+                log(`Analysis: ${total} total, ${linked} linked, ${unlinked} unlinked (${linkRate}% success rate)`);
+
+            } catch (error) {
+                document.getElementById('analysis-results').innerHTML = `<div class="error">Analysis error: ${error.message}</div>`;
+                log(`Analysis error: ${error.message}`, 'error');
+            }
+        }
+
+        // Auto-refresh every 10 seconds
+        setInterval(refreshAll, 10000);
+
+        // Initial load
+        window.addEventListener('load', () => {
+            // Initialize Supabase first
+            if (initializeSupabase()) {
+                log('🚀 Live Check-in Debug Monitor started with Supabase');
+                refreshAll();
+            } else {
+                log('❌ Failed to initialize Supabase - debug tools may not work', 'error');
+                document.getElementById('status').innerHTML = '<div class="error">❌ Supabase connection failed - some features may not work</div>';
+            }
+        });
+    </script>
+</body>
+</html>

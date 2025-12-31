@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Export Button</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .test-section {
+            background: #f5f5f5;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        .output {
+            background: white;
+            padding: 15px;
+            margin-top: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            min-height: 100px;
+            white-space: pre-wrap;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <h1>Export Button Test</h1>
+    
+    <div class="test-section">
+        <h2>1. Check Export Data</h2>
+        <button class="btn-primary" onclick="checkExportData()">Check Export Data</button>
+        <div id="data-output" class="output"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>2. Test Export Function</h2>
+        <button class="btn-success" onclick="testExportToAccounting()">Test Export to Accounting</button>
+        <div id="export-output" class="output"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>3. Direct Navigation Test</h2>
+        <button class="btn-primary" onclick="testDirectNavigation()">Test Direct Navigation</button>
+        <div id="nav-output" class="output"></div>
+    </div>
+
+    <script>
+        function log(message, outputId = 'data-output') {
+            const output = document.getElementById(outputId);
+            output.textContent += message + '\n';
+            console.log(message);
+        }
+
+        function checkExportData() {
+            const output = document.getElementById('data-output');
+            output.textContent = '';
+            
+            const date = new Date().toLocaleDateString('en-CA');
+            log(`Current date: ${date}`);
+            
+            // Check all accounting-related localStorage keys
+            const keys = Object.keys(localStorage).filter(key => key.includes('accounting'));
+            log(`\nFound ${keys.length} accounting-related keys in localStorage:`);
+            
+            keys.forEach(key => {
+                const data = localStorage.getItem(key);
+                try {
+                    const parsed = JSON.parse(data);
+                    log(`\n${key}: ${parsed.checkins ? parsed.checkins.length + ' patients' : 'unknown structure'}`);
+                } catch (e) {
+                    log(`${key}: ${data ? data.substring(0, 50) + '...' : 'empty'}`);
+                }
+            });
+            
+            // Check specific export data
+            const exportData = localStorage.getItem(`accounting_export_${date}`);
+            if (exportData) {
+                try {
+                    const parsed = JSON.parse(exportData);
+                    log(`\nExport data for ${date} found with ${parsed.checkins.length} patients`);
+                } catch (e) {
+                    log(`\nError parsing export data: ${e.message}`);
+                }
+            } else {
+                log(`\nNo export data found for ${date}`);
+                
+                // Create sample data for testing
+                const sampleData = {
+                    checkins: [{
+                        patient_name: "Test Patient",
+                        time_in: "10:00",
+                        services: ["Chiropractic"],
+                        status: "completed"
+                    }],
+                    date: date,
+                    location: "Birmingham"
+                };
+                localStorage.setItem(`accounting_export_${date}`, JSON.stringify(sampleData));
+                log("\nCreated sample export data for testing");
+            }
+        }
+
+        function testExportToAccounting() {
+            const output = document.getElementById('export-output');
+            output.textContent = '';
+            
+            try {
+                log('Starting export test...', 'export-output');
+                
+                const date = new Date().toLocaleDateString('en-CA');
+                const data = JSON.parse(localStorage.getItem(`accounting_export_${date}`));
+                
+                if (!data) {
+                    log(`No export data found for ${date}`, 'export-output');
+                    return;
+                }
+                
+                log(`Found export data with ${data.checkins.length} patients`, 'export-output');
+                
+                // Save the data to the final keys
+                data.reviewed = true;
+                localStorage.setItem(`accounting_export_${date}`, JSON.stringify(data));
+                localStorage.setItem(`accounting_review_${date}`, JSON.stringify(data));
+                localStorage.setItem(`accounting_final_${date}`, JSON.stringify(data));
+                
+                log('✅ Data saved to all required keys', 'export-output');
+                
+                // Test navigation
+                const office = data.location || 'Birmingham';
+                const targetUrl = `/accounting/daily-entry.html?autoImport=1&location=${office}&date=${date}`;
+                log(`\nWould navigate to: ${targetUrl}`, 'export-output');
+                
+                // Check if the target file exists
+                log('\nChecking if target page exists...', 'export-output');
+                fetch(targetUrl)
+                    .then(response => {
+                        if (response.ok) {
+                            log('✅ Target page exists and is accessible', 'export-output');
+                        } else {
+                            log(`❌ Target page returned status: ${response.status}`, 'export-output');
+                        }
+                    })
+                    .catch(error => {
+                        log(`❌ Error accessing target page: ${error.message}`, 'export-output');
+                    });
+                    
+            } catch (error) {
+                log(`Error in export test: ${error.message}`, 'export-output');
+                console.error(error);
+            }
+        }
+
+        function testDirectNavigation() {
+            const output = document.getElementById('nav-output');
+            output.textContent = '';
+            
+            const date = new Date().toLocaleDateString('en-CA');
+            const urls = [
+                '/accounting/daily-entry.html',
+                '/accounting/export-review.html',
+                '/accounting/daily-report.html',
+                'accounting/daily-entry.html',  // Without leading slash
+                window.location.origin + '/accounting/daily-entry.html'  // Full URL
+            ];
+            
+            log('Testing different URL formats...', 'nav-output');
+            
+            urls.forEach(url => {
+                log(`\nTesting: ${url}`, 'nav-output');
+                
+                // Create a test link
+                const link = document.createElement('a');
+                link.href = url + `?autoImport=1&location=Birmingham&date=${date}`;
+                link.textContent = 'Click to test navigation';
+                link.target = '_blank';
+                link.style.display = 'block';
+                link.style.margin = '5px 0';
+                
+                document.getElementById('nav-output').appendChild(link);
+            });
+            
+            log('\n\nClick any link above to test if navigation works', 'nav-output');
+        }
+
+        // Run initial check on page load
+        window.onload = function() {
+            checkExportData();
+        };
+    </script>
+</body>
+</html>

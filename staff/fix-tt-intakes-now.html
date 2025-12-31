@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix TT Intakes</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 2rem;
+            max-width: 800px;
+            margin: 0 auto;
+            background: #f5f7fa;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+        }
+        button {
+            padding: 1rem 2rem;
+            background: #A47C5B;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 1.1rem;
+            cursor: pointer;
+            margin: 1rem 0;
+        }
+        button:hover {
+            background: #8B6848;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .results {
+            margin-top: 2rem;
+            padding: 1rem;
+            background: #f8f9fa;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+        .success {
+            color: green;
+        }
+        .error {
+            color: red;
+        }
+        .info {
+            color: blue;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Fix Missing TT Intakes</h1>
+        <p>This will create intake records for TT enrolled patients who don't have them.</p>
+        
+        <button id="fixBtn" onclick="fixIntakes()">
+            Create Missing Intakes
+        </button>
+        
+        <button id="versionBtn" onclick="fixVersions()" style="background: #667eea;">
+            Fix Version Flags
+        </button>
+        
+        <div id="results" class="results" style="display: none;"></div>
+        
+        <hr style="margin: 2rem 0;">
+        
+        <p><a href="/staff/tt/report-viewer.html">← Back to TT Reports</a></p>
+    </div>
+
+    <script>
+        async function fixIntakes() {
+            const btn = document.getElementById('fixBtn');
+            const resultsDiv = document.getElementById('results');
+            
+            btn.disabled = true;
+            btn.textContent = 'Processing...';
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = 'Creating missing intakes...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/fix-tt-intakes', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    let html = `<div class="success">✅ ${data.message}</div>\n\n`;
+                    
+                    data.results.forEach(result => {
+                        if (result.status === 'created') {
+                            html += `<div class="success">✅ Created intake for ${result.patient} (${result.email})</div>\n`;
+                        } else if (result.status === 'exists') {
+                            html += `<div class="info">ℹ️ ${result.patient} (${result.email}) already has ${result.intake_count} intake(s)</div>\n`;
+                        } else if (result.status === 'error') {
+                            html += `<div class="error">❌ Error for ${result.patient}: ${result.error}</div>\n`;
+                        }
+                    });
+                    
+                    html += `\n<div class="success">✅ Process complete! Refresh the TT Reports page to see the updated buttons.</div>`;
+                    resultsDiv.innerHTML = html;
+                    
+                    btn.textContent = 'Done! Refresh TT Reports';
+                    btn.onclick = () => window.location.href = '/staff/tt/report-viewer.html';
+                } else {
+                    resultsDiv.innerHTML = `<div class="error">❌ Error: ${data.error}</div>`;
+                    btn.disabled = false;
+                    btn.textContent = 'Try Again';
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">❌ Error: ${error.message}</div>`;
+                btn.disabled = false;
+                btn.textContent = 'Try Again';
+            }
+        }
+        
+        async function fixVersions() {
+            const btn = document.getElementById('versionBtn');
+            const resultsDiv = document.getElementById('results');
+            
+            btn.disabled = true;
+            btn.textContent = 'Fixing versions...';
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = 'Updating version flags...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/fix-tt-current-version', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    resultsDiv.innerHTML = `<div class="success">✅ ${data.message}</div>\n<div class="info">Total intakes: ${data.total_intakes}</div>\n\n<div class="success">✅ Version flags fixed! Now refresh the TT Reports page.</div>`;
+                    
+                    btn.textContent = 'Done! Go to TT Reports';
+                    btn.onclick = () => window.location.href = '/staff/tt/report-viewer.html';
+                } else {
+                    resultsDiv.innerHTML = `<div class="error">❌ Error: ${data.error}</div>`;
+                    btn.disabled = false;
+                    btn.textContent = 'Try Again';
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">❌ Error: ${error.message}</div>`;
+                btn.disabled = false;
+                btn.textContent = 'Try Again';
+            }
+        }
+    </script>
+</body>
+</html>

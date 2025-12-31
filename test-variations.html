@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Test Variations</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #1e1e1e;
+            color: #fff;
+        }
+        .item {
+            background: #2d2d2d;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .variations {
+            background: #3d3d3d;
+            padding: 10px;
+            margin-top: 10px;
+            border-radius: 5px;
+        }
+        h2 { color: #58a6ff; }
+        .success { color: #58ff58; }
+        .error { color: #ff5858; }
+        .warning { color: #ffd700; }
+    </style>
+</head>
+<body>
+    <h1>Testing Variations for Drip Hot Coffee</h1>
+    <div id="output"></div>
+
+    <script>
+        const supabaseUrl = 'https://rkoqgdveaztoozpuchep.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJrb3FnZHZlYXp0b296cHVjaGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzE4OTcxODMsImV4cCI6MjA0NzQ3MzE4M30.0TW-mj5t-dMLinFxx5mjL6O9_d5BU3lNVJyOHhtv52o5Q';
+        const { createClient } = window.supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseKey);
+
+        const output = document.getElementById('output');
+
+        async function test() {
+            output.innerHTML = '<h2>Testing Drip Hot Coffee Variations...</h2>';
+
+            // 1. Find Drip Hot Coffee
+            const { data: coffeeItems, error: e1 } = await supabaseClient
+                .from('cafe_items')
+                .select('*')
+                .like('name', '%Drip Hot Coffee%');
+
+            if (e1) {
+                output.innerHTML += `<div class="error">Error finding coffee: ${e1.message}</div>`;
+                return;
+            }
+
+            if (!coffeeItems || coffeeItems.length === 0) {
+                output.innerHTML += '<div class="error">No Drip Hot Coffee items found!</div>';
+                return;
+            }
+
+            for (const coffee of coffeeItems) {
+                output.innerHTML += `
+                    <div class="item">
+                        <h3>${coffee.name}</h3>
+                        <p>ID: ${coffee.id}</p>
+                        <p>Price: $${(coffee.price_cents / 100).toFixed(2)}</p>
+                `;
+
+                // 2. Check item_add_ons for variations
+                const { data: addOns, error: e2 } = await supabaseClient
+                    .from('item_add_ons')
+                    .select('*')
+                    .eq('item_id', coffee.id)
+                    .order('display_order');
+
+                if (e2) {
+                    output.innerHTML += `<div class="error">Error checking add-ons: ${e2.message}</div>`;
+                } else if (!addOns || addOns.length === 0) {
+                    output.innerHTML += '<div class="warning">No add-ons found for this item</div>';
+                } else {
+                    output.innerHTML += `<div class="success">Found ${addOns.length} add-ons:</div>`;
+                    
+                    // Separate variations from other add-ons
+                    const variations = addOns.filter(a => a.category === 'variation');
+                    const otherAddOns = addOns.filter(a => a.category !== 'variation');
+
+                    if (variations.length > 0) {
+                        output.innerHTML += '<div class="variations"><h4>Variations:</h4>';
+                        variations.forEach(v => {
+                            output.innerHTML += `
+                                <div>
+                                    - ${v.name}: $${(v.price_cents / 100).toFixed(2)} 
+                                    (active: ${v.is_active}, category: "${v.category || 'null'}")
+                                </div>
+                            `;
+                        });
+                        output.innerHTML += '</div>';
+                    } else {
+                        output.innerHTML += '<div class="error">No variations found (category="variation")</div>';
+                    }
+
+                    if (otherAddOns.length > 0) {
+                        output.innerHTML += '<div class="variations"><h4>Other Add-ons:</h4>';
+                        otherAddOns.forEach(a => {
+                            output.innerHTML += `
+                                <div>
+                                    - ${a.name}: $${(a.price_cents / 100).toFixed(2)}
+                                    (category: "${a.category || 'null'}")
+                                </div>
+                            `;
+                        });
+                        output.innerHTML += '</div>';
+                    }
+                }
+
+                output.innerHTML += '</div>';
+            }
+
+            // 3. Test the API
+            output.innerHTML += '<h2>Testing API Response...</h2>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=Birmingham');
+                const catalogData = await response.json();
+                
+                const coffeeFromAPI = catalogData.all_items?.find(item => 
+                    item.name.includes('Drip Hot Coffee')
+                );
+
+                if (coffeeFromAPI) {
+                    output.innerHTML += `
+                        <div class="item">
+                            <h3>API Response for ${coffeeFromAPI.name}</h3>
+                            <p>Has add_ons: ${coffeeFromAPI.add_ons ? 'YES' : 'NO'}</p>
+                            <p>Add_ons count: ${coffeeFromAPI.add_ons?.length || 0}</p>
+                    `;
+
+                    if (coffeeFromAPI.add_ons && coffeeFromAPI.add_ons.length > 0) {
+                        const apiVariations = coffeeFromAPI.add_ons.filter(a => a.category === 'variation');
+                        output.innerHTML += `<p>Variations in API: ${apiVariations.length}</p>`;
+                        
+                        if (apiVariations.length > 0) {
+                            output.innerHTML += '<div class="variations"><h4>API Variations:</h4>';
+                            apiVariations.forEach(v => {
+                                output.innerHTML += `<div>- ${v.name}: $${(v.price_cents / 100).toFixed(2)}</div>`;
+                            });
+                            output.innerHTML += '</div>';
+                        }
+                    }
+
+                    output.innerHTML += '</div>';
+                } else {
+                    output.innerHTML += '<div class="error">Drip Hot Coffee not found in API response!</div>';
+                }
+
+            } catch (error) {
+                output.innerHTML += `<div class="error">API Error: ${error.message}</div>`;
+            }
+        }
+
+        test();
+    </script>
+</body>
+</html>

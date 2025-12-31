@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Form Data Viewer - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            max-width: 1400px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f7fa;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #3E5B3D;
+            margin-bottom: 20px;
+        }
+        .search-box {
+            margin: 20px 0;
+            display: flex;
+            gap: 10px;
+        }
+        .search-box input {
+            flex: 1;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 16px;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #2c4a2c;
+        }
+        .result-card {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 20px;
+            border: 1px solid #e0e0e0;
+        }
+        .field {
+            margin: 10px 0;
+            padding: 10px;
+            background: white;
+            border-radius: 4px;
+        }
+        .field-label {
+            font-weight: bold;
+            color: #3E5B3D;
+        }
+        .field-value {
+            color: #495057;
+            margin-left: 10px;
+        }
+        .array-field {
+            background: #e8f4e8;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 10px 0;
+        }
+        .array-item {
+            display: inline-block;
+            background: #3E5B3D;
+            color: white;
+            padding: 5px 15px;
+            border-radius: 20px;
+            margin: 5px;
+        }
+        .raw-data {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f5f5f5;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 14px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .highlight {
+            background: yellow;
+            font-weight: bold;
+            padding: 2px 4px;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Form Data Viewer - Direct from Database</h1>
+        
+        <p>This tool shows the raw data stored in the database for any form submission.</p>
+        
+        <div class="search-box">
+            <input type="text" id="searchInput" placeholder="Enter patient name or email...">
+            <button onclick="searchForms()">Search Forms</button>
+        </div>
+        
+        <button onclick="loadLatestChiroForm()">Load Latest Chiropractic Form</button>
+        
+        <div id="loading" class="loading" style="display: none;">
+            Loading form data...
+        </div>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function searchForms() {
+            const searchTerm = document.getElementById('searchInput').value.trim();
+            if (!searchTerm) {
+                alert('Please enter a patient name or email');
+                return;
+            }
+
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('results').innerHTML = '';
+
+            try {
+                const { data: forms, error } = await supabase
+                    .from('patient_forms')
+                    .select('*')
+                    .or(`patient_name.ilike.%${searchTerm}%,patient_email.ilike.%${searchTerm}%`)
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+
+                if (error) throw error;
+
+                displayResults(forms);
+            } catch (error) {
+                document.getElementById('results').innerHTML = '<div class="error">Error: ' + error.message + '</div>';
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+
+        async function loadLatestChiroForm() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('results').innerHTML = '';
+
+            try {
+                const { data: forms, error } = await supabase
+                    .from('patient_forms')
+                    .select('*')
+                    .eq('form_type', 'chiropractic-intake')
+                    .order('created_at', { ascending: false })
+                    .limit(1);
+
+                if (error) throw error;
+
+                displayResults(forms);
+            } catch (error) {
+                document.getElementById('results').innerHTML = '<div class="error">Error: ' + error.message + '</div>';
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+
+        function displayResults(forms) {
+            const resultsDiv = document.getElementById('results');
+            
+            if (!forms || forms.length === 0) {
+                resultsDiv.innerHTML = '<div class="error">No forms found.</div>';
+                return;
+            }
+
+            let html = '';
+            forms.forEach(form => {
+                const formData = form.form_data || {};
+                
+                html += `
+                    <div class="result-card">
+                        <h2>${form.patient_name} - ${form.form_type}</h2>
+                        <p><strong>Email:</strong> ${form.patient_email}</p>
+                        <p><strong>Form ID:</strong> ${form.id}</p>
+                        <p><strong>Submitted:</strong> ${new Date(form.created_at).toLocaleString()}</p>
+                        
+                        <h3>Key Fields:</h3>
+                `;
+                
+                // Check for pain_areas specifically
+                if (formData.pain_areas) {
+                    html += '<div class="array-field">';
+                    html += '<span class="field-label">Pain Areas:</span><br>';
+                    if (Array.isArray(formData.pain_areas)) {
+                        formData.pain_areas.forEach(area => {
+                            const displayArea = area.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                            const isLowerBack = area === 'lower_back';
+                            html += `<span class="array-item ${isLowerBack ? 'highlight' : ''}">${displayArea}</span>`;
+                        });
+                        if (formData.pain_areas.includes('lower_back')) {
+                            html += '<br><strong style="color: green;">✓ Lower Back Pain is present!</strong>';
+                        }
+                    } else {
+                        html += `<span class="field-value">${formData.pain_areas}</span>`;
+                    }
+                    html += '</div>';
+                } else {
+                    html += '<div class="field"><span class="field-label">Pain Areas:</span><span class="field-value" style="color: red;">NOT FOUND IN DATA</span></div>';
+                }
+                
+                // Check for symptoms
+                if (formData.symptoms) {
+                    html += '<div class="array-field">';
+                    html += '<span class="field-label">Symptoms:</span><br>';
+                    if (Array.isArray(formData.symptoms)) {
+                        formData.symptoms.forEach(symptom => {
+                            const displaySymptom = symptom.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                            html += `<span class="array-item">${displaySymptom}</span>`;
+                        });
+                    } else {
+                        html += `<span class="field-value">${formData.symptoms}</span>`;
+                    }
+                    html += '</div>';
+                }
+                
+                // Check for conditions
+                if (formData.conditions) {
+                    html += '<div class="array-field">';
+                    html += '<span class="field-label">Conditions:</span><br>';
+                    if (Array.isArray(formData.conditions)) {
+                        formData.conditions.forEach(condition => {
+                            const displayCondition = condition.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                            html += `<span class="array-item">${displayCondition}</span>`;
+                        });
+                    } else {
+                        html += `<span class="field-value">${formData.conditions}</span>`;
+                    }
+                    html += '</div>';
+                }
+                
+                // Other important fields
+                const importantFields = [
+                    'primary_complaint', 'pain_level', 'symptom_duration',
+                    'sex', 'preferred_location', 'first_visit',
+                    'medications', 'allergies'
+                ];
+                
+                importantFields.forEach(field => {
+                    if (formData[field] !== undefined) {
+                        html += `<div class="field"><span class="field-label">${field.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}:</span><span class="field-value">${formData[field]}</span></div>`;
+                    }
+                });
+                
+                html += `
+                        <h3>Raw Form Data (form_data field):</h3>
+                        <div class="raw-data">${JSON.stringify(formData, null, 2)}</div>
+                        
+                        <h3>Complete Database Record:</h3>
+                        <div class="raw-data">${JSON.stringify(form, null, 2)}</div>
+                    </div>
+                `;
+            });
+            
+            resultsDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Consent Fields in Forms</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .form-entry {
+            background: #f5f5f5;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+        .consent-field {
+            background: #e8f5e9;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+        }
+        .missing-consent {
+            background: #ffebee;
+        }
+        pre {
+            background: white;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .field-name {
+            font-weight: bold;
+            color: #1976d2;
+        }
+        h3 {
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <h1>Consent Fields Analysis</h1>
+    <div id="results">Analyzing forms...</div>
+
+    <script>
+        async function analyzeConsentFields() {
+            const resultsDiv = document.getElementById('results');
+            let html = '';
+
+            // Initialize Supabase
+            const { createClient } = window.supabase;
+            const supabaseClient = createClient(
+                'https://atkfcwdmmwayzyixlpum.supabase.co',
+                'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjI5NzgwNjYsImV4cCI6MjAzODU1NDA2Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+            );
+
+            // Keywords to identify consent fields
+            const consentKeywords = [
+                'consent', 'agree', 'signature', 'acknowledgment', 'acknowledge',
+                'authorization', 'authorize', 'release', 'waiver', 'terms',
+                'conditions', 'hipaa', 'privacy', 'financial', 'treatment',
+                'legal', 'minor', 'informedconsent'
+            ];
+
+            try {
+                // Get recent forms
+                const { data: forms, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+
+                if (error) {
+                    html = `<p style="color: red;">Error loading forms: ${error.message}</p>`;
+                    resultsDiv.innerHTML = html;
+                    return;
+                }
+
+                html += `<h2>Found ${forms.length} recent forms</h2>`;
+
+                forms.forEach((form, index) => {
+                    const formData = form.form_data || {};
+                    const patientName = `${form.first_name || 'Unknown'} ${form.last_name || ''}`;
+                    
+                    html += `<div class="form-entry">`;
+                    html += `<h3>Form ${index + 1}: ${patientName}</h3>`;
+                    html += `<p>Form Type: ${form.form_type}</p>`;
+                    html += `<p>Submitted: ${new Date(form.created_at).toLocaleString()}</p>`;
+                    
+                    // Find consent fields
+                    const consentFields = {};
+                    const allFields = Object.keys(formData);
+                    
+                    allFields.forEach(key => {
+                        const lowerKey = key.toLowerCase();
+                        if (consentKeywords.some(keyword => lowerKey.includes(keyword))) {
+                            consentFields[key] = formData[key];
+                        }
+                    });
+
+                    // Also check raw_data if available
+                    if (form.raw_data) {
+                        Object.keys(form.raw_data).forEach(key => {
+                            const lowerKey = key.toLowerCase();
+                            if (consentKeywords.some(keyword => lowerKey.includes(keyword))) {
+                                consentFields[`raw_${key}`] = form.raw_data[key];
+                            }
+                        });
+                    }
+
+                    if (Object.keys(consentFields).length > 0) {
+                        html += `<h4>Consent Fields Found (${Object.keys(consentFields).length}):</h4>`;
+                        Object.entries(consentFields).forEach(([key, value]) => {
+                            const cssClass = value ? 'consent-field' : 'consent-field missing-consent';
+                            html += `<div class="${cssClass}">`;
+                            html += `<span class="field-name">${key}:</span> ${value || 'NOT PROVIDED'}`;
+                            html += `</div>`;
+                        });
+                    } else {
+                        html += `<p style="color: red;">No consent fields found!</p>`;
+                    }
+
+                    // Show all fields for debugging
+                    html += `<details style="margin-top: 10px;">`;
+                    html += `<summary>Show all fields (${allFields.length})</summary>`;
+                    html += `<pre>${JSON.stringify(formData, null, 2)}</pre>`;
+                    html += `</details>`;
+
+                    html += `</div>`;
+                });
+
+                // Also check localStorage
+                html += `<h2>Checking localStorage for consent data...</h2>`;
+                const formKeys = Object.keys(localStorage).filter(key => 
+                    key.includes('form') || key.includes('intake')
+                );
+
+                if (formKeys.length > 0) {
+                    formKeys.forEach(key => {
+                        try {
+                            const data = JSON.parse(localStorage.getItem(key));
+                            const consentInLocal = {};
+                            
+                            Object.keys(data).forEach(field => {
+                                const lowerField = field.toLowerCase();
+                                if (consentKeywords.some(keyword => lowerField.includes(keyword))) {
+                                    consentInLocal[field] = data[field];
+                                }
+                            });
+
+                            if (Object.keys(consentInLocal).length > 0) {
+                                html += `<div class="form-entry">`;
+                                html += `<h3>localStorage: ${key}</h3>`;
+                                html += `<h4>Consent Fields:</h4>`;
+                                Object.entries(consentInLocal).forEach(([field, value]) => {
+                                    html += `<div class="consent-field">`;
+                                    html += `<span class="field-name">${field}:</span> ${value}`;
+                                    html += `</div>`;
+                                });
+                                html += `</div>`;
+                            }
+                        } catch (e) {
+                            console.error('Error parsing localStorage:', e);
+                        }
+                    });
+                }
+
+            } catch (error) {
+                html = `<p style="color: red;">Error: ${error.message}</p>`;
+            }
+
+            resultsDiv.innerHTML = html;
+        }
+
+        // Run analysis
+        analyzeConsentFields();
+    </script>
+</body>
+</html>

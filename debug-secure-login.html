@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Secure Login - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+        input {
+            padding: 8px;
+            margin: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 200px;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #8a6849;
+        }
+        .log {
+            background: #f4f4f4;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 3px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .success { color: #4CAF50; }
+        .error { color: #f44336; }
+        .info { color: #2196F3; }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 3px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Secure Login</h1>
+        
+        <div class="section">
+            <h2>Test Direct API Call</h2>
+            <input type="text" id="username" placeholder="Username" value="admin">
+            <input type="password" id="password" placeholder="Password" value="750Shelby">
+            <button onclick="testDirectAPI()">Test API</button>
+            <div id="api-results"></div>
+        </div>
+
+        <div class="section">
+            <h2>Test with Different Passwords</h2>
+            <button onclick="testPassword('750Shelby')">Test 750Shelby</button>
+            <button onclick="testPassword('Admin123!')">Test Admin123!</button>
+            <button onclick="testPassword('Test123!')">Test Test123!</button>
+            <div id="password-results"></div>
+        </div>
+
+        <div class="section">
+            <h2>Check What's in Database</h2>
+            <button onclick="checkDatabase()">Check Database</button>
+            <div id="db-results"></div>
+        </div>
+    </div>
+
+    <script>
+        function log(container, message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `log ${type}`;
+            div.innerHTML = `[${new Date().toLocaleTimeString()}] ${message}`;
+            document.getElementById(container).appendChild(div);
+        }
+
+        function clearLog(container) {
+            document.getElementById(container).innerHTML = '';
+        }
+
+        async function testDirectAPI() {
+            clearLog('api-results');
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            
+            log('api-results', `Testing login for ${username}...`, 'info');
+            
+            const payload = {
+                action: 'login',
+                type: 'staff',
+                credentials: { username, password },
+                sessionId: 'test-' + Date.now(),
+                location: 'test'
+            };
+            
+            log('api-results', `Request payload: <pre>${JSON.stringify(payload, null, 2)}</pre>`, 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/secure-auth-with-logging', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
+                });
+                
+                const responseText = await response.text();
+                let data;
+                
+                try {
+                    data = JSON.parse(responseText);
+                } catch (e) {
+                    data = { raw: responseText };
+                }
+                
+                log('api-results', `Response status: ${response.status}`, response.ok ? 'success' : 'error');
+                log('api-results', `Response: <pre>${JSON.stringify(data, null, 2)}</pre>`, response.ok ? 'success' : 'error');
+                
+                if (response.ok) {
+                    log('api-results', '✅ Login successful!', 'success');
+                } else {
+                    log('api-results', `❌ Login failed: ${data.error || 'Unknown error'}`, 'error');
+                }
+                
+            } catch (error) {
+                log('api-results', `❌ Network error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testPassword(password) {
+            clearLog('password-results');
+            log('password-results', `Testing password: ${password}`, 'info');
+            
+            const payload = {
+                action: 'login',
+                type: 'staff',
+                credentials: { username: 'admin', password: password },
+                sessionId: 'test-' + Date.now(),
+                location: 'test'
+            };
+            
+            try {
+                const response = await fetch('/.netlify/functions/secure-auth-with-logging', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    log('password-results', `✅ Password "${password}" works!`, 'success');
+                } else {
+                    log('password-results', `❌ Password "${password}" failed`, 'error');
+                }
+                
+            } catch (error) {
+                log('password-results', `❌ Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkDatabase() {
+            clearLog('db-results');
+            log('db-results', 'Checking database configuration...', 'info');
+            
+            // Check Supabase connection
+            try {
+                const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+                const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+                
+                log('db-results', 'Attempting to query staff table...', 'info');
+                
+                const response = await fetch(`${supabaseUrl}/rest/v1/staff?username=eq.admin&select=username,email,role,active,password_hash`, {
+                    headers: {
+                        'apikey': supabaseKey,
+                        'Authorization': `Bearer ${supabaseKey}`
+                    }
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok && data.length > 0) {
+                    log('db-results', '✅ Found admin user in database', 'success');
+                    const user = data[0];
+                    log('db-results', `Username: ${user.username}`, 'info');
+                    log('db-results', `Active: ${user.active}`, 'info');
+                    log('db-results', `Password hash starts with: ${user.password_hash ? user.password_hash.substring(0, 20) + '...' : 'NULL'}`, 'info');
+                } else {
+                    log('db-results', '❌ Admin user not found or error querying database', 'error');
+                }
+                
+            } catch (error) {
+                log('db-results', `❌ Database error: ${error.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

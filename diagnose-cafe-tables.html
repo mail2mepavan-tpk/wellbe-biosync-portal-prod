@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Café Database Tables</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .warning { background-color: #fff3cd; color: #856404; border: 1px solid #ffeaa7; }
+        .info { background-color: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+        button {
+            background: #2196f3;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover { background: #1976d2; }
+        .sql-output {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            font-family: 'Courier New', monospace;
+            white-space: pre-wrap;
+            border-left: 4px solid #2196f3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Café Database Diagnostic Tool</h1>
+        <p>This tool diagnoses the exact state of your café database tables and identifies permission/structure issues.</p>
+        
+        <div style="margin: 20px 0;">
+            <button onclick="runFullDiagnostic()" id="diagBtn">🔍 Run Full Diagnostic</button>
+            <button onclick="testPermissions()" id="permBtn">🔐 Test Permissions</button>
+            <button onclick="showTableStructures()" id="structBtn">📋 Show Table Structures</button>
+        </div>
+
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function addResult(message, type = 'info') {
+            const resultsDiv = document.getElementById('results');
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+            resultsDiv.appendChild(statusDiv);
+        }
+
+        async function runFullDiagnostic() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🔍 Starting comprehensive café database diagnostic...', 'info');
+            
+            const cafeTables = [
+                'cafe_locations', 'cafe_categories', 'cafe_items', 
+                'cafe_item_category_map', 'cafe_item_locations', 
+                'cafe_modifiers', 'cafe_modifier_groups', 
+                'cafe_item_modifier_groups', 'cafe_orders',
+                'cafe_order_items', 'cafe_order_item_mods', 'cafe_audit'
+            ];
+
+            for (const tableName of cafeTables) {
+                addResult(`\n🔍 Testing table: <strong>${tableName}</strong>`, 'info');
+                
+                // Test 1: Basic existence
+                try {
+                    const { data, error, count } = await supabaseClient
+                        .from(tableName)
+                        .select('*', { count: 'exact', head: true });
+                    
+                    if (error) {
+                        addResult(`❌ Table ${tableName}: ${error.message}`, 'error');
+                        if (error.code === 'PGRST204' || error.message.includes('does not exist')) {
+                            addResult(`💡 ${tableName} does not exist - needs to be created`, 'warning');
+                        }
+                        continue;
+                    }
+                    
+                    addResult(`✅ Table ${tableName} exists (${count || 0} rows)`, 'success');
+                    
+                } catch (err) {
+                    addResult(`💥 Exception for ${tableName}: ${err.message}`, 'error');
+                    continue;
+                }
+
+                // Test 2: Column detection
+                try {
+                    const { data: sampleData, error: sampleError } = await supabaseClient
+                        .from(tableName)
+                        .select('*')
+                        .limit(1);
+                    
+                    if (sampleError) {
+                        addResult(`⚠️ Cannot read columns from ${tableName}: ${sampleError.message}`, 'warning');
+                    } else if (sampleData && sampleData.length > 0) {
+                        const columns = Object.keys(sampleData[0]);
+                        addResult(`📋 ${tableName} columns: ${columns.join(', ')}`, 'info');
+                    } else {
+                        addResult(`📭 ${tableName} is empty (no sample data to detect columns)`, 'warning');
+                    }
+                    
+                } catch (err) {
+                    addResult(`🚫 Column detection failed for ${tableName}: ${err.message}`, 'error');
+                }
+
+                // Test 3: Simple INSERT test (if no data exists)
+                if (tableName === 'cafe_locations') {
+                    try {
+                        const { data: existingData } = await supabaseClient
+                            .from('cafe_locations')
+                            .select('*')
+                            .limit(1);
+                        
+                        if (!existingData || existingData.length === 0) {
+                            addResult(`🧪 Testing INSERT permissions on ${tableName}...`, 'info');
+                            
+                            const { data: insertData, error: insertError } = await supabaseClient
+                                .from('cafe_locations')
+                                .insert([
+                                    { code: 'TEST', name: 'Test Location', is_active: false }
+                                ])
+                                .select();
+                            
+                            if (insertError) {
+                                addResult(`❌ INSERT test failed: ${insertError.message}`, 'error');
+                            } else {
+                                addResult(`✅ INSERT test successful - permissions OK`, 'success');
+                                
+                                // Clean up test data
+                                await supabaseClient
+                                    .from('cafe_locations')
+                                    .delete()
+                                    .eq('code', 'TEST');
+                                addResult(`🧹 Test data cleaned up`, 'info');
+                            }
+                        }
+                    } catch (err) {
+                        addResult(`🚫 INSERT test exception: ${err.message}`, 'error');
+                    }
+                }
+            }
+            
+            addResult('\n🎯 Diagnostic complete! Check results above for issues.', 'success');
+        }
+
+        async function testPermissions() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🔐 Testing Supabase permissions...', 'info');
+            
+            // Test basic connection
+            try {
+                const { data, error } = await supabaseClient.auth.getSession();
+                addResult(`📡 Connection status: ${error ? 'Error - ' + error.message : 'Connected'}`, error ? 'error' : 'success');
+            } catch (err) {
+                addResult(`💥 Connection exception: ${err.message}`, 'error');
+            }
+
+            // Test RLS policies
+            const testTables = ['cafe_locations', 'cafe_categories', 'cafe_items'];
+            
+            for (const table of testTables) {
+                try {
+                    const { data, error } = await supabaseClient
+                        .from(table)
+                        .select('*')
+                        .limit(1);
+                    
+                    if (error) {
+                        if (error.message.includes('permission denied') || error.message.includes('RLS')) {
+                            addResult(`🔒 ${table}: RLS policy blocking access`, 'warning');
+                        } else if (error.message.includes('does not exist')) {
+                            addResult(`❌ ${table}: Table does not exist`, 'error');
+                        } else {
+                            addResult(`⚠️ ${table}: ${error.message}`, 'warning');
+                        }
+                    } else {
+                        addResult(`✅ ${table}: Access granted`, 'success');
+                    }
+                } catch (err) {
+                    addResult(`💥 ${table}: Exception - ${err.message}`, 'error');
+                }
+            }
+        }
+
+        async function showTableStructures() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('📋 Attempting to show table structures via information_schema...', 'info');
+            
+            // Try to query information_schema (may not work with RLS)
+            try {
+                const { data, error } = await supabaseClient
+                    .rpc('get_table_info', { table_name_pattern: 'cafe_%' });
+                
+                if (error) {
+                    addResult(`❌ Cannot access information_schema: ${error.message}`, 'error');
+                    addResult(`💡 This suggests RLS policies are blocking schema access`, 'warning');
+                } else {
+                    addResult(`📊 Schema data: ${JSON.stringify(data, null, 2)}`, 'info');
+                }
+            } catch (err) {
+                addResult(`💥 Schema query exception: ${err.message}`, 'error');
+            }
+
+            // Alternative: Show what we can detect from actual table queries
+            addResult('\n📋 Alternative: Detecting structure from table queries...', 'info');
+            
+            const tables = ['cafe_locations', 'cafe_categories', 'cafe_items'];
+            
+            for (const table of tables) {
+                try {
+                    const { data, error } = await supabaseClient
+                        .from(table)
+                        .select('*')
+                        .limit(1);
+                    
+                    if (!error && data && data.length > 0) {
+                        const structure = Object.keys(data[0]).map(col => {
+                            const value = data[0][col];
+                            const type = typeof value;
+                            return `${col} (${type})`;
+                        }).join(', ');
+                        
+                        addResult(`🏗️ ${table}: ${structure}`, 'success');
+                    } else if (!error && (!data || data.length === 0)) {
+                        addResult(`📭 ${table}: Exists but empty`, 'warning');
+                    } else {
+                        addResult(`❌ ${table}: ${error.message}`, 'error');
+                    }
+                } catch (err) {
+                    addResult(`💥 ${table}: ${err.message}`, 'error');
+                }
+            }
+        }
+    </script>
+</body>
+</html>

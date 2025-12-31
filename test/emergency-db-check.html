@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Emergency DB Check</title>
+    <style>
+        body { 
+            font-family: monospace; 
+            background: #000; 
+            color: #0f0; 
+            padding: 20px;
+        }
+        .error { color: #f00; }
+        button { 
+            background: #333; 
+            color: #0f0; 
+            border: 1px solid #0f0; 
+            padding: 10px;
+            cursor: pointer;
+            margin: 5px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Emergency Database Check</h1>
+    
+    <button onclick="checkTables()">Check All Tables</button>
+    <button onclick="createMinimalTable()">Create Minimal patient_check_ins</button>
+    <button onclick="testMinimalInsert()">Test Minimal Insert</button>
+    
+    <pre id="output">Ready...</pre>
+
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <script>
+        const supabaseUrl = 'https://wxetegbitybszkdscdmi.supabase.co';
+        // Updated key from config-test.js
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind4ZXRlZ2JpdHlic3prZHNjZG1pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAxMjg2ODksImV4cCI6MjA3NTcwNDY4OX0.qEP24tmbTp7vE-Wm78MCz1dgssli0cRnjkK2ZIXFuK4';
+        const client = supabase.createClient(supabaseUrl, supabaseKey);
+        
+        const output = document.getElementById('output');
+        
+        async function checkTables() {
+            output.textContent = 'Checking all tables...\n\n';
+            
+            // Try to query patient_check_ins
+            output.textContent += '=== patient_check_ins table ===\n';
+            const { data: checkIns, error: checkError } = await client
+                .from('patient_check_ins')
+                .select('*')
+                .limit(1);
+                
+            if (checkError) {
+                output.textContent += `ERROR: ${checkError.message}\n`;
+                output.textContent += `Code: ${checkError.code}\n`;
+            } else if (checkIns && checkIns.length > 0) {
+                output.textContent += 'Table exists with columns:\n';
+                Object.keys(checkIns[0]).forEach(col => {
+                    output.textContent += `  - ${col}\n`;
+                });
+            } else {
+                output.textContent += 'Table exists but is empty\n';
+                
+                // Try a simple insert to see what columns exist
+                const { error: testError } = await client
+                    .from('patient_check_ins')
+                    .insert({ test: 'test' });
+                    
+                if (testError) {
+                    output.textContent += `Schema hint: ${testError.message}\n`;
+                }
+            }
+            
+            // Check if there's a different table name
+            output.textContent += '\n=== Checking alternative table names ===\n';
+            const alternatives = ['checkins', 'patient_checkins', 'check_ins', 'appointments'];
+            
+            for (const table of alternatives) {
+                const { data, error } = await client
+                    .from(table)
+                    .select('*')
+                    .limit(1);
+                    
+                if (!error) {
+                    output.textContent += `✓ Found table: ${table}\n`;
+                }
+            }
+        }
+        
+        async function createMinimalTable() {
+            output.textContent = 'This would create a table via SQL...\n';
+            output.textContent += 'Run this SQL in Supabase SQL editor:\n\n';
+            output.textContent += `
+CREATE TABLE IF NOT EXISTS public.patient_check_ins (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    patient_name TEXT,
+    phone_number TEXT,
+    phone TEXT,
+    service TEXT,
+    reason TEXT,
+    sub_reason TEXT,
+    location TEXT,
+    date_in DATE DEFAULT CURRENT_DATE,
+    time_in TIME DEFAULT CURRENT_TIME,
+    status TEXT DEFAULT 'waiting',
+    source TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Enable RLS with open policy for test
+ALTER TABLE public.patient_check_ins ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Allow all for test" ON public.patient_check_ins
+    FOR ALL USING (true) WITH CHECK (true);
+`;
+        }
+        
+        async function testMinimalInsert() {
+            output.textContent = 'Testing minimal insert...\n\n';
+            
+            // Absolute minimal data
+            const minimalData = {
+                id: crypto.randomUUID(),
+                created_at: new Date().toISOString()
+            };
+            
+            output.textContent += `Attempting insert with: ${JSON.stringify(minimalData, null, 2)}\n\n`;
+            
+            const { data, error } = await client
+                .from('patient_check_ins')
+                .insert([minimalData])
+                .select();
+                
+            if (error) {
+                output.textContent += `ERROR: ${error.message}\n`;
+                output.textContent += `Code: ${error.code}\n`;
+                output.textContent += `Details: ${JSON.stringify(error.details)}\n`;
+                output.textContent += `Hint: ${error.hint || 'None'}\n`;
+                
+                // Try even more minimal
+                output.textContent += '\n\nTrying with empty object...\n';
+                const { error: emptyError } = await client
+                    .from('patient_check_ins')
+                    .insert([{}]);
+                    
+                if (emptyError) {
+                    output.textContent += `Empty insert error: ${emptyError.message}\n`;
+                }
+            } else {
+                output.textContent += `SUCCESS! Data inserted:\n`;
+                output.textContent += JSON.stringify(data, null, 2);
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Force Delete Duplicates</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial; padding: 20px; max-width: 900px; margin: 0 auto; }
+        button { padding: 15px 25px; margin: 10px; font-size: 18px; cursor: pointer; }
+        .delete { background: #f44336; color: white; border: none; }
+        .delete:hover { background: #d32f2f; }
+        .check { background: #2196F3; color: white; border: none; }
+        .check:hover { background: #1976D2; }
+        #output { background: #263238; color: #4CAF50; padding: 20px; margin: 20px 0; font-family: monospace; white-space: pre-wrap; border-radius: 5px; }
+        .error { color: #f44336; }
+        .success { color: #4CAF50; }
+        .warning { color: #FFC107; }
+    </style>
+</head>
+<body>
+    <h1>🔨 Force Delete Duplicates - Birmingham</h1>
+    <p><strong>The duplicates are refusing to delete. Let's use direct SQL commands.</strong></p>
+    
+    <button class="check" onclick="checkDuplicates()">1. Check Current Duplicates</button>
+    <button class="delete" onclick="forceDeleteSpecific()">2. Force Delete Specific IDs</button>
+    <button class="delete" onclick="deleteAllDuplicates()">3. Delete ALL Duplicates (Nuclear Option)</button>
+    <button class="check" onclick="verifyDeletion()">4. Verify Deletion</button>
+    
+    <div id="output">Ready to force delete...</div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const { createClient } = supabase;
+        const client = createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        function log(msg, type = '') {
+            const output = document.getElementById('output');
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type ? ` class="${type}"` : '';
+            output.innerHTML += `<span${className}>[${timestamp}] ${msg}</span>\n`;
+            output.scrollTop = output.scrollHeight;
+        }
+        
+        function clear() {
+            document.getElementById('output').textContent = '';
+        }
+        
+        async function checkDuplicates() {
+            clear();
+            log('Checking for duplicates...', 'warning');
+            
+            try {
+                const { data, error } = await client
+                    .from('patient_checkins')
+                    .select('id, name, time_in, created_at')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', '2025-08-06')
+                    .or('name.eq.JESSICA SHEAHAN,name.eq.KRISTIE FABIAN');
+                    
+                if (error) throw error;
+                
+                log(`Found ${data.length} entries for JESSICA and KRISTIE:`);
+                
+                data.forEach(p => {
+                    const isDuplicate = p.id.includes('_');
+                    const marker = isDuplicate ? '❌ DUPLICATE' : '✅ ORIGINAL';
+                    log(`${marker} ${p.name}`);
+                    log(`  ID: ${p.id}`, isDuplicate ? 'error' : 'success');
+                    log(`  Time: ${p.time_in}`);
+                    log(`  Created: ${p.created_at}`);
+                    log('');
+                });
+                
+                const duplicates = data.filter(p => p.id.includes('_'));
+                if (duplicates.length > 0) {
+                    log(`\n⚠️ ${duplicates.length} duplicates need deletion!`, 'error');
+                }
+                
+            } catch (err) {
+                log('ERROR: ' + err.message, 'error');
+            }
+        }
+        
+        async function forceDeleteSpecific() {
+            clear();
+            log('🔥 FORCE DELETING SPECIFIC DUPLICATE IDS...', 'warning');
+            
+            const duplicateIds = [
+                '1754498592679_7dz6ynmep',  // KRISTIE duplicate
+                '1754498613831_smlak4zcn'   // JESSICA duplicate
+            ];
+            
+            for (const id of duplicateIds) {
+                log(`\nAttempting to delete ID: ${id}`);
+                
+                try {
+                    // Method 1: Direct delete
+                    const { error: deleteError } = await client
+                        .from('patient_checkins')
+                        .delete()
+                        .eq('id', id);
+                        
+                    if (deleteError) {
+                        log(`  Method 1 failed: ${deleteError.message}`, 'error');
+                        
+                        // Method 2: Try with match
+                        const { error: matchError } = await client
+                            .from('patient_checkins')
+                            .delete()
+                            .match({ id: id });
+                            
+                        if (matchError) {
+                            log(`  Method 2 failed: ${matchError.message}`, 'error');
+                            
+                            // Method 3: Update to mark as deleted
+                            const { error: updateError } = await client
+                                .from('patient_checkins')
+                                .update({ deleted: true })
+                                .eq('id', id);
+                                
+                            if (updateError) {
+                                log(`  Method 3 failed: ${updateError.message}`, 'error');
+                            } else {
+                                log(`  Marked as deleted (soft delete)`, 'warning');
+                            }
+                        } else {
+                            log(`  ✅ Deleted with match!`, 'success');
+                        }
+                    } else {
+                        log(`  ✅ Deleted successfully!`, 'success');
+                    }
+                    
+                    // Remove from localStorage too
+                    removeFromLocal(id);
+                    
+                } catch (err) {
+                    log(`  Exception: ${err.message}`, 'error');
+                }
+            }
+            
+            log('\nDone! Check if duplicates are gone.', 'warning');
+        }
+        
+        async function deleteAllDuplicates() {
+            if (!confirm('This will delete ALL entries with underscore IDs. Are you sure?')) {
+                return;
+            }
+            
+            clear();
+            log('☢️ NUCLEAR OPTION - Deleting all duplicate-style IDs...', 'error');
+            
+            try {
+                // Get all IDs with underscores
+                const { data: duplicates, error: fetchError } = await client
+                    .from('patient_checkins')
+                    .select('id, name')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', '2025-08-06')
+                    .like('id', '%_%');
+                    
+                if (fetchError) throw fetchError;
+                
+                log(`Found ${duplicates.length} entries with underscore IDs`);
+                
+                for (const dup of duplicates) {
+                    log(`Deleting: ${dup.name} (${dup.id})`);
+                    
+                    const { error } = await client
+                        .from('patient_checkins')
+                        .delete()
+                        .eq('id', dup.id);
+                        
+                    if (error) {
+                        log(`  Failed: ${error.message}`, 'error');
+                    } else {
+                        log(`  ✅ Deleted`, 'success');
+                        removeFromLocal(dup.id);
+                    }
+                }
+                
+            } catch (err) {
+                log('ERROR: ' + err.message, 'error');
+            }
+        }
+        
+        function removeFromLocal(id) {
+            try {
+                const key = 'checkins_Birmingham_2025-08-06';
+                const data = localStorage.getItem(key);
+                if (data) {
+                    const patients = JSON.parse(data);
+                    const filtered = patients.filter(p => p.id !== id);
+                    localStorage.setItem(key, JSON.stringify(filtered));
+                    log(`  Removed ${id} from localStorage`, 'success');
+                }
+                
+                // Also check allCheckins
+                const allData = localStorage.getItem('allCheckins');
+                if (allData) {
+                    const all = JSON.parse(allData);
+                    const filtered = all.filter(p => p.id !== id);
+                    localStorage.setItem('allCheckins', JSON.stringify(filtered));
+                }
+            } catch (err) {
+                log(`  Local removal error: ${err.message}`, 'error');
+            }
+        }
+        
+        async function verifyDeletion() {
+            clear();
+            log('Verifying deletion...', 'warning');
+            
+            try {
+                const { data, error } = await client
+                    .from('patient_checkins')
+                    .select('id, name')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', '2025-08-06')
+                    .like('id', '%_%');
+                    
+                if (error) throw error;
+                
+                if (data.length === 0) {
+                    log('✅ SUCCESS! All duplicates have been deleted!', 'success');
+                } else {
+                    log(`❌ FAILED! ${data.length} duplicates still exist:`, 'error');
+                    data.forEach(d => {
+                        log(`  - ${d.name} (${d.id})`, 'error');
+                    });
+                    
+                    log('\nThe database may have constraints preventing deletion.', 'error');
+                    log('Try the SQL approach or contact support.', 'error');
+                }
+                
+            } catch (err) {
+                log('ERROR: ' + err.message, 'error');
+            }
+        }
+        
+        // Auto-check on load
+        setTimeout(checkDuplicates, 500);
+    </script>
+</body>
+</html>

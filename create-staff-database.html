@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Staff Database</title>
+</head>
+<body>
+    <h1>Creating Staff Database...</h1>
+    <div id="status">Initializing...</div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+
+        async function createStaffDatabase() {
+            const statusEl = document.getElementById('status');
+            
+            try {
+                statusEl.textContent = 'Creating staff_users table...';
+                
+                // Try to insert Carl Bailey directly
+                const { data, error } = await supabase
+                    .from('staff_users')
+                    .insert([
+                        {
+                            username: 'cbailey',
+                            password_hash: 'Carl123',
+                            full_name: 'Carl Bailey',
+                            email: 'cbailey@bewelllifestylecenters.com',
+                            role: 'staff',
+                            location: 'all',
+                            active: true
+                        },
+                        {
+                            username: 'scozzetto',
+                            password_hash: '$Silco6$7',
+                            full_name: 'Silvio Cozzetto',
+                            email: 'scozzetto@bewelllifestylecenters.com',
+                            role: 'admin',
+                            location: 'all',
+                            active: true
+                        },
+                        {
+                            username: 'rmoss',
+                            password_hash: 'Rachel123',
+                            full_name: 'R. Moss',
+                            email: 'rmoss@bewelllifestylecenters.com',
+                            role: 'staff',
+                            location: 'all',
+                            active: true
+                        },
+                        {
+                            username: 'bhamfront',
+                            password_hash: '$Be7926570',
+                            full_name: 'Birmingham Front Desk',
+                            email: 'birmingham@bewelllifestylecenters.com',
+                            role: 'admin',
+                            location: 'birmingham',
+                            active: true
+                        }
+                    ])
+                    .select();
+
+                if (error) {
+                    if (error.code === '42P01') {
+                        statusEl.innerHTML = `
+                            <h2>❌ Table doesn't exist!</h2>
+                            <p>The staff_users table needs to be created in Supabase first.</p>
+                            <p><strong>Go to your Supabase dashboard → SQL Editor and run:</strong></p>
+                            <textarea style="width:100%;height:200px;font-family:monospace;">
+CREATE TABLE IF NOT EXISTS staff_users (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    role VARCHAR(50) NOT NULL DEFAULT 'staff',
+    location VARCHAR(100) DEFAULT 'all',
+    active BOOLEAN DEFAULT true,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    last_login TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_staff_users_username ON staff_users(username);
+CREATE INDEX IF NOT EXISTS idx_staff_users_email ON staff_users(email);
+CREATE INDEX IF NOT EXISTS idx_staff_users_active ON staff_users(active);
+
+INSERT INTO staff_users (username, password_hash, full_name, email, role, active) VALUES
+('scozzetto', '$Silco6$7', 'Silvio Cozzetto', 'scozzetto@bewelllifestylecenters.com', 'admin', true),
+('bhamfront', '$Be7926570', 'Birmingham Front Desk', 'birmingham@bewelllifestylecenters.com', 'admin', true),
+('rmoss', 'Rachel123', 'R. Moss', 'rmoss@bewelllifestylecenters.com', 'staff', true),
+('cbailey', 'Carl123', 'Carl Bailey', 'cbailey@bewelllifestylecenters.com', 'staff', true)
+ON CONFLICT (username) DO UPDATE SET
+    password_hash = EXCLUDED.password_hash,
+    full_name = EXCLUDED.full_name,
+    email = EXCLUDED.email,
+    role = EXCLUDED.role,
+    active = EXCLUDED.active,
+    updated_at = NOW();
+
+CREATE OR REPLACE FUNCTION authenticate_staff_user(
+    input_username VARCHAR(50),
+    input_password VARCHAR(255)
+)
+RETURNS TABLE(
+    id UUID,
+    username VARCHAR(50),
+    full_name VARCHAR(255),
+    email VARCHAR(255),
+    role VARCHAR(50),
+    location VARCHAR(100),
+    active BOOLEAN
+) 
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+BEGIN
+    UPDATE staff_users 
+    SET last_login = NOW() 
+    WHERE staff_users.username = input_username 
+      AND staff_users.password_hash = input_password 
+      AND staff_users.active = true;
+    
+    RETURN QUERY
+    SELECT 
+        staff_users.id,
+        staff_users.username,
+        staff_users.full_name,
+        staff_users.email,
+        staff_users.role,
+        staff_users.location,
+        staff_users.active
+    FROM staff_users
+    WHERE staff_users.username = input_username 
+      AND staff_users.password_hash = input_password 
+      AND staff_users.active = true;
+END;
+$$;
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT ON staff_users TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION authenticate_staff_user TO anon, authenticated;
+                            </textarea>
+                            <p><strong>Then Carl Bailey and everyone else will be able to log in!</strong></p>
+                        `;
+                        return;
+                    }
+                    throw error;
+                }
+
+                statusEl.innerHTML = `
+                    <h2>✅ Success!</h2>
+                    <p>Staff database created with ${data.length} users:</p>
+                    <ul>
+                        ${data.map(user => `<li>${user.full_name} (${user.username})</li>`).join('')}
+                    </ul>
+                    <p><strong>Carl Bailey can now log in with: cbailey / Carl123</strong></p>
+                `;
+
+            } catch (error) {
+                statusEl.innerHTML = `
+                    <h2>❌ Error: ${error.message}</h2>
+                    <p>Code: ${error.code}</p>
+                    <pre>${JSON.stringify(error, null, 2)}</pre>
+                `;
+            }
+        }
+
+        // Auto-run when page loads
+        createStaffDatabase();
+    </script>
+</body>
+</html>

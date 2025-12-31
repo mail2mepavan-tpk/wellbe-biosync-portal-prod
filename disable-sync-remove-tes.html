@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Disable Sync & Remove TES</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/bewell-config.js"></script>
+</head>
+<body>
+    <h1>Disable All Sync & Remove TES</h1>
+    <button onclick="disableAndRemove()" style="padding: 20px; font-size: 18px; background: #000; color: white; border: none; border-radius: 5px;">DISABLE SYNC & REMOVE TES</button>
+    <div id="status" style="margin-top: 20px; font-family: monospace; white-space: pre-wrap; background: #f5f5f5; padding: 20px; border-radius: 5px;"></div>
+
+    <script>
+        async function disableAndRemove() {
+            const status = document.getElementById('status');
+            status.innerHTML = '🛑 DISABLING ALL SYNC SYSTEMS...\n\n';
+            
+            // 1. Disable all sync systems
+            status.innerHTML += '1️⃣ STOPPING ALL SYNC INTERVALS:\n';
+            
+            // Stop all intervals
+            for (let i = 1; i < 99999; i++) {
+                clearInterval(i);
+                clearTimeout(i);
+            }
+            status.innerHTML += '✅ Cleared all intervals and timeouts\n';
+            
+            // Disable sync flags
+            localStorage.setItem('syncDisabled', 'true');
+            localStorage.setItem('disableCloudSync', 'true');
+            localStorage.setItem('offlineMode', 'true');
+            window.syncDisabled = true;
+            window.disableCloudSync = true;
+            
+            // Kill sync objects
+            if (window.dropboxSync) {
+                window.dropboxSync.destroy?.();
+                delete window.dropboxSync;
+            }
+            if (window.patientSync) {
+                window.patientSync.destroy?.();
+                delete window.patientSync;
+            }
+            if (window.cloudSync) {
+                window.cloudSync.stopSync?.();
+                delete window.cloudSync;
+            }
+            
+            status.innerHTML += '✅ Disabled all sync systems\n';
+            
+            // 2. Remove TES from everywhere
+            status.innerHTML += '\n2️⃣ REMOVING TES FROM LOCAL STORAGE:\n';
+            
+            const tesId = '1754508846866';
+            const keysProcessed = [];
+            
+            // Get all keys
+            const allKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                allKeys.push(localStorage.key(i));
+            }
+            
+            // Process each key
+            allKeys.forEach(key => {
+                if (key && !key.includes('deleted')) { // Don't process deletion lists
+                    const value = localStorage.getItem(key);
+                    if (value && (value.includes(tesId) || value.toLowerCase().includes('tes'))) {
+                        try {
+                            const data = JSON.parse(value);
+                            if (Array.isArray(data)) {
+                                const originalLength = data.length;
+                                const filtered = data.filter(item => {
+                                    if (typeof item === 'object' && item !== null) {
+                                        const idMatch = String(item.id) === tesId;
+                                        const nameMatch = item.name && item.name.toUpperCase() === 'TES';
+                                        return !idMatch && !nameMatch;
+                                    }
+                                    return String(item) !== tesId;
+                                });
+                                
+                                if (filtered.length < originalLength) {
+                                    localStorage.setItem(key, JSON.stringify(filtered));
+                                    keysProcessed.push(key);
+                                    status.innerHTML += `✅ Removed ${originalLength - filtered.length} TES from ${key}\n`;
+                                }
+                            }
+                        } catch (e) {
+                            // Not JSON, check if it should be removed
+                            if (value === tesId || value === 'TES') {
+                                localStorage.removeItem(key);
+                                keysProcessed.push(key);
+                                status.innerHTML += `✅ Removed key ${key}\n`;
+                            }
+                        }
+                    }
+                }
+            });
+            
+            // 3. Force add to deletion lists
+            status.innerHTML += '\n3️⃣ ADDING TO ALL DELETION LISTS:\n';
+            
+            const deletionLists = [
+                'deletedPatients',
+                'deletedToday',
+                'deleted_today',
+                'deletedCheckins',
+                'permanentlyDeleted'
+            ];
+            
+            deletionLists.forEach(listName => {
+                let list = [];
+                try {
+                    const existing = localStorage.getItem(listName);
+                    if (existing) {
+                        list = JSON.parse(existing);
+                    }
+                } catch (e) {}
+                
+                // Add both ID and object format
+                if (!list.includes(tesId)) {
+                    list.push(tesId);
+                }
+                
+                // Also add as object
+                const tesObj = { id: tesId, name: 'TES', deletedAt: new Date().toISOString() };
+                if (!list.some(item => (typeof item === 'object' && item.id === tesId))) {
+                    list.push(tesObj);
+                }
+                
+                localStorage.setItem(listName, JSON.stringify(list));
+                status.innerHTML += `✅ Added to ${listName}\n`;
+            });
+            
+            // 4. Delete from Supabase with verification
+            status.innerHTML += '\n4️⃣ DELETING FROM SUPABASE:\n';
+            
+            try {
+                const supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                // First, find all TES records
+                const { data: tesRecords, error: findError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .or(`id.eq.${tesId},name.ilike.%tes%`);
+                
+                if (findError) {
+                    status.innerHTML += `❌ Find error: ${findError.message}\n`;
+                } else {
+                    status.innerHTML += `Found ${tesRecords?.length || 0} TES records to delete\n`;
+                    
+                    // Delete each one
+                    for (const record of (tesRecords || [])) {
+                        const { error } = await supabase
+                            .from('patient_checkins')
+                            .delete()
+                            .eq('id', record.id);
+                        
+                        if (error) {
+                            status.innerHTML += `❌ Failed to delete ${record.id}: ${error.message}\n`;
+                        } else {
+                            status.innerHTML += `✅ Deleted ${record.id} - ${record.name}\n`;
+                        }
+                    }
+                }
+                
+                // Verify deletion
+                const { data: checkData, error: checkError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .or(`id.eq.${tesId},name.ilike.%tes%`);
+                
+                if (!checkError && (!checkData || checkData.length === 0)) {
+                    status.innerHTML += '✅ VERIFIED: TES completely removed from Supabase\n';
+                } else {
+                    status.innerHTML += `❌ WARNING: ${checkData?.length || 0} TES records still in Supabase\n`;
+                }
+                
+            } catch (e) {
+                status.innerHTML += `❌ Supabase error: ${e.message}\n`;
+            }
+            
+            // 5. Create a permanent block
+            status.innerHTML += '\n5️⃣ CREATING PERMANENT BLOCK:\n';
+            
+            localStorage.setItem('blockedPatients', JSON.stringify([tesId]));
+            localStorage.setItem('tesBlocked', 'true');
+            localStorage.setItem('tesBlockedAt', new Date().toISOString());
+            
+            status.innerHTML += '✅ Created permanent block for TES\n';
+            
+            // Final instructions
+            status.innerHTML += '\n✅ COMPLETE! SYNC DISABLED & TES REMOVED\n\n';
+            status.innerHTML += '⚠️  CRITICAL NEXT STEPS:\n';
+            status.innerHTML += '1. Close this tab\n';
+            status.innerHTML += '2. Close ALL dashboard tabs\n';
+            status.innerHTML += '3. Press Ctrl+Shift+Delete (Cmd+Shift+Delete on Mac)\n';
+            status.innerHTML += '4. Clear "Cached images and files" for "All time"\n';
+            status.innerHTML += '5. Open dashboard in a NEW INCOGNITO/PRIVATE window\n';
+            status.innerHTML += '\nThe dashboard will run in offline mode without sync.\n';
+        }
+    </script>
+</body>
+</html>

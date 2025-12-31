@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Wallet Lookup</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        
+        .test-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        input {
+            width: 100%;
+            padding: 0.75rem;
+            margin-bottom: 1rem;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+        
+        button {
+            width: 100%;
+            padding: 0.75rem;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 1rem;
+            margin-bottom: 0.5rem;
+        }
+        
+        button:hover {
+            background: #5a5cb8;
+        }
+        
+        .result {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .result.success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #10b981;
+        }
+        
+        .result.error {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #ef4444;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Wallet Lookup</h1>
+    
+    <div class="test-card">
+        <h2>Find Wallet by Card Number</h2>
+        <input type="text" id="cardNumber" placeholder="Enter card number">
+        <button onclick="findWalletByNumber()">Find Wallet</button>
+        <div id="walletResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Find Your Wallet</h2>
+        <input type="text" id="nameSearch" placeholder="Enter your name" value="Silvio">
+        <button onclick="findYourWallet()">Find My Wallet</button>
+        <div id="yourWalletResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Check Wallet Tables</h2>
+        <button onclick="checkWalletTables()">Check All Wallet Tables</button>
+        <div id="tableResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <script>
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function findWalletByNumber() {
+            const cardNumber = document.getElementById('cardNumber').value.trim();
+            const resultDiv = document.getElementById('walletResult');
+            resultDiv.style.display = 'block';
+            
+            if (!cardNumber) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Please enter a card number';
+                return;
+            }
+            
+            try {
+                // Try to find wallet account
+                const { data: wallet, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('*')
+                    .eq('wallet_number', cardNumber)
+                    .single();
+                
+                if (error) {
+                    resultDiv.className = 'result error';
+                    resultDiv.textContent = 'Error: ' + error.message + '\n\nNo wallet found with that number';
+                    return;
+                }
+                
+                if (wallet) {
+                    resultDiv.className = 'result success';
+                    resultDiv.textContent = 'Found wallet!\n\n' + JSON.stringify(wallet, null, 2);
+                    
+                    // Also check if there's a patient
+                    const { data: patient } = await supabase
+                        .from('master_patients')
+                        .select('id, first_name, last_name')
+                        .eq('id', wallet.patient_id)
+                        .single();
+                    
+                    if (patient) {
+                        resultDiv.textContent += '\n\nPatient: ' + JSON.stringify(patient, null, 2);
+                    }
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+        
+        async function findYourWallet() {
+            const name = document.getElementById('nameSearch').value.trim();
+            const resultDiv = document.getElementById('yourWalletResult');
+            resultDiv.style.display = 'block';
+            
+            try {
+                // Search patients
+                const { data: patients } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name')
+                    .or('first_name.ilike.%' + name + '%,last_name.ilike.%' + name + '%')
+                    .limit(5);
+                
+                if (!patients || patients.length === 0) {
+                    resultDiv.className = 'result error';
+                    resultDiv.textContent = 'No patients found';
+                    return;
+                }
+                
+                let results = 'Found patients:\n\n';
+                
+                for (const patient of patients) {
+                    results += patient.first_name + ' ' + patient.last_name + ' (ID: ' + patient.id + ')\n';
+                    
+                    // Get wallet
+                    const { data: wallet } = await supabase
+                        .from('wallet_accounts')
+                        .select('wallet_number, wallet_status, created_at')
+                        .eq('patient_id', patient.id)
+                        .single();
+                    
+                    if (wallet) {
+                        results += '  Card: ' + wallet.wallet_number + ' (' + wallet.wallet_status + ')\n';
+                        results += '  Created: ' + new Date(wallet.created_at).toLocaleDateString() + '\n';
+                    } else {
+                        results += '  No wallet found\n';
+                    }
+                    results += '\n';
+                }
+                
+                resultDiv.className = 'result success';
+                resultDiv.textContent = results;
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+        
+        async function checkWalletTables() {
+            const resultDiv = document.getElementById('tableResult');
+            resultDiv.style.display = 'block';
+            
+            try {
+                let results = 'Wallet Tables Check:\n\n';
+                
+                // Check wallet_accounts
+                const { count: accountCount } = await supabase
+                    .from('wallet_accounts')
+                    .select('*', { count: 'exact', head: true });
+                results += 'wallet_accounts: ' + accountCount + ' records\n';
+                
+                // Get sample wallet
+                const { data: sampleWallet } = await supabase
+                    .from('wallet_accounts')
+                    .select('*')
+                    .limit(1)
+                    .single();
+                
+                if (sampleWallet) {
+                    results += '\nSample wallet structure:\n';
+                    results += 'Columns: ' + Object.keys(sampleWallet).join(', ') + '\n';
+                }
+                
+                // Check for wallet_balances
+                try {
+                    const { count: balanceCount } = await supabase
+                        .from('wallet_balances')
+                        .select('*', { count: 'exact', head: true });
+                    results += '\nwallet_balances: ' + balanceCount + ' records\n';
+                } catch (e) {
+                    results += '\nwallet_balances: Table not found or error\n';
+                }
+                
+                // Check for patient_wallet_summary
+                try {
+                    const { count: summaryCount } = await supabase
+                        .from('patient_wallet_summary')
+                        .select('*', { count: 'exact', head: true });
+                    results += '\npatient_wallet_summary: ' + summaryCount + ' records\n';
+                } catch (e) {
+                    results += '\npatient_wallet_summary: Table not found or error\n';
+                }
+                
+                resultDiv.className = 'result success';
+                resultDiv.textContent = results;
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Email Composer Diagnostics</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #6B46C1; }
+        .diagnostic {
+            background: #f8f9fa;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 4px;
+            border: 1px solid #dee2e6;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #553C9A; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Email Composer Diagnostics</h1>
+        
+        <div class="diagnostic">
+            <h3>URL Parameters</h3>
+            <pre id="url-params"></pre>
+        </div>
+        
+        <button onclick="testPatientLookup()">Test Patient Lookup</button>
+        <button onclick="testLabLookup()">Test Lab Lookup</button>
+        <button onclick="testBothFormats()">Test Both ID Formats</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Get URL parameters
+        const urlParams = new URLSearchParams(window.location.search);
+        const patientId = urlParams.get('patientId');
+        const drBioId = urlParams.get('drBioId');
+        
+        // Display URL parameters
+        document.getElementById('url-params').textContent = JSON.stringify({
+            patientId: patientId,
+            drBioId: drBioId,
+            patientIdLength: patientId ? patientId.length : 0,
+            patientIdFormat: patientId ? (patientId.includes('-') ? 'GUID' : 'BeWell') : 'none'
+        }, null, 2);
+        
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+        
+        async function testPatientLookup() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="diagnostic info">Testing patient lookup...</div>';
+            
+            try {
+                // Try direct lookup
+                const { data: patient1, error: error1 } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('id', patientId)
+                    .single();
+                
+                let html = '<div class="diagnostic">';
+                html += '<h3>Direct ID Lookup</h3>';
+                if (error1) {
+                    html += `<div class="error">Error: ${error1.message}</div>`;
+                } else if (patient1) {
+                    html += `<div class="success">Found patient: ${patient1.first_name} ${patient1.last_name}</div>`;
+                    html += `<pre>${JSON.stringify(patient1, null, 2)}</pre>`;
+                } else {
+                    html += '<div class="error">No patient found with this ID</div>';
+                }
+                html += '</div>';
+                
+                // Try searching by partial match
+                const { data: patients, error: error2 } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email')
+                    .or(`id.eq.${patientId},legacy_customer_id.eq.${patientId}`)
+                    .limit(5);
+                
+                html += '<div class="diagnostic">';
+                html += '<h3>Search by ID or Legacy ID</h3>';
+                if (error2) {
+                    html += `<div class="error">Error: ${error2.message}</div>`;
+                } else if (patients && patients.length > 0) {
+                    html += `<div class="success">Found ${patients.length} patient(s)</div>`;
+                    html += `<pre>${JSON.stringify(patients, null, 2)}</pre>`;
+                } else {
+                    html += '<div class="error">No patients found</div>';
+                }
+                html += '</div>';
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="diagnostic error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function testLabLookup() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="diagnostic info">Testing lab lookup...</div>';
+            
+            try {
+                // Try to find the lab
+                const { data: lab, error } = await supabase
+                    .from('master_patient_labs')
+                    .select('*')
+                    .eq('dr_bio_session_id', drBioId)
+                    .single();
+                
+                let html = '<div class="diagnostic">';
+                html += '<h3>Dr. Bio Lab Lookup</h3>';
+                if (error) {
+                    html += `<div class="error">Error: ${error.message}</div>`;
+                } else if (lab) {
+                    html += `<div class="success">Found lab for patient: ${lab.patient_id}</div>`;
+                    html += `<pre>${JSON.stringify(lab, null, 2)}</pre>`;
+                    
+                    // Now try to get the patient using the patient_id from the lab
+                    if (lab.patient_id) {
+                        const { data: patient, error: patientError } = await supabase
+                            .from('master_patients')
+                            .select('*')
+                            .eq('id', lab.patient_id)
+                            .single();
+                        
+                        html += '<div class="diagnostic">';
+                        html += '<h3>Patient from Lab</h3>';
+                        if (patientError) {
+                            html += `<div class="error">Error: ${patientError.message}</div>`;
+                        } else if (patient) {
+                            html += `<div class="success">Found patient: ${patient.first_name} ${patient.last_name}</div>`;
+                            html += `<pre>${JSON.stringify(patient, null, 2)}</pre>`;
+                        }
+                        html += '</div>';
+                    }
+                } else {
+                    html += '<div class="error">No lab found with this Dr. Bio session ID</div>';
+                }
+                html += '</div>';
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="diagnostic error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function testBothFormats() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="diagnostic info">Testing both ID formats...</div>';
+            
+            // List some patients to see the ID format
+            try {
+                const { data: samplePatients, error } = await supabase
+                    .from('master_patients')
+                    .select('id, legacy_customer_id, first_name, last_name')
+                    .limit(10);
+                
+                let html = '<div class="diagnostic">';
+                html += '<h3>Sample Patient IDs</h3>';
+                if (error) {
+                    html += `<div class="error">Error: ${error.message}</div>`;
+                } else if (samplePatients) {
+                    html += '<p>Showing ID formats in the database:</p>';
+                    html += `<pre>${JSON.stringify(samplePatients, null, 2)}</pre>`;
+                }
+                html += '</div>';
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="diagnostic error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        // Auto-run patient lookup on load
+        window.addEventListener('load', () => {
+            if (patientId) {
+                testPatientLookup();
+            }
+        });
+    </script>
+</body>
+</html>

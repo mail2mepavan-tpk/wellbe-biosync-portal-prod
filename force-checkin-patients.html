@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Force Check-In Patients</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f0f0f0;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            cursor: pointer;
+            border-radius: 5px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .patient-btn {
+            background: #2196F3;
+        }
+        .patient-btn:hover {
+            background: #1976D2;
+        }
+        input, select {
+            padding: 10px;
+            margin: 5px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        .form-group {
+            margin: 15px 0;
+        }
+        label {
+            display: inline-block;
+            width: 120px;
+            font-weight: bold;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            color: #4CAF50;
+            font-weight: bold;
+        }
+        .error {
+            color: #f44336;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Force Check-In Patients</h1>
+        <p>Use this tool to manually check in patients who are being blocked.</p>
+        
+        <div class="form-group">
+            <button class="patient-btn" onclick="checkinJessicaa()">Check In Jessicaa Christi</button>
+            <button class="patient-btn" onclick="checkinTess()">Check In Tess</button>
+        </div>
+        
+        <h3>Or Check In Custom Patient:</h3>
+        <div class="form-group">
+            <label>Name:</label>
+            <input type="text" id="patientName" placeholder="Patient Name">
+        </div>
+        <div class="form-group">
+            <label>Phone:</label>
+            <input type="text" id="patientPhone" placeholder="123-456-7890">
+        </div>
+        <div class="form-group">
+            <label>Location:</label>
+            <select id="location">
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Service:</label>
+            <select id="service">
+                <option value="Chiropractic">Chiropractic</option>
+                <option value="IV Therapy">IV Therapy</option>
+                <option value="Massage">Massage</option>
+                <option value="Colon Hydrotherapy">Colon Hydrotherapy</option>
+                <option value="Peptide Consult">Peptide Consult</option>
+                <option value="The Kitchen">The Kitchen</option>
+                <option value="Consultation">Consultation</option>
+                <option value="Other">Other</option>
+            </select>
+        </div>
+        <button onclick="checkinCustom()">Check In Custom Patient</button>
+        
+        <div id="output"></div>
+        
+        <h3>Quick Actions:</h3>
+        <button onclick="clearAllBlocks()">Clear All Blocked Lists</button>
+        <button onclick="viewCurrentPatients()">View Current Check-Ins</button>
+    </div>
+
+    <script>
+        function log(msg, isError = false) {
+            const output = document.getElementById('output');
+            const className = isError ? 'error' : 'success';
+            output.innerHTML += `<pre class="${className}">${new Date().toTimeString().split(' ')[0]} - ${msg}</pre>`;
+            console.log(msg);
+        }
+
+        function createCheckin(name, phone, location, service) {
+            const now = new Date();
+            return {
+                id: Date.now().toString(),
+                name: name,
+                patient_name: name,
+                phone: phone,
+                firstVisit: false,
+                reason: service,
+                subReason: '',
+                dateIn: now.toISOString().split('T')[0],
+                date_in: now.toISOString().split('T')[0],
+                timeIn: now.toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                check_in_time: now.toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                source: 'Manual',
+                location: location,
+                status: 'waiting',
+                timestamp: now.toISOString(),
+                ackTime: '',
+                ackBy: '',
+                outTime: '',
+                outBy: '',
+                comment: 'Manually added via force check-in tool'
+            };
+        }
+
+        function saveCheckin(checkinData) {
+            try {
+                // First, clear any blocks
+                clearBlocksForPatient(checkinData.name);
+                
+                // Save to today's checkins
+                const todayKey = `checkins_${new Date().toDateString()}`;
+                const todayCheckins = JSON.parse(localStorage.getItem(todayKey) || '[]');
+                todayCheckins.push(checkinData);
+                localStorage.setItem(todayKey, JSON.stringify(todayCheckins));
+                
+                // Also save to allCheckins
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                allCheckins.push(checkinData);
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                
+                // Save to location-specific key
+                const locationKey = `checkins_${checkinData.location}_${new Date().toDateString()}`;
+                const locationCheckins = JSON.parse(localStorage.getItem(locationKey) || '[]');
+                locationCheckins.push(checkinData);
+                localStorage.setItem(locationKey, JSON.stringify(locationCheckins));
+                
+                log(`✅ Successfully checked in ${checkinData.name} at ${checkinData.location}`);
+                log(`ID: ${checkinData.id}`);
+                log(`Time: ${checkinData.timeIn}`);
+                log(`Service: ${checkinData.reason}`);
+                
+                return true;
+            } catch (error) {
+                log(`❌ Error: ${error.message}`, true);
+                return false;
+            }
+        }
+
+        function clearBlocksForPatient(name) {
+            const upperName = name.toUpperCase();
+            const blockLists = [
+                'deletedPatients',
+                'deletedToday',
+                'blockedPatients',
+                'permanentlyBlockedIds',
+                'deletedTodayData'
+            ];
+            
+            blockLists.forEach(listName => {
+                try {
+                    const list = JSON.parse(localStorage.getItem(listName) || '[]');
+                    const filtered = list.filter(item => {
+                        if (typeof item === 'string') {
+                            return !item.toUpperCase().includes(upperName);
+                        } else if (item && typeof item === 'object') {
+                            const itemName = (item.name || item.patient_name || '').toUpperCase();
+                            return !itemName.includes(upperName);
+                        }
+                        return true;
+                    });
+                    
+                    if (filtered.length < list.length) {
+                        localStorage.setItem(listName, JSON.stringify(filtered));
+                        log(`Cleared ${name} from ${listName}`);
+                    }
+                } catch (e) {}
+            });
+        }
+
+        function checkinJessicaa() {
+            const checkin = createCheckin(
+                'Jessicaa Christi',
+                '248-555-0101',
+                'Birmingham',
+                'Chiropractic'
+            );
+            if (saveCheckin(checkin)) {
+                alert('Jessicaa Christi has been checked in successfully!');
+            }
+        }
+
+        function checkinTess() {
+            const checkin = createCheckin(
+                'Tess',
+                '248-555-0102',
+                'Birmingham',
+                'Consultation'
+            );
+            if (saveCheckin(checkin)) {
+                alert('Tess has been checked in successfully!');
+            }
+        }
+
+        function checkinCustom() {
+            const name = document.getElementById('patientName').value.trim();
+            const phone = document.getElementById('patientPhone').value.trim();
+            const location = document.getElementById('location').value;
+            const service = document.getElementById('service').value;
+            
+            if (!name) {
+                alert('Please enter a patient name');
+                return;
+            }
+            
+            const checkin = createCheckin(name, phone || '000-000-0000', location, service);
+            if (saveCheckin(checkin)) {
+                alert(`${name} has been checked in successfully!`);
+                // Clear form
+                document.getElementById('patientName').value = '';
+                document.getElementById('patientPhone').value = '';
+            }
+        }
+
+        function clearAllBlocks() {
+            if (!confirm('This will clear ALL blocked patient lists. Continue?')) {
+                return;
+            }
+            
+            const lists = [
+                'deletedPatients',
+                'deletedToday',
+                'blockedPatients',
+                'permanentlyBlockedIds',
+                'deletedTodayData'
+            ];
+            
+            lists.forEach(listName => {
+                localStorage.removeItem(listName);
+                log(`Cleared ${listName}`);
+            });
+            
+            log('✅ All blocked lists cleared!');
+        }
+
+        function viewCurrentPatients() {
+            const todayKey = `checkins_${new Date().toDateString()}`;
+            const todayCheckins = JSON.parse(localStorage.getItem(todayKey) || '[]');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            log(`\nToday's Check-ins (${todayCheckins.length}):`);
+            todayCheckins.forEach(p => {
+                log(`  - ${p.name} (${p.location}) - ${p.status}`);
+            });
+            
+            log(`\nAll Check-ins (${allCheckins.length} total)`);
+        }
+    </script>
+</body>
+</html>

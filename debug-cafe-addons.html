@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug Café Add-ons & Modifiers</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .debug { background: #f0f0f0; padding: 15px; margin: 10px 0; border-radius: 5px; font-family: monospace; white-space: pre-wrap; }
+        .error { color: red; }
+        .success { color: green; }
+        .warning { color: orange; }
+        button { padding: 10px 20px; background: #0066cc; color: white; border: none; border-radius: 5px; cursor: pointer; margin: 5px; }
+        button:hover { background: #0052a3; }
+        select { padding: 8px; margin: 5px; }
+    </style>
+</head>
+<body>
+    <h1>Debug Café Add-ons & Modifiers System</h1>
+    
+    <div>
+        <label>Location: </label>
+        <select id="locationSelect">
+            <option value="">Select Location...</option>
+            <option value="BIRMINGHAM">Birmingham</option>
+            <option value="BERKLEY">Berkley</option>
+            <option value="UWM">UWM Campus</option>
+        </select>
+        <button onclick="debugCatalog()">🔍 Debug Catalog Data</button>
+        <button onclick="debugModifiers()">🔍 Debug Modifiers Database</button>
+        <button onclick="debugAliveSmootie()">🔍 Debug "Alive Smoothie" Specifically</button>
+    </div>
+    
+    <div id="results"></div>
+
+    <script>
+        async function debugCatalog() {
+            const results = document.getElementById('results');
+            const location = document.getElementById('locationSelect').value;
+            
+            if (!location) {
+                results.innerHTML = '<div class="error">Please select a location first</div>';
+                return;
+            }
+            
+            results.innerHTML = '<div>🔄 Loading catalog data...</div>';
+            
+            try {
+                const response = await fetch(`/.netlify/functions/cafe-catalog?location=${location}`);
+                if (!response.ok) throw new Error(`API error: ${response.status}`);
+                
+                const data = await response.json();
+                
+                results.innerHTML = `
+                    <div class="debug"><strong>Catalog Structure:</strong>
+Location: ${data.location}
+Categories: ${data.categories?.length || 0}
+Items: ${data.all_items?.length || 0}
+
+<strong>Sample Items with Modifiers:</strong></div>
+                `;
+                
+                // Show items that have modifiers
+                const itemsWithModifiers = data.all_items?.filter(item => 
+                    item.modifier_groups && Object.keys(item.modifier_groups).length > 0
+                ) || [];
+                
+                results.innerHTML += `<div class="success">Items with modifiers: ${itemsWithModifiers.length}</div>`;
+                
+                itemsWithModifiers.slice(0, 5).forEach(item => {
+                    results.innerHTML += `
+                        <div class="debug">Item: ${item.name}
+Modifier Groups: ${Object.keys(item.modifier_groups).join(', ')}
+Total Modifiers: ${Object.values(item.modifier_groups).flat().length}</div>
+                    `;
+                });
+                
+                // Check for Alive Smoothie specifically
+                const aliveSmootie = data.all_items?.find(item => 
+                    item.name.toLowerCase().includes('alive')
+                );
+                
+                if (aliveSmootie) {
+                    results.innerHTML += `
+                        <div class="warning"><strong>ALIVE SMOOTHIE FOUND:</strong>
+Name: ${aliveSmootie.name}
+ID: ${aliveSmootie.id}
+SKU: ${aliveSmootie.sku}
+Modifier Groups: ${JSON.stringify(aliveSmootie.modifier_groups, null, 2)}</div>
+                    `;
+                } else {
+                    results.innerHTML += `<div class="error">❌ Alive Smoothie not found in catalog</div>`;
+                }
+                
+            } catch (error) {
+                results.innerHTML += `<div class="error">❌ Error: ${error.message}</div>`;
+                console.error('Debug error:', error);
+            }
+        }
+        
+        async function debugModifiers() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div>🔄 Checking modifiers database...</div>';
+            
+            try {
+                // This would need a separate function to query the database directly
+                results.innerHTML += `
+                    <div class="warning">⚠️ Direct database access needed
+To check modifiers in database, we need to:
+1. Query cafe_modifiers table for active modifiers
+2. Query cafe_item_modifiers for item-modifier relationships
+3. Check if modifiers are properly linked to smoothie items
+
+This requires backend access or a dedicated debug endpoint.</div>
+                `;
+                
+            } catch (error) {
+                results.innerHTML += `<div class="error">❌ Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function debugAliveSmootie() {
+            const results = document.getElementById('results');
+            const location = document.getElementById('locationSelect').value;
+            
+            if (!location) {
+                results.innerHTML = '<div class="error">Please select a location first</div>';
+                return;
+            }
+            
+            results.innerHTML = '<div>🔄 Debugging Alive Smoothie specifically...</div>';
+            
+            try {
+                const response = await fetch(`/.netlify/functions/cafe-catalog?location=${location}`);
+                if (!response.ok) throw new Error(`API error: ${response.status}`);
+                
+                const data = await response.json();
+                
+                // Find all smoothies
+                const smoothies = data.all_items?.filter(item => 
+                    item.name.toLowerCase().includes('smoothie')
+                ) || [];
+                
+                results.innerHTML = `<div class="debug">Found ${smoothies.length} smoothie items:</div>`;
+                
+                smoothies.forEach(smoothie => {
+                    const hasModifiers = smoothie.modifier_groups && Object.keys(smoothie.modifier_groups).length > 0;
+                    const modifierCount = hasModifiers ? Object.values(smoothie.modifier_groups).flat().length : 0;
+                    
+                    results.innerHTML += `
+                        <div class="debug">📋 ${smoothie.name}
+   ID: ${smoothie.id}
+   SKU: ${smoothie.sku}
+   Price: $${(smoothie.price_cents / 100).toFixed(2)}
+   Has Modifiers: ${hasModifiers ? '✅ YES' : '❌ NO'}
+   Modifier Count: ${modifierCount}
+   ${hasModifiers ? 'Groups: ' + Object.keys(smoothie.modifier_groups).join(', ') : ''}
+</div>
+                    `;
+                    
+                    if (smoothie.name.toLowerCase().includes('alive')) {
+                        results.innerHTML += `
+                            <div class="warning"><strong>🎯 ALIVE SMOOTHIE DETAILED DATA:</strong>
+${JSON.stringify(smoothie, null, 2)}</div>
+                        `;
+                    }
+                });
+                
+            } catch (error) {
+                results.innerHTML += `<div class="error">❌ Error: ${error.message}</div>`;
+                console.error('Debug error:', error);
+            }
+        }
+    </script>
+</body>
+</html>

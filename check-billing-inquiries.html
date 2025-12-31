@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Billing Inquiries Database</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h2 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+        .success {
+            color: #10b981;
+        }
+        .error {
+            color: #ef4444;
+        }
+        pre {
+            background: #f3f4f6;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #5936A1;
+        }
+    </style>
+</head>
+<body>
+    <h1>Billing Inquiries Database Check</h1>
+    
+    <div class="section">
+        <h2>1. Check if billing_inquiries table exists</h2>
+        <div id="table-check"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Query billing inquiries</h2>
+        <div id="query-check"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Test join with master_patients</h2>
+        <div id="join-check"></div>
+    </div>
+    
+    <div class="section">
+        <h2>4. Create sample inquiry</h2>
+        <button onclick="createSampleInquiry()">Create Sample Inquiry</button>
+        <div id="create-result"></div>
+    </div>
+
+    <script src="config.js"></script>
+    <script>
+        const supabaseUrl = window.BeWellConfig.api.supabase.url;
+        const supabaseKey = window.BeWellConfig.api.supabase.anonKey;
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+        
+        async function checkTable() {
+            const div = document.getElementById('table-check');
+            try {
+                const { data, error } = await supabase
+                    .from('billing_inquiries')
+                    .select('*')
+                    .limit(1);
+                
+                if (error) {
+                    div.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                    if (error.message.includes('relation') && error.message.includes('does not exist')) {
+                        div.innerHTML += `<p>The billing_inquiries table does not exist. Run the SQL script to create it.</p>`;
+                    }
+                } else {
+                    div.innerHTML = `<p class="success">✓ Table exists!</p>`;
+                }
+            } catch (e) {
+                div.innerHTML = `<p class="error">Exception: ${e.message}</p>`;
+            }
+        }
+        
+        async function queryInquiries() {
+            const div = document.getElementById('query-check');
+            try {
+                const { data, error } = await supabase
+                    .from('billing_inquiries')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) {
+                    div.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                } else {
+                    div.innerHTML = `<p class="success">✓ Found ${data.length} inquiries</p>`;
+                    if (data.length > 0) {
+                        div.innerHTML += `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                    }
+                }
+            } catch (e) {
+                div.innerHTML = `<p class="error">Exception: ${e.message}</p>`;
+            }
+        }
+        
+        async function testJoin() {
+            const div = document.getElementById('join-check');
+            try {
+                // Test different join syntaxes
+                const tests = [
+                    {
+                        name: 'Left join (parentheses)',
+                        query: `*,master_patients(first_name,last_name,email,phone)`
+                    },
+                    {
+                        name: 'Inner join (!inner)',
+                        query: `*,master_patients!inner(first_name,last_name,email,phone)`
+                    },
+                    {
+                        name: 'Simple query (no join)',
+                        query: '*'
+                    }
+                ];
+                
+                for (const test of tests) {
+                    const { data, error } = await supabase
+                        .from('billing_inquiries')
+                        .select(test.query)
+                        .limit(1);
+                    
+                    if (error) {
+                        div.innerHTML += `<p><strong>${test.name}:</strong> <span class="error">Failed - ${error.message}</span></p>`;
+                    } else {
+                        div.innerHTML += `<p><strong>${test.name}:</strong> <span class="success">✓ Success</span></p>`;
+                        if (data.length > 0) {
+                            div.innerHTML += `<pre>${JSON.stringify(data[0], null, 2)}</pre>`;
+                        }
+                    }
+                }
+            } catch (e) {
+                div.innerHTML = `<p class="error">Exception: ${e.message}</p>`;
+            }
+        }
+        
+        async function createSampleInquiry() {
+            const div = document.getElementById('create-result');
+            try {
+                // First find a patient
+                const { data: patients, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .limit(1);
+                
+                if (patientError || !patients || patients.length === 0) {
+                    div.innerHTML = `<p class="error">No patients found to create inquiry for</p>`;
+                    return;
+                }
+                
+                const patient = patients[0];
+                
+                // Create inquiry
+                const { data, error } = await supabase
+                    .from('billing_inquiries')
+                    .insert([{
+                        patient_id: patient.id,
+                        note: 'Test billing inquiry created by diagnostic tool',
+                        created_by: 'System Test',
+                        status: 'incomplete'
+                    }])
+                    .select();
+                
+                if (error) {
+                    div.innerHTML = `<p class="error">Error creating inquiry: ${error.message}</p>`;
+                } else {
+                    div.innerHTML = `<p class="success">✓ Created inquiry for ${patient.first_name} ${patient.last_name}</p>`;
+                    div.innerHTML += `<pre>${JSON.stringify(data[0], null, 2)}</pre>`;
+                }
+            } catch (e) {
+                div.innerHTML = `<p class="error">Exception: ${e.message}</p>`;
+            }
+        }
+        
+        // Run all checks on load
+        window.addEventListener('DOMContentLoaded', async () => {
+            await checkTable();
+            await queryInquiries();
+            await testJoin();
+        });
+    </script>
+</body>
+</html>

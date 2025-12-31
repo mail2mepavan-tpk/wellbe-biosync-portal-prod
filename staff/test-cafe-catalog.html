@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Cafe Catalog Loading</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .test-section {
+            background: #f5f5f5;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        .result {
+            background: white;
+            padding: 15px;
+            margin-top: 15px;
+            border-radius: 5px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .error {
+            background: #fee2e2;
+            color: #dc2626;
+        }
+        .success {
+            background: #d1fae5;
+            color: #065f46;
+        }
+        .loading {
+            color: #6b7280;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Cafe Catalog Loading</h1>
+    
+    <div class="test-section">
+        <h2>1. Test Netlify Function</h2>
+        <p>This tests if the cafe-catalog function is responding</p>
+        <button onclick="testNetlifyFunction('BRM')">Test Birmingham</button>
+        <button onclick="testNetlifyFunction('BRK')">Test Berkley</button>
+        <button onclick="testNetlifyFunction('UWM')">Test UWM</button>
+        <div id="netlifyResult" class="result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>2. Test Direct Supabase Query</h2>
+        <p>This tests if we can query the database directly</p>
+        <button onclick="testSupabaseDirectly()">Test Supabase Connection</button>
+        <div id="supabaseResult" class="result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>3. Check Cafe Items</h2>
+        <p>This checks if there are items in the database</p>
+        <button onclick="checkCafeItems()">Check Cafe Items</button>
+        <div id="itemsResult" class="result"></div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        async function testNetlifyFunction(location) {
+            const resultDiv = document.getElementById('netlifyResult');
+            resultDiv.className = 'result loading';
+            resultDiv.textContent = 'Loading catalog for ' + location + '...';
+            
+            try {
+                const response = await fetch(`/.netlify/functions/cafe-catalog?location=${location}`);
+                const data = await response.json();
+                
+                if (response.ok) {
+                    resultDiv.className = 'result success';
+                    resultDiv.textContent = 'Success! Response:\n\n' + JSON.stringify(data, null, 2);
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.textContent = `Error ${response.status}: ${data.error || 'Unknown error'}`;
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Network error: ' + error.message + '\n\nThis might mean the function is not deployed or has a runtime error.';
+            }
+        }
+        
+        async function testSupabaseDirectly() {
+            const resultDiv = document.getElementById('supabaseResult');
+            resultDiv.className = 'result loading';
+            resultDiv.textContent = 'Testing Supabase connection...';
+            
+            try {
+                // Test 1: Check locations
+                const { data: locations, error: locError } = await supabase
+                    .from('cafe_locations')
+                    .select('*');
+                
+                if (locError) throw locError;
+                
+                // Test 2: Check categories
+                const { data: categories, error: catError } = await supabase
+                    .from('cafe_categories')
+                    .select('*')
+                    .limit(5);
+                
+                if (catError) throw catError;
+                
+                resultDiv.className = 'result success';
+                resultDiv.textContent = `Supabase connection successful!\n\nLocations found: ${locations.length}\n${JSON.stringify(locations, null, 2)}\n\nSample categories: ${categories.length}\n${JSON.stringify(categories, null, 2)}`;
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Supabase error: ' + error.message;
+            }
+        }
+        
+        async function checkCafeItems() {
+            const resultDiv = document.getElementById('itemsResult');
+            resultDiv.className = 'result loading';
+            resultDiv.textContent = 'Checking cafe items...';
+            
+            try {
+                // Get items with location info
+                const { data: items, error } = await supabase
+                    .from('cafe_items')
+                    .select(`
+                        *,
+                        cafe_item_locations!inner(
+                            location_id,
+                            price_cents,
+                            is_available
+                        )
+                    `)
+                    .eq('is_active', true)
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                // Get total count
+                const { count } = await supabase
+                    .from('cafe_items')
+                    .select('*', { count: 'exact', head: true });
+                
+                resultDiv.className = 'result success';
+                resultDiv.textContent = `Found ${count} total items in database.\n\nActive items with locations: ${items.length}\n\n${JSON.stringify(items, null, 2)}`;
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error checking items: ' + error.message;
+            }
+        }
+    </script>
+</body>
+</html>

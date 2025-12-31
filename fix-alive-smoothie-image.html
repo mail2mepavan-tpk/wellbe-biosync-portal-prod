@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Alive Smoothie Image - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 2rem;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .btn {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            margin: 0.5rem;
+        }
+        .btn:hover {
+            background: #5936A1;
+        }
+        .success {
+            background: #28a745;
+            color: white;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 1rem 0;
+        }
+        .error {
+            background: #dc3545;
+            color: white;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 1rem 0;
+        }
+        .info {
+            background: #17a2b8;
+            color: white;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 1rem 0;
+        }
+        textarea {
+            width: 100%;
+            height: 100px;
+            padding: 0.5rem;
+            border: 2px solid #e9ecef;
+            border-radius: 4px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🍃 Fix Alive Smoothie Image</h1>
+        <p>This tool will help fix the missing image for the "Alive Smoothie" in the cafe POS system.</p>
+        
+        <div id="status"></div>
+        
+        <h3>Step 1: Check Current Status</h3>
+        <button class="btn" onclick="checkDatabase()">Check Database</button>
+        
+        <h3>Step 2: Update Image URL</h3>
+        <label for="imageUrl">Image URL for Alive Smoothie:</label>
+        <textarea id="imageUrl" placeholder="Paste the image URL here (base64 or HTTP URL)"></textarea>
+        <button class="btn" onclick="updateImage()">Update Image</button>
+        
+        <h3>Step 3: Test POS</h3>
+        <button class="btn" onclick="testPOS()">Test POS Display</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        async function checkDatabase() {
+            const status = document.getElementById('status');
+            status.innerHTML = '<div class="info">Checking database...</div>';
+            
+            try {
+                // Check Birmingham location first
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=BIRMINGHAM');
+                if (!response.ok) throw new Error('Failed to load catalog');
+                
+                const data = await response.json();
+                const aliveItem = data.all_items.find(item => 
+                    item.name.toLowerCase().includes('alive') && 
+                    item.name.toLowerCase().includes('smoothie')
+                );
+                
+                if (aliveItem) {
+                    status.innerHTML = `
+                        <div class="success">
+                            <h4>Found Alive Smoothie in Database!</h4>
+                            <p><strong>ID:</strong> ${aliveItem.id}</p>
+                            <p><strong>Name:</strong> ${aliveItem.name}</p>
+                            <p><strong>Price:</strong> $${(aliveItem.price_cents / 100).toFixed(2)}</p>
+                            <p><strong>Current Image URL:</strong> ${aliveItem.image_url || 'None'}</p>
+                            <p><strong>Available:</strong> ${aliveItem.is_available ? 'Yes' : 'No'}</p>
+                        </div>
+                    `;
+                    
+                    // Store the item ID for updating
+                    window.aliveItemId = aliveItem.id;
+                    
+                } else {
+                    status.innerHTML = `
+                        <div class="error">
+                            <h4>Alive Smoothie Not Found</h4>
+                            <p>Could not find an item named "Alive Smoothie" in the Birmingham catalog.</p>
+                            <p>Found ${data.all_items.length} total items.</p>
+                        </div>
+                    `;
+                }
+                
+            } catch (error) {
+                status.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function updateImage() {
+            const imageUrl = document.getElementById('imageUrl').value.trim();
+            const results = document.getElementById('results');
+            
+            if (!imageUrl) {
+                results.innerHTML = '<div class="error">Please enter an image URL</div>';
+                return;
+            }
+            
+            if (!window.aliveItemId) {
+                results.innerHTML = '<div class="error">Please check database first to find the item</div>';
+                return;
+            }
+            
+            results.innerHTML = '<div class="info">Updating image...</div>';
+            
+            try {
+                // Use the new cafe-item-save endpoint
+                const response = await fetch('/.netlify/functions/cafe-item-save', {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        id: window.aliveItemId,
+                        name: 'Alive Smoothie',
+                        price_cents: 1170, // $11.70 as shown in the screenshot
+                        image_url: imageUrl,
+                        locations: ['BIRMINGHAM', 'BERKLEY', 'UWM'],
+                        description: 'Banana, spinach, almond butter, chlorella, spirulina, almond milk',
+                        category: 'Smoothies'
+                    })
+                });
+                
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.error || `HTTP ${response.status}`);
+                }
+                
+                const result = await response.json();
+                results.innerHTML = `
+                    <div class="success">
+                        <h4>Image Updated Successfully!</h4>
+                        <p>The Alive Smoothie image has been updated in the database.</p>
+                        <p>Now test the POS to see if it appears.</p>
+                    </div>
+                `;
+                
+            } catch (error) {
+                results.innerHTML = `<div class="error">Update failed: ${error.message}</div>`;
+            }
+        }
+        
+        async function testPOS() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="info">Testing POS display...</div>';
+            
+            try {
+                // Reload the catalog to see if changes took effect
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=BIRMINGHAM');
+                if (!response.ok) throw new Error('Failed to load catalog');
+                
+                const data = await response.json();
+                const aliveItem = data.all_items.find(item => 
+                    item.name.toLowerCase().includes('alive') && 
+                    item.name.toLowerCase().includes('smoothie')
+                );
+                
+                if (aliveItem && aliveItem.image_url) {
+                    results.innerHTML = `
+                        <div class="success">
+                            <h4>✅ Test Successful!</h4>
+                            <p>Alive Smoothie now has image URL: ${aliveItem.image_url}</p>
+                            <p>The image should now appear in the POS system.</p>
+                            <p><a href="/staff/cafe-pos.html?location=BIRMINGHAM" target="_blank" class="btn">Open POS to Verify</a></p>
+                        </div>
+                    `;
+                } else {
+                    results.innerHTML = `
+                        <div class="error">
+                            <h4>❌ Test Failed</h4>
+                            <p>The image URL is still not showing in the catalog data.</p>
+                            <p>There might be a caching issue or database sync delay.</p>
+                        </div>
+                    `;
+                }
+                
+            } catch (error) {
+                results.innerHTML = `<div class="error">Test failed: ${error.message}</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

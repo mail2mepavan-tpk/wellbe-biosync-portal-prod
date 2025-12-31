@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Upload Debug - Detailed Analysis</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .step {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 2px solid #dee2e6;
+        }
+        .step.active {
+            border-color: #007bff;
+            background: #e7f3ff;
+        }
+        .step.success {
+            border-color: #28a745;
+            background: #d4edda;
+        }
+        .step.error {
+            border-color: #dc3545;
+            background: #f8d7da;
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .result {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f0f0f0;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            overflow-x: auto;
+        }
+        .file-info {
+            margin: 10px 0;
+            padding: 10px;
+            background: #e9ecef;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Upload Debug - Detailed Analysis</h1>
+        <p>This tool will help diagnose exactly why uploads are failing.</p>
+        
+        <div class="step" id="step1">
+            <h3>Step 1: Select a Report</h3>
+            <select id="report-select">
+                <option value="">Loading reports...</option>
+            </select>
+            <div class="result" id="report-info" style="display:none;"></div>
+        </div>
+        
+        <div class="step" id="step2">
+            <h3>Step 2: Select a File</h3>
+            <input type="file" id="file-input" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx">
+            <div class="file-info" id="file-info" style="display:none;"></div>
+        </div>
+        
+        <div class="step" id="step3">
+            <h3>Step 3: Check FormData Creation</h3>
+            <button class="btn btn-primary" onclick="testFormData()">Test FormData</button>
+            <div class="result" id="formdata-result" style="display:none;"></div>
+        </div>
+        
+        <div class="step" id="step4">
+            <h3>Step 4: Test Raw Upload</h3>
+            <button class="btn btn-primary" onclick="testRawUpload()">Test Raw Upload</button>
+            <div class="result" id="raw-result" style="display:none;"></div>
+        </div>
+        
+        <div class="step" id="step5">
+            <h3>Step 5: Test Simple Handler</h3>
+            <button class="btn btn-success" onclick="testSimpleHandler()">Test Simple Handler</button>
+            <div class="result" id="simple-result" style="display:none;"></div>
+        </div>
+        
+        <div class="step" id="step6">
+            <h3>Step 6: Check Database</h3>
+            <button class="btn btn-primary" onclick="checkDatabase()">Check Database</button>
+            <div class="result" id="db-result" style="display:none;"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+        
+        let selectedReport = null;
+        
+        // Load reports
+        async function loadReports() {
+            try {
+                const { data: reports } = await supabase
+                    .from('biosync_reports')
+                    .select('id, patient_name, created_at, submission_id')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                const select = document.getElementById('report-select');
+                select.innerHTML = '<option value="">-- Select a report --</option>';
+                
+                reports?.forEach(report => {
+                    const option = document.createElement('option');
+                    option.value = JSON.stringify(report);
+                    option.textContent = `${report.patient_name || 'Unknown'} - ${new Date(report.created_at).toLocaleDateString()}`;
+                    select.appendChild(option);
+                });
+                
+                select.addEventListener('change', (e) => {
+                    if (e.target.value) {
+                        selectedReport = JSON.parse(e.target.value);
+                        document.getElementById('report-info').style.display = 'block';
+                        document.getElementById('report-info').textContent = 
+                            `Report ID: ${selectedReport.id}\nSubmission ID: ${selectedReport.submission_id || 'None'}`;
+                        document.getElementById('step1').classList.add('success');
+                    }
+                });
+            } catch (error) {
+                console.error('Error loading reports:', error);
+            }
+        }
+        
+        // File input handler
+        document.getElementById('file-input').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const info = document.getElementById('file-info');
+                info.style.display = 'block';
+                info.innerHTML = `
+                    <strong>File Details:</strong><br>
+                    Name: ${file.name}<br>
+                    Type: ${file.type}<br>
+                    Size: ${(file.size / 1024).toFixed(2)} KB<br>
+                    Last Modified: ${new Date(file.lastModified).toLocaleString()}
+                `;
+                document.getElementById('step2').classList.add('success');
+            }
+        });
+        
+        // Test FormData creation
+        function testFormData() {
+            const file = document.getElementById('file-input').files[0];
+            const result = document.getElementById('formdata-result');
+            
+            if (!selectedReport || !file) {
+                result.style.display = 'block';
+                result.textContent = 'Please select a report and file first';
+                return;
+            }
+            
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('report_id', selectedReport.id);
+                formData.append('submission_id', selectedReport.submission_id || '');
+                formData.append('file_type', 'test');
+                formData.append('uploadedBy', 'Debug Tool');
+                
+                // Display FormData contents
+                let contents = 'FormData Contents:\n';
+                for (let [key, value] of formData.entries()) {
+                    if (value instanceof File) {
+                        contents += `${key}: [File: ${value.name}, ${value.size} bytes]\n`;
+                    } else {
+                        contents += `${key}: ${value}\n`;
+                    }
+                }
+                
+                result.style.display = 'block';
+                result.textContent = contents;
+                document.getElementById('step3').classList.add('success');
+                
+            } catch (error) {
+                result.style.display = 'block';
+                result.textContent = `Error: ${error.message}`;
+                document.getElementById('step3').classList.add('error');
+            }
+        }
+        
+        // Test raw upload
+        async function testRawUpload() {
+            const result = document.getElementById('raw-result');
+            result.style.display = 'block';
+            result.textContent = 'Testing raw multipart upload...';
+            
+            try {
+                const boundary = '----WebKitFormBoundary' + Math.random().toString(36).substr(2);
+                const body = `------${boundary}\r\nContent-Disposition: form-data; name="test"\r\n\r\nvalue\r\n------${boundary}--\r\n`;
+                
+                const response = await fetch('/.netlify/functions/biosync-upload-test', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': `multipart/form-data; boundary=----${boundary}`
+                    },
+                    body: body
+                });
+                
+                const data = await response.json();
+                result.textContent = `Response: ${response.status}\n${JSON.stringify(data, null, 2)}`;
+                
+                if (response.ok) {
+                    document.getElementById('step4').classList.add('success');
+                } else {
+                    document.getElementById('step4').classList.add('error');
+                }
+                
+            } catch (error) {
+                result.textContent = `Error: ${error.message}`;
+                document.getElementById('step4').classList.add('error');
+            }
+        }
+        
+        // Test simple handler
+        async function testSimpleHandler() {
+            const file = document.getElementById('file-input').files[0];
+            const result = document.getElementById('simple-result');
+            
+            if (!selectedReport || !file) {
+                result.style.display = 'block';
+                result.textContent = 'Please select a report and file first';
+                return;
+            }
+            
+            result.style.display = 'block';
+            result.textContent = 'Uploading with simple handler...';
+            document.getElementById('step5').classList.add('active');
+            
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('report_id', selectedReport.id);
+                formData.append('submission_id', selectedReport.submission_id || '');
+                formData.append('file_type', 'document');
+                formData.append('uploadedBy', 'Debug Tool');
+                
+                const response = await fetch('/.netlify/functions/biosync-upload-file-simple', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const responseText = await response.text();
+                let responseData;
+                try {
+                    responseData = JSON.parse(responseText);
+                } catch (e) {
+                    responseData = { raw: responseText };
+                }
+                
+                result.textContent = `Response: ${response.status}\n${JSON.stringify(responseData, null, 2)}`;
+                
+                if (response.ok && responseData.success) {
+                    document.getElementById('step5').classList.remove('active');
+                    document.getElementById('step5').classList.add('success');
+                } else {
+                    document.getElementById('step5').classList.remove('active');
+                    document.getElementById('step5').classList.add('error');
+                }
+                
+            } catch (error) {
+                result.textContent = `Error: ${error.message}\n${error.stack}`;
+                document.getElementById('step5').classList.remove('active');
+                document.getElementById('step5').classList.add('error');
+            }
+        }
+        
+        // Check database
+        async function checkDatabase() {
+            const result = document.getElementById('db-result');
+            result.style.display = 'block';
+            result.textContent = 'Checking database...';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('biosync_uploaded_files')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) {
+                    result.textContent = `Database Error: ${error.message}`;
+                    document.getElementById('step6').classList.add('error');
+                } else {
+                    result.textContent = `Recent uploads (${data.length} found):\n\n${JSON.stringify(data, null, 2)}`;
+                    document.getElementById('step6').classList.add('success');
+                }
+                
+            } catch (error) {
+                result.textContent = `Error: ${error.message}`;
+                document.getElementById('step6').classList.add('error');
+            }
+        }
+        
+        // Initialize
+        window.addEventListener('DOMContentLoaded', loadReports);
+    </script>
+</body>
+</html>

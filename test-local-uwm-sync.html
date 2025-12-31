@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Local UWM Sync</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning { color: #ffc107; font-weight: bold; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Test Local UWM Sync (Without Supabase)</h1>
+        
+        <div class="section">
+            <h2>Current Status</h2>
+            <p>Date: <span id="currentDate"></span></p>
+            <p>Time: <span id="currentTime"></span></p>
+            <p>Location: UWM</p>
+            <div id="currentStatus"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Test 1: Add UWM Check-in</h2>
+            <button onclick="addUWMCheckin()">Add Test UWM Patient</button>
+            <div id="addResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Test 2: View All Check-ins</h2>
+            <button onclick="viewAllCheckins()">View All Check-ins</button>
+            <button onclick="clearAllCheckins()">Clear All (Reset)</button>
+            <div id="viewResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Test 3: Cross-Tab Sync</h2>
+            <button onclick="testBroadcast()">Test Broadcast</button>
+            <p>Open this page in another tab to test cross-tab sync</p>
+            <div id="broadcastResult"></div>
+        </div>
+    </div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        
+        // Update date/time
+        function updateDateTime() {
+            document.getElementById('currentDate').textContent = today;
+            document.getElementById('currentTime').textContent = new Date().toLocaleTimeString('en-US', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: true
+            });
+        }
+        setInterval(updateDateTime, 1000);
+        updateDateTime();
+        
+        // Check current status
+        function checkStatus() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today)
+            );
+            const uwmToday = todayCheckins.filter(c => c.location === 'UWM');
+            
+            document.getElementById('currentStatus').innerHTML = `
+                <p>Total check-ins in localStorage: ${allCheckins.length}</p>
+                <p>Today's check-ins (all locations): ${todayCheckins.length}</p>
+                <p>Today's UWM check-ins: <span class="${uwmToday.length > 0 ? 'success' : 'warning'}">${uwmToday.length}</span></p>
+            `;
+        }
+        
+        // Add UWM check-in
+        function addUWMCheckin() {
+            const resultDiv = document.getElementById('addResult');
+            
+            const patientNum = Math.floor(Math.random() * 1000);
+            const checkinData = {
+                id: Date.now().toString() + '_' + Math.random().toString(36).substr(2, 9),
+                name: `UWM Test Patient ${patientNum}`,
+                patient_name: `UWM Test Patient ${patientNum}`,
+                phone: `248-555-${String(Math.floor(Math.random() * 9000 + 1000)).padStart(4, '0')}`,
+                firstVisit: 'NO',
+                reason: 'Chiropractic',
+                subReason: '',
+                dateIn: today,
+                date_in: today,
+                timeIn: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                check_in_time: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                source: 'Test',
+                status: 'waiting',
+                location: 'UWM',
+                services: ['Chiropractic'],
+                timestamp: new Date().toISOString()
+            };
+            
+            // Add to localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(checkinData);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            // Broadcast to other tabs
+            localStorage.setItem('checkin_broadcast', JSON.stringify({
+                action: 'add',
+                checkin: checkinData,
+                timestamp: Date.now()
+            }));
+            
+            resultDiv.innerHTML = `
+                <p class="success">✅ Added UWM patient to localStorage</p>
+                <pre>${JSON.stringify(checkinData, null, 2)}</pre>
+            `;
+            
+            checkStatus();
+        }
+        
+        // View all check-ins
+        function viewAllCheckins() {
+            const resultDiv = document.getElementById('viewResult');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            if (allCheckins.length === 0) {
+                resultDiv.innerHTML = '<p class="warning">No check-ins found</p>';
+                return;
+            }
+            
+            // Group by location and date
+            const grouped = {};
+            allCheckins.forEach(c => {
+                const key = `${c.location || 'NO_LOCATION'} - ${c.dateIn || c.date_in || 'NO_DATE'}`;
+                if (!grouped[key]) grouped[key] = [];
+                grouped[key].push(c);
+            });
+            
+            let html = '<h3>All Check-ins:</h3>';
+            Object.entries(grouped).forEach(([key, checkins]) => {
+                html += `<h4>${key} (${checkins.length} patients)</h4>`;
+                html += '<table>';
+                html += '<tr><th>Time</th><th>Name</th><th>Status</th><th>ID</th></tr>';
+                checkins.forEach(c => {
+                    html += `<tr>
+                        <td>${c.timeIn || c.check_in_time || 'N/A'}</td>
+                        <td>${c.name || c.patient_name}</td>
+                        <td>${c.status}</td>
+                        <td style="font-size: 10px;">${c.id}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+            });
+            
+            resultDiv.innerHTML = html;
+        }
+        
+        // Clear all check-ins
+        function clearAllCheckins() {
+            if (confirm('Clear all check-ins from localStorage?')) {
+                localStorage.removeItem('allCheckins');
+                checkStatus();
+                document.getElementById('viewResult').innerHTML = '<p class="success">✅ All check-ins cleared</p>';
+            }
+        }
+        
+        // Test broadcast
+        function testBroadcast() {
+            const resultDiv = document.getElementById('broadcastResult');
+            
+            const testMessage = {
+                action: 'test',
+                message: 'Hello from tab ' + Date.now(),
+                timestamp: Date.now()
+            };
+            
+            localStorage.setItem('test_broadcast', JSON.stringify(testMessage));
+            
+            resultDiv.innerHTML = `
+                <p class="success">✅ Broadcast sent</p>
+                <pre>${JSON.stringify(testMessage, null, 2)}</pre>
+                <p>Check console in other tabs for received message</p>
+            `;
+        }
+        
+        // Listen for broadcasts
+        window.addEventListener('storage', function(e) {
+            if (e.key === 'checkin_broadcast') {
+                console.log('📨 Received check-in broadcast:', e.newValue);
+                checkStatus();
+            }
+            if (e.key === 'test_broadcast') {
+                console.log('📨 Received test broadcast:', e.newValue);
+                alert('Broadcast received from another tab!');
+            }
+        });
+        
+        // Initial check
+        checkStatus();
+    </script>
+</body>
+</html>

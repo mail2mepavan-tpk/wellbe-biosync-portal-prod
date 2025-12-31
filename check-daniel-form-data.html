@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Daniel's Form Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .form-data {
+            background: #f5f5f5;
+            padding: 20px;
+            margin: 10px 0;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        pre {
+            background: white;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        h2 {
+            color: #333;
+            margin-top: 20px;
+        }
+        .field-count {
+            background: #e3f2fd;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>Daniel's Form Data Analysis</h1>
+    <div id="results">Loading...</div>
+
+    <script>
+        async function checkDanielData() {
+            const resultsDiv = document.getElementById('results');
+            
+            try {
+                // Initialize Supabase - use the correct URL and key
+                const { createClient } = window.supabase;
+                const supabaseClient = createClient(
+                    'https://atkfcwdmmwayzyixlpum.supabase.co',
+                    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjI5NzgwNjYsImV4cCI6MjAzODU1NDA2Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+                );
+
+                // Get Daniel's patient record
+                const { data: patient, error: patientError } = await supabaseClient
+                    .from('master_patients')
+                    .select('*')
+                    .or('email.eq.moss_dam@yahoo.com,mobile_phone.eq.810-614-9717')
+                    .single();
+
+                if (patientError) {
+                    resultsDiv.innerHTML = `<p style="color: red;">Error finding patient: ${patientError.message}</p>`;
+                    return;
+                }
+
+                // Get all forms for this patient
+                const { data: forms, error: formsError } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .eq('patient_id', patient.id)
+                    .order('created_at', { ascending: false });
+
+                if (formsError) {
+                    resultsDiv.innerHTML = `<p style="color: red;">Error loading forms: ${formsError.message}</p>`;
+                    return;
+                }
+
+                let html = `
+                    <h2>Patient: ${patient.first_name} ${patient.last_name}</h2>
+                    <p>Email: ${patient.email}</p>
+                    <p>Patient ID: ${patient.id}</p>
+                    <p>Client ID: ${patient.client_id}</p>
+                    <h3>Found ${forms.length} form(s)</h3>
+                `;
+
+                forms.forEach((form, index) => {
+                    const formData = form.form_data || {};
+                    const allFields = { ...formData };
+                    
+                    // If form_data contains nested data, flatten it
+                    if (formData.data) {
+                        Object.assign(allFields, formData.data);
+                    }
+                    
+                    const fieldCount = Object.keys(allFields).length;
+                    
+                    html += `
+                        <div class="form-data">
+                            <h2>Form ${index + 1} - ${form.form_type}</h2>
+                            <p>Submitted: ${new Date(form.created_at).toLocaleString()}</p>
+                            <p>Form ID: ${form.id}</p>
+                            <div class="field-count">Total fields in form_data: ${fieldCount}</div>
+                            
+                            <h3>All Fields:</h3>
+                            <pre>${JSON.stringify(allFields, null, 2)}</pre>
+                            
+                            <h3>Raw Database Record:</h3>
+                            <pre>${JSON.stringify(form, null, 2)}</pre>
+                        </div>
+                    `;
+                });
+
+                // Also check localStorage for any cached data
+                html += `<h2>localStorage Data (if any):</h2>`;
+                const localStorageKeys = Object.keys(localStorage).filter(key => 
+                    key.includes('chiropractic') || key.includes('BWKQ4HS933')
+                );
+                
+                if (localStorageKeys.length > 0) {
+                    localStorageKeys.forEach(key => {
+                        try {
+                            const data = localStorage.getItem(key);
+                            html += `
+                                <div class="form-data">
+                                    <h3>localStorage: ${key}</h3>
+                                    <pre>${data}</pre>
+                                </div>
+                            `;
+                        } catch (e) {
+                            console.error('Error reading localStorage:', e);
+                        }
+                    });
+                } else {
+                    html += '<p>No relevant localStorage data found</p>';
+                }
+
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+                console.error(error);
+            }
+        }
+
+        // Run the check
+        checkDanielData();
+    </script>
+</body>
+</html>

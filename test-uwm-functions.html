@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test UWM Check-in Functions</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #5936A1;
+        }
+        input, select {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0 15px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .result {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 15px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+    </style>
+</head>
+<body>
+    <h1>🧪 Test UWM Check-in Functions</h1>
+    
+    <div class="section">
+        <h2>1. Test Database Connection</h2>
+        <p>First, run the SQL migration script in Supabase SQL editor:</p>
+        <div class="result">
+            Copy the contents of: /sql/uwm-checkin-schema-update.sql
+        </div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Test Check-in Create</h2>
+        <input type="text" id="patientName" placeholder="Patient Name" value="Test Patient">
+        <input type="text" id="phone" placeholder="Phone" value="555-123-4567">
+        <input type="email" id="email" placeholder="Email" value="test@example.com">
+        <select id="service">
+            <option>Chiropractic</option>
+            <option>Massage</option>
+            <option>IV Therapy</option>
+        </select>
+        <select id="location">
+            <option>UWM</option>
+            <option>Birmingham</option>
+            <option>Berkley</option>
+        </select>
+        
+        <button onclick="testCreate()">Test Create Check-in</button>
+        <div id="createResult" class="result"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Test Check-in Update</h2>
+        <input type="text" id="checkInId" placeholder="Check-in ID (from create test)">
+        <input type="number" id="version" placeholder="Version (usually 0)" value="0">
+        <select id="newStatus">
+            <option value="waiting">Waiting</option>
+            <option value="in-service">In Service</option>
+            <option value="checked-out">Checked Out</option>
+        </select>
+        <input type="text" id="notes" placeholder="Notes">
+        
+        <button onclick="testUpdate()">Test Update Check-in</button>
+        <div id="updateResult" class="result"></div>
+    </div>
+    
+    <script>
+        async function testCreate() {
+            const resultDiv = document.getElementById('createResult');
+            resultDiv.textContent = 'Testing...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        patient_name: document.getElementById('patientName').value,
+                        phone: document.getElementById('phone').value,
+                        email: document.getElementById('email').value,
+                        service_type: document.getElementById('service').value,
+                        location: document.getElementById('location').value,
+                        device_id: 'test-device'
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    resultDiv.className = 'result success';
+                    resultDiv.textContent = 'SUCCESS!\n\n' + JSON.stringify(result, null, 2);
+                    
+                    // Auto-fill the update form
+                    if (result.checkin) {
+                        document.getElementById('checkInId').value = result.checkin.id;
+                        document.getElementById('version').value = result.checkin.version || 0;
+                    }
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.textContent = 'ERROR:\n\n' + JSON.stringify(result, null, 2);
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'NETWORK ERROR:\n\n' + error.toString();
+            }
+        }
+        
+        async function testUpdate() {
+            const resultDiv = document.getElementById('updateResult');
+            resultDiv.textContent = 'Testing...';
+            
+            const id = document.getElementById('checkInId').value;
+            const version = parseInt(document.getElementById('version').value);
+            
+            if (!id) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Please run create test first to get an ID';
+                return;
+            }
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-update', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        id: id,
+                        version: version,
+                        updates: {
+                            status: document.getElementById('newStatus').value,
+                            notes: document.getElementById('notes').value
+                        },
+                        staff_id: 'test-staff'
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    resultDiv.className = 'result success';
+                    resultDiv.textContent = 'SUCCESS!\n\n' + JSON.stringify(result, null, 2);
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.textContent = 'ERROR:\n\n' + JSON.stringify(result, null, 2);
+                }
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'NETWORK ERROR:\n\n' + error.toString();
+            }
+        }
+    </script>
+</body>
+</html>

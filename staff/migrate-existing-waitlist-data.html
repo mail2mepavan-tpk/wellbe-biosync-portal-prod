@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Migrate Existing Waitlist Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #1C2630;
+            color: #f3f4f6;
+            padding: 2rem;
+        }
+        
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: #2A3441;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .description {
+            background: #374151;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 2rem;
+            border-left: 4px solid #f59e0b;
+        }
+        
+        .btn {
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            color: white;
+            border: none;
+            padding: 1rem 2rem;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin: 1rem 0;
+            transition: transform 0.2s;
+        }
+        
+        .btn:hover {
+            transform: translateY(-1px);
+        }
+        
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        
+        .results {
+            background: #374151;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-top: 2rem;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .patient-item {
+            padding: 1rem;
+            border: 1px solid #4b5563;
+            border-radius: 6px;
+            margin-bottom: 1rem;
+            background: #2A3441;
+        }
+        
+        .patient-header {
+            color: #f59e0b;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+        }
+        
+        .extracted-data {
+            background: #1f2937;
+            padding: 0.5rem;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+        }
+        
+        .status {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            display: none;
+        }
+        
+        .status.success {
+            background: #10b981;
+            color: white;
+        }
+        
+        .status.error {
+            background: #ef4444;
+            color: white;
+        }
+        
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 2rem;
+        }
+        
+        .loading i {
+            font-size: 2rem;
+            color: #f59e0b;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .back-link {
+            color: #A47C5B;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        .back-link:hover {
+            text-decoration: underline;
+        }
+    </style>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+    <div class="container">
+        <a href="/staff/master-patient-database.html" class="back-link">
+            <i class="fas fa-arrow-left"></i> Back to Master Patient Database
+        </a>
+        
+        <h1><i class="fas fa-magic"></i> Migrate Existing Waitlist Data</h1>
+        
+        <div class="description">
+            <h3>Data Migration Tool</h3>
+            <p>This tool will find existing waitlist clients (those with <code>patient_type</code> starting with "waitlist_") and extract structured data from their <code>call_notes</code> field to populate the new waitlist-specific columns.</p>
+            <br>
+            <p><strong>What it does:</strong></p>
+            <ul style="margin-top: 0.5rem; margin-left: 1rem;">
+                <li>Extracts service type from patient_type field</li>
+                <li>Parses call_notes for waitlist preferences and details</li>
+                <li>Sets waitlist_date_added from creation date</li>
+                <li>Preserves all existing data while adding structure</li>
+            </ul>
+        </div>
+        
+        <button id="findBtn" class="btn" onclick="findWaitlistPatients()">
+            <i class="fas fa-search"></i> Find Waitlist Patients
+        </button>
+        
+        <button id="migrateBtn" class="btn" onclick="migrateData()" style="display: none;">
+            <i class="fas fa-arrow-right"></i> Migrate Data
+        </button>
+        
+        <div class="loading" id="loading">
+            <i class="fas fa-spinner"></i>
+            <p>Processing...</p>
+        </div>
+        
+        <div id="status" class="status"></div>
+        <div id="results" class="results" style="display: none;"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let waitlistPatients = [];
+
+        function showStatus(message, type) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = `status ${type}`;
+            status.style.display = 'block';
+        }
+
+        function showLoading(show) {
+            document.getElementById('loading').style.display = show ? 'block' : 'none';
+            document.getElementById('findBtn').disabled = show;
+            document.getElementById('migrateBtn').disabled = show;
+        }
+
+        function extractServiceFromPatientType(patientType) {
+            if (!patientType || !patientType.startsWith('waitlist_')) return '';
+            
+            const serviceMap = {
+                'waitlist_massage': 'massage',
+                'waitlist_chiropractic': 'chiropractic', 
+                'waitlist_iv_therapy': 'iv_therapy',
+                'waitlist_colon_hydrotherapy': 'colon_hydrotherapy',
+                'waitlist_consultation': 'consultation'
+            };
+            
+            return serviceMap[patientType] || '';
+        }
+
+        function extractDataFromNotes(callNotes) {
+            if (!callNotes) return { preferences: '', notes: '' };
+            
+            const data = { preferences: '', notes: '', priority: 'normal' };
+            
+            // Extract service
+            const serviceMatch = callNotes.match(/Service: ([^\\n]+)/);
+            if (serviceMatch) {
+                data.service = serviceMatch[1];
+            }
+            
+            // Extract staff preference  
+            const staffMatch = callNotes.match(/Staff Preference: ([^\\n]+)/);
+            if (staffMatch && staffMatch[1] !== 'Any Available') {
+                data.preferences += `Staff Preference: ${staffMatch[1]}\\n`;
+            }
+            
+            // Extract location
+            const locationMatch = callNotes.match(/Location: ([^\\n]+)/);
+            if (locationMatch) {
+                data.preferences += `Location: ${locationMatch[1]}\\n`;
+            }
+            
+            // Extract availability preferences
+            const preferencesMatch = callNotes.match(/Availability Preferences:\\n(.*?)(?:\\n\\nAdditional Notes:|$)/s);
+            if (preferencesMatch) {
+                data.preferences += `Availability: ${preferencesMatch[1].trim()}`;
+            }
+            
+            // Extract additional notes
+            const notesMatch = callNotes.match(/Additional Notes: (.*)$/s);
+            if (notesMatch) {
+                data.notes = notesMatch[1].trim();
+            }
+            
+            return data;
+        }
+
+        async function findWaitlistPatients() {
+            showLoading(true);
+            try {
+                const { data: patients, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .like('patient_type', 'waitlist_%')
+                    .order('created_at', { ascending: false });
+
+                if (error) throw error;
+
+                waitlistPatients = patients || [];
+                console.log('Found waitlist patients:', waitlistPatients.length);
+
+                if (waitlistPatients.length === 0) {
+                    showStatus('No waitlist patients found.', 'info');
+                    return;
+                }
+
+                // Display results
+                const resultsDiv = document.getElementById('results');
+                const resultsHtml = waitlistPatients.map(patient => {
+                    const extractedData = extractDataFromNotes(patient.call_notes);
+                    const service = extractServiceFromPatientType(patient.patient_type);
+                    
+                    return `
+                        <div class="patient-item">
+                            <div class="patient-header">
+                                ${patient.first_name} ${patient.last_name} (${patient.patient_type})
+                            </div>
+                            <div>Created: ${new Date(patient.created_at).toLocaleDateString()}</div>
+                            <div class="extracted-data">
+                                <strong>Extracted Data:</strong><br>
+                                Service: ${service}<br>
+                                Preferences: ${extractedData.preferences || 'None'}<br>
+                                Notes: ${extractedData.notes || 'None'}<br>
+                                Priority: ${extractedData.priority}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                resultsDiv.innerHTML = resultsHtml;
+                resultsDiv.style.display = 'block';
+                document.getElementById('migrateBtn').style.display = 'inline-flex';
+
+                showStatus(`✅ Found ${waitlistPatients.length} waitlist patients ready for migration.`, 'success');
+
+            } catch (error) {
+                showStatus(`❌ Error finding patients: ${error.message}`, 'error');
+            }
+            showLoading(false);
+        }
+
+        async function migrateData() {
+            if (!confirm(`Are you sure you want to migrate data for ${waitlistPatients.length} waitlist patients?`)) {
+                return;
+            }
+
+            showLoading(true);
+            let migratedCount = 0;
+            
+            try {
+                for (const patient of waitlistPatients) {
+                    const extractedData = extractDataFromNotes(patient.call_notes);
+                    const service = extractServiceFromPatientType(patient.patient_type);
+                    
+                    const updateData = {
+                        waitlist_service: service,
+                        waitlist_priority: extractedData.priority || 'normal',
+                        waitlist_date_added: patient.created_at.split('T')[0],
+                        waitlist_preferences: extractedData.preferences?.trim() || null,
+                        waitlist_notes: extractedData.notes?.trim() || null
+                    };
+
+                    const { error } = await supabase
+                        .from('master_patients')
+                        .update(updateData)
+                        .eq('id', patient.id);
+
+                    if (error) {
+                        console.error(`Error updating patient ${patient.id}:`, error);
+                    } else {
+                        migratedCount++;
+                        console.log(`✅ Migrated ${patient.first_name} ${patient.last_name}`);
+                    }
+                }
+
+                showStatus(`✅ Successfully migrated ${migratedCount} out of ${waitlistPatients.length} waitlist patients!`, 'success');
+
+                // Auto-redirect after success
+                setTimeout(() => {
+                    window.location.href = '/staff/master-patient-database.html';
+                }, 3000);
+
+            } catch (error) {
+                showStatus(`❌ Migration error: ${error.message}`, 'error');
+            }
+            
+            showLoading(false);
+        }
+    </script>
+</body>
+</html>
