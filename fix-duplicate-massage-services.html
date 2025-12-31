@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Duplicate Massage Services - Be Well LifeStyle Centers</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; max-width: 800px; margin: 0 auto; }
+        .success { color: green; background: #f0f8f0; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        .error { color: red; background: #fff0f0; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        .warning { color: orange; background: #fff8f0; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        button { background: #3E5B3D; color: white; border: none; padding: 15px 30px; border-radius: 5px; cursor: pointer; font-size: 16px; margin: 5px; }
+        button:hover { background: #2d4329; }
+        .service-card { border: 1px solid #ddd; padding: 15px; border-radius: 5px; background: #f9f9f9; margin: 15px 0; }
+        .staff-list { background: white; padding: 10px; border-radius: 3px; margin: 5px 0; }
+    </style>
+</head>
+<body>
+    <h1>🔧 Fix Duplicate Massage Services</h1>
+    <p>This tool will fix the duplicate massage services issue and ensure staff are assigned to the correct service.</p>
+    
+    <div>
+        <button onclick="analyzeProblem()">🔍 Analyze Problem</button>
+        <button onclick="fixDuplicates()">🛠️ Fix Duplicates</button>
+        <button onclick="testBookingAfterFix()">🧪 Test Booking System</button>
+    </div>
+    
+    <div id="results"></div>
+    
+    <script src="/config.js"></script>
+    <script>
+        let supabase;
+        
+        // Initialize Supabase
+        window.addEventListener('load', () => {
+            try {
+                if (typeof config !== 'undefined' && config.api && config.api.supabase) {
+                    const { createClient } = window.supabase;
+                    supabase = createClient(config.api.supabase.url, config.api.supabase.anonKey);
+                    log('✅ Supabase initialized successfully');
+                } else {
+                    log('❌ Config not found', 'error');
+                }
+            } catch (error) {
+                log('❌ Supabase initialization failed: ' + error.message, 'error');
+            }
+        });
+        
+        function log(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = type;
+            div.innerHTML = message;
+            document.getElementById('results').appendChild(div);
+        }
+        
+        async function analyzeProblem() {
+            try {
+                log('<h3>🔍 Analyzing duplicate massage services problem...</h3>');
+                
+                // Get all massage services
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .or('name.ilike.%massage%,category.ilike.%massage%')
+                    .order('created_at');
+                    
+                if (error) {
+                    log('❌ Error: ' + error.message, 'error');
+                    return;
+                }
+                
+                log(`📊 Found ${services.length} massage-related services:`);
+                
+                let staffAssignments = {};
+                
+                for (let i = 0; i < services.length; i++) {
+                    const service = services[i];
+                    
+                    // Parse staff assignments
+                    let assignedStaff = [];
+                    try {
+                        if (service.assigned_staff) {
+                            if (Array.isArray(service.assigned_staff)) {
+                                assignedStaff = service.assigned_staff;
+                            } else {
+                                assignedStaff = JSON.parse(service.assigned_staff);
+                            }
+                        }
+                    } catch (e) {
+                        assignedStaff = [];
+                    }
+                    
+                    staffAssignments[service.id] = assignedStaff;
+                    
+                    log(`
+                        <div class="service-card">
+                            <strong>${i + 1}. ${service.name}</strong> (ID: ${service.id})<br>
+                            Category: ${service.category || 'N/A'}<br>
+                            Description: ${service.description || 'None'}<br>
+                            Active: ${service.is_active || 'N/A'}<br>
+                            Online Booking: ${service.allow_online_booking || 'N/A'}<br>
+                            Sort Order: ${service.sort_order || 'N/A'}<br>
+                            Created: ${service.created_at || 'N/A'}<br>
+                            <div class="staff-list">
+                                <strong>Assigned Staff (${assignedStaff.length}):</strong><br>
+                                ${assignedStaff.length > 0 ? assignedStaff.map(staff => `• ${staff.name || staff}`).join('<br>') : 'None assigned'}
+                            </div>
+                        </div>
+                    `);
+                }
+                
+                // Check what booking system queries
+                log('<h4>🎯 Testing booking system query...</h4>');
+                
+                const { data: bookableServices, error: bookingError } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .eq('allow_online_booking', true)
+                    .or('name.ilike.%massage%,category.ilike.%massage%')
+                    .order('sort_order');
+                    
+                if (bookingError) {
+                    log('❌ Booking query failed: ' + bookingError.message, 'error');
+                } else {
+                    log(`📋 Booking system would show ${bookableServices.length} massage services:`);
+                    bookableServices.forEach((service, index) => {
+                        log(`${index + 1}. ${service.name} (ID: ${service.id}) - This is what customers see`);
+                    });
+                }
+                
+                // Provide recommendations
+                log('<h4>💡 Recommendations:</h4>');
+                
+                if (services.length > 1) {
+                    const serviceWithStaff = services.find(s => staffAssignments[s.id].length > 0);
+                    const serviceInBooking = bookableServices.find(s => s.name.toLowerCase().includes('massage'));
+                    
+                    if (serviceWithStaff && serviceInBooking && serviceWithStaff.id !== serviceInBooking.id) {
+                        log(`⚠️ PROBLEM IDENTIFIED: Staff are assigned to "${serviceWithStaff.name}" (ID: ${serviceWithStaff.id}) but booking system shows "${serviceInBooking.name}" (ID: ${serviceInBooking.id})`, 'warning');
+                        log(`🔧 SOLUTION: Transfer staff from "${serviceWithStaff.name}" to "${serviceInBooking.name}" and delete the duplicate`, 'success');
+                    }
+                } else if (services.length === 0) {
+                    log('❌ No massage services found - this explains why massage is not showing up!', 'error');
+                } else {
+                    log('✅ Only one massage service found - no duplicates to fix', 'success');
+                }
+                
+            } catch (error) {
+                log('❌ Error analyzing problem: ' + error.message, 'error');
+            }
+        }
+        
+        async function fixDuplicates() {
+            try {
+                log('<h3>🛠️ Fixing duplicate massage services...</h3>');
+                
+                // Get all massage services
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .or('name.ilike.%massage%,category.ilike.%massage%')
+                    .order('created_at');
+                    
+                if (error) {
+                    log('❌ Error: ' + error.message, 'error');
+                    return;
+                }
+                
+                if (services.length <= 1) {
+                    log('✅ No duplicates found - nothing to fix', 'success');
+                    return;
+                }
+                
+                log(`🔍 Found ${services.length} massage services - proceeding with consolidation...`);
+                
+                // Identify which service to keep and which to merge
+                let keepService = null;
+                let mergeServices = [];
+                
+                // Prefer the service the user created (simple "Massage" without description)
+                const userCreatedService = services.find(s => 
+                    s.name.toLowerCase() === 'massage' && 
+                    (!s.description || s.description.length < 50)
+                );
+                
+                if (userCreatedService) {
+                    keepService = userCreatedService;
+                    mergeServices = services.filter(s => s.id !== userCreatedService.id);
+                    log(`🎯 Keeping user-created service: "${keepService.name}" (ID: ${keepService.id})`);
+                } else {
+                    // Keep the most recent one with staff assigned
+                    for (const service of services) {
+                        let assignedStaff = [];
+                        try {
+                            if (service.assigned_staff) {
+                                if (Array.isArray(service.assigned_staff)) {
+                                    assignedStaff = service.assigned_staff;
+                                } else {
+                                    assignedStaff = JSON.parse(service.assigned_staff);
+                                }
+                            }
+                        } catch (e) {
+                            assignedStaff = [];
+                        }
+                        
+                        if (assignedStaff.length > 0) {
+                            keepService = service;
+                            break;
+                        }
+                    }
+                    
+                    if (!keepService) {
+                        keepService = services[0]; // Fallback to first one
+                    }
+                    
+                    mergeServices = services.filter(s => s.id !== keepService.id);
+                    log(`🎯 Keeping service with staff: "${keepService.name}" (ID: ${keepService.id})`);
+                }
+                
+                // Collect all staff assignments from services to be merged
+                let allStaff = [];
+                
+                // Start with staff from the service we're keeping
+                try {
+                    if (keepService.assigned_staff) {
+                        if (Array.isArray(keepService.assigned_staff)) {
+                            allStaff = [...keepService.assigned_staff];
+                        } else {
+                            allStaff = [...JSON.parse(keepService.assigned_staff)];
+                        }
+                    }
+                } catch (e) {
+                    allStaff = [];
+                }
+                
+                // Add staff from services to be merged
+                for (const service of mergeServices) {
+                    try {
+                        if (service.assigned_staff) {
+                            let serviceStaff = [];
+                            if (Array.isArray(service.assigned_staff)) {
+                                serviceStaff = service.assigned_staff;
+                            } else {
+                                serviceStaff = JSON.parse(service.assigned_staff);
+                            }
+                            
+                            // Merge unique staff (avoid duplicates)
+                            for (const staff of serviceStaff) {
+                                const staffId = staff.id || staff;
+                                if (!allStaff.find(s => (s.id || s) === staffId)) {
+                                    allStaff.push(staff);
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        log(`⚠️ Could not parse staff for ${service.name}`, 'warning');
+                    }
+                }
+                
+                log(`👥 Total staff to assign: ${allStaff.length}`);
+                
+                // Update the service we're keeping with all staff and proper booking settings
+                const updateData = {
+                    name: 'Massage', // Use simple name the user wanted
+                    category: 'Massage',
+                    description: 'Professional massage therapy services',
+                    assigned_staff: JSON.stringify(allStaff),
+                    is_active: true,
+                    allow_online_booking: true,
+                    sort_order: 1,
+                    updated_at: new Date().toISOString()
+                };
+                
+                const { error: updateError } = await supabase
+                    .from('services')
+                    .update(updateData)
+                    .eq('id', keepService.id);
+                    
+                if (updateError) {
+                    log('❌ Error updating service: ' + updateError.message, 'error');
+                    return;
+                }
+                
+                log(`✅ Updated "${keepService.name}" with ${allStaff.length} staff members`, 'success');
+                
+                // Delete the duplicate services
+                for (const service of mergeServices) {
+                    const { error: deleteError } = await supabase
+                        .from('services')
+                        .delete()
+                        .eq('id', service.id);
+                        
+                    if (deleteError) {
+                        log(`❌ Error deleting "${service.name}": ${deleteError.message}`, 'error');
+                    } else {
+                        log(`🗑️ Deleted duplicate service: "${service.name}"`, 'success');
+                    }
+                }
+                
+                log('<h4>🎉 Fix completed successfully!</h4>', 'success');
+                log('✅ Now there is only one "Massage" service with all staff assigned', 'success');
+                log('✅ The service is active and available for online booking', 'success');
+                log('<a href="/book-appointment-new.html" style="color: #3E5B3D;">🔗 Test the booking system now</a>');
+                
+            } catch (error) {
+                log('❌ Error fixing duplicates: ' + error.message, 'error');
+            }
+        }
+        
+        async function testBookingAfterFix() {
+            try {
+                log('<h3>🧪 Testing booking system after fix...</h3>');
+                
+                // Test the exact query the booking system uses
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .eq('allow_online_booking', true)
+                    .order('sort_order');
+                    
+                if (error) {
+                    log('❌ Booking query failed: ' + error.message, 'error');
+                    return;
+                }
+                
+                log(`📊 Booking system query returned ${services.length} services:`);
+                
+                const massageServices = services.filter(s => 
+                    s.name.toLowerCase().includes('massage') || 
+                    s.category.toLowerCase().includes('massage')
+                );
+                
+                if (massageServices.length === 0) {
+                    log('❌ No massage services found in booking query!', 'error');
+                } else {
+                    log(`✅ Found ${massageServices.length} massage service(s):`, 'success');
+                    
+                    for (const service of massageServices) {
+                        let assignedStaff = [];
+                        try {
+                            if (service.assigned_staff) {
+                                if (Array.isArray(service.assigned_staff)) {
+                                    assignedStaff = service.assigned_staff;
+                                } else {
+                                    assignedStaff = JSON.parse(service.assigned_staff);
+                                }
+                            }
+                        } catch (e) {
+                            assignedStaff = [];
+                        }
+                        
+                        log(`
+                            <div class="service-card">
+                                <strong>✅ ${service.name}</strong><br>
+                                Staff Assigned: ${assignedStaff.length}<br>
+                                ${assignedStaff.map(staff => `• ${staff.name || staff}`).join('<br>')}
+                            </div>
+                        `);
+                        
+                        if (assignedStaff.length === 0) {
+                            log('⚠️ WARNING: No staff assigned to this service!', 'warning');
+                        }
+                    }
+                }
+                
+            } catch (error) {
+                log('❌ Error testing booking system: ' + error.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

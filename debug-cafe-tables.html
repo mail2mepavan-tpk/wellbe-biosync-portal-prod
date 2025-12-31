@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Café Tables</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .container { background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .status { padding: 15px; margin: 15px 0; border-radius: 8px; font-size: 16px; }
+        .success { background-color: #d4edda; color: #155724; border: 2px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 2px solid #f5c6cb; }
+        .warning { background-color: #fff3cd; color: #856404; border: 2px solid #ffeaa7; }
+        .info { background-color: #d1ecf1; color: #0c5460; border: 2px solid #bee5eb; }
+        button { background: #007bff; color: white; padding: 15px 30px; border: none; border-radius: 8px; cursor: pointer; font-size: 18px; margin: 10px 5px; }
+        button:hover { background: #0056b3; }
+        pre { background: #f8f9fa; padding: 15px; border-radius: 5px; overflow-x: auto; border: 1px solid #dee2e6; white-space: pre-wrap; max-height: 400px; }
+        table { width: 100%; border-collapse: collapse; margin: 15px 0; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background-color: #f2f2f2; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Café Database Tables</h1>
+        <p><strong>This tool checks what café tables exist in the database.</strong></p>
+        
+        <button onclick="checkCafeTables()" id="checkBtn">🔍 CHECK CAFÉ TABLES</button>
+        <button onclick="testCatalogEndpoint()" id="testBtn">🌐 TEST CATALOG ENDPOINT</button>
+        <button onclick="createMissingTables()" id="createBtn">🔧 CREATE MISSING TABLES</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function addResult(message, type = 'info') {
+            const resultsDiv = document.getElementById('results');
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+            resultsDiv.appendChild(statusDiv);
+        }
+
+        async function checkCafeTables() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🔍 Checking café tables...', 'info');
+            
+            const requiredTables = [
+                'cafe_locations',
+                'cafe_categories', 
+                'cafe_items',
+                'cafe_item_locations',
+                'cafe_item_category_map',
+                'cafe_modifiers',
+                'cafe_orders'
+            ];
+            
+            for (const table of requiredTables) {
+                try {
+                    const { data, error, count } = await supabaseClient
+                        .from(table)
+                        .select('*', { count: 'exact', head: true });
+                    
+                    if (error) {
+                        addResult(`❌ Table "${table}": ${error.message}`, 'error');
+                    } else {
+                        addResult(`✅ Table "${table}": EXISTS (${count || 0} rows)`, 'success');
+                    }
+                } catch (err) {
+                    addResult(`💥 Table "${table}": Exception - ${err.message}`, 'error');
+                }
+            }
+        }
+
+        async function testCatalogEndpoint() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🌐 Testing catalog endpoint...', 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=UWM');
+                const data = await response.text();
+                
+                if (response.ok) {
+                    const jsonData = JSON.parse(data);
+                    addResult(`✅ Catalog endpoint SUCCESS: Got ${jsonData.all_items?.length || 0} items`, 'success');
+                    addResult(`<pre>${JSON.stringify(jsonData, null, 2)}</pre>`, 'info');
+                } else {
+                    addResult(`❌ Catalog endpoint FAILED (${response.status}): ${data}`, 'error');
+                }
+            } catch (err) {
+                addResult(`💥 Catalog endpoint EXCEPTION: ${err.message}`, 'error');
+            }
+        }
+
+        async function createMissingTables() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🔧 Creating missing tables...', 'info');
+            
+            // Check if cafe_item_locations exists first
+            try {
+                const { error } = await supabaseClient
+                    .from('cafe_item_locations')
+                    .select('*', { head: true });
+                
+                if (error && error.message.includes('does not exist')) {
+                    addResult('⚠️ cafe_item_locations table does not exist. Manual SQL deployment needed.', 'warning');
+                    addResult('Please run the SQL from: /sql/cafe-system-schema-fixed.sql', 'warning');
+                } else {
+                    addResult('✅ cafe_item_locations table exists', 'success');
+                }
+            } catch (err) {
+                addResult(`💥 Error checking tables: ${err.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

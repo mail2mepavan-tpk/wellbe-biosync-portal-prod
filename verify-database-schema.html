@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Database Schema - Notes Column</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #333;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .warning {
+            background-color: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+        .info {
+            background-color: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #2196f3;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #1976d2;
+        }
+        .sql-fix {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            font-family: monospace;
+            white-space: pre-wrap;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Database Schema Verification</h1>
+        <p>This tool will verify if the 'notes' column exists in the patient_checkins table and test all locations.</p>
+        
+        <button onclick="runAllTests()">Run All Tests</button>
+        <button onclick="testDatabaseDirectly()">Test Database Directly</button>
+        <button onclick="generateFixSQL()">Generate Fix SQL</button>
+        
+        <div id="results"></div>
+        
+        <div class="test-section">
+            <h2>Location-Specific Tests</h2>
+            <div id="location-tests"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>SQL Fix (if needed)</h2>
+            <div id="sql-fix" class="sql-fix" style="display: none;"></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        function addResult(message, type = 'info') {
+            const resultsDiv = document.getElementById('results');
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.textContent = message;
+            resultsDiv.appendChild(statusDiv);
+        }
+        
+        async function testDatabaseDirectly() {
+            document.getElementById('results').innerHTML = '';
+            addResult('Testing database schema...', 'info');
+            
+            try {
+                // Test 1: Try to select notes column
+                const { data: selectData, error: selectError } = await supabaseClient
+                    .from('patient_checkins')
+                    .select('id, name, notes')
+                    .limit(1);
+                
+                if (selectError && selectError.message.includes('notes')) {
+                    addResult('❌ Notes column is MISSING from patient_checkins table!', 'error');
+                    addResult('This is causing the sync issues. The column needs to be added to the database.', 'error');
+                    document.getElementById('sql-fix').style.display = 'block';
+                    return false;
+                } else if (selectError) {
+                    addResult(`Database error: ${selectError.message}`, 'error');
+                    return false;
+                } else {
+                    addResult('✅ Notes column EXISTS in patient_checkins table', 'success');
+                }
+                
+                // Test 2: Try to insert with notes
+                const testRecord = {
+                    id: `test-notes-${Date.now()}`,
+                    name: 'Schema Test Patient',
+                    location: 'Birmingham',
+                    date_in: new Date().toLocaleDateString('en-CA'),
+                    time_in: new Date().toLocaleTimeString('en-US', { hour12: false }).slice(0, 5),
+                    status: 'waiting',
+                    notes: 'Test note content'
+                };
+                
+                const { error: insertError } = await supabaseClient
+                    .from('patient_checkins')
+                    .insert(testRecord);
+                
+                if (insertError && insertError.message.includes('notes')) {
+                    addResult('❌ Cannot INSERT into notes column - it may not exist', 'error');
+                    return false;
+                } else if (insertError) {
+                    addResult(`Insert error: ${insertError.message}`, 'error');
+                    return false;
+                } else {
+                    addResult('✅ Successfully inserted test record with notes', 'success');
+                    
+                    // Clean up test record
+                    await supabaseClient
+                        .from('patient_checkins')
+                        .delete()
+                        .eq('id', testRecord.id);
+                    addResult('✅ Test record cleaned up', 'success');
+                }
+                
+                // Test 3: Try to update notes
+                const { data: existingData } = await supabaseClient
+                    .from('patient_checkins')
+                    .select('id')
+                    .limit(1);
+                
+                if (existingData && existingData.length > 0) {
+                    const { error: updateError } = await supabaseClient
+                        .from('patient_checkins')
+                        .update({ notes: 'Updated test note' })
+                        .eq('id', existingData[0].id);
+                    
+                    if (updateError && updateError.message.includes('notes')) {
+                        addResult('❌ Cannot UPDATE notes column - it may not exist', 'error');
+                        return false;
+                    } else if (updateError) {
+                        addResult(`Update error: ${updateError.message}`, 'error');
+                        return false;
+                    } else {
+                        addResult('✅ Successfully updated notes field', 'success');
+                    }
+                }
+                
+                return true;
+                
+            } catch (err) {
+                addResult(`Test failed: ${err.message}`, 'error');
+                return false;
+            }
+        }
+        
+        async function testLocation(location) {
+            const locationDiv = document.createElement('div');
+            locationDiv.innerHTML = `<h3>${location}</h3>`;
+            document.getElementById('location-tests').appendChild(locationDiv);
+            
+            const today = new Date().toLocaleDateString('en-CA');
+            
+            try {
+                // Test server endpoint
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=${location}`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    const msg = document.createElement('div');
+                    msg.className = 'status success';
+                    msg.textContent = `✅ Server endpoint working: ${data.checkins.length} checkins found`;
+                    locationDiv.appendChild(msg);
+                    
+                    // Check if notes field is in response
+                    if (data.checkins.length > 0) {
+                        const hasNotes = data.checkins[0].hasOwnProperty('notes');
+                        const notesMsg = document.createElement('div');
+                        notesMsg.className = hasNotes ? 'status success' : 'status warning';
+                        notesMsg.textContent = hasNotes 
+                            ? '✅ Notes field included in server response' 
+                            : '⚠️ Notes field NOT included in server response';
+                        locationDiv.appendChild(notesMsg);
+                    }
+                } else {
+                    const msg = document.createElement('div');
+                    msg.className = 'status error';
+                    msg.textContent = `❌ Server error: ${data.error}`;
+                    locationDiv.appendChild(msg);
+                }
+                
+                // Test direct database query
+                const { data: dbData, error: dbError } = await supabaseClient
+                    .from('patient_checkins')
+                    .select('id, name, location, notes')
+                    .eq('location', location)
+                    .eq('date_in', today)
+                    .limit(5);
+                
+                if (dbError) {
+                    const msg = document.createElement('div');
+                    msg.className = 'status error';
+                    msg.textContent = `❌ Database error: ${dbError.message}`;
+                    locationDiv.appendChild(msg);
+                } else {
+                    const msg = document.createElement('div');
+                    msg.className = 'status success';
+                    msg.textContent = `✅ Direct database query successful: ${dbData.length} records`;
+                    locationDiv.appendChild(msg);
+                }
+                
+            } catch (err) {
+                const msg = document.createElement('div');
+                msg.className = 'status error';
+                msg.textContent = `❌ Test failed: ${err.message}`;
+                locationDiv.appendChild(msg);
+            }
+        }
+        
+        async function runAllTests() {
+            document.getElementById('results').innerHTML = '';
+            document.getElementById('location-tests').innerHTML = '';
+            
+            // Test database schema first
+            const schemaOk = await testDatabaseDirectly();
+            
+            if (!schemaOk) {
+                addResult('⚠️ Fix the database schema before testing locations', 'warning');
+                generateFixSQL();
+                return;
+            }
+            
+            // Test each location
+            addResult('Testing all locations...', 'info');
+            await testLocation('Birmingham');
+            await testLocation('Berkley');
+            await testLocation('UWM');
+            
+            addResult('✅ All tests completed', 'success');
+        }
+        
+        function generateFixSQL() {
+            const sqlDiv = document.getElementById('sql-fix');
+            sqlDiv.style.display = 'block';
+            sqlDiv.innerHTML = `-- Run this SQL in Supabase SQL Editor to fix the missing notes column:
+
+ALTER TABLE patient_checkins 
+ADD COLUMN IF NOT EXISTS notes TEXT;
+
+-- Verify the column was added:
+SELECT column_name, data_type 
+FROM information_schema.columns 
+WHERE table_name = 'patient_checkins' 
+AND column_name = 'notes';
+
+-- Optional: Add a comment to document the column
+COMMENT ON COLUMN patient_checkins.notes IS 'Additional notes or comments about the check-in';`;
+            
+            addResult('📋 SQL fix generated - copy and run in Supabase SQL Editor', 'warning');
+        }
+    </script>
+</body>
+</html>

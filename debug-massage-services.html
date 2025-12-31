@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Debug Massage Services</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #1a1a1a;
+            color: #00ff00;
+        }
+        pre {
+            background: #000;
+            padding: 15px;
+            border: 1px solid #00ff00;
+            overflow-x: auto;
+        }
+        button {
+            background: #00ff00;
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            cursor: pointer;
+            margin: 5px;
+            font-family: monospace;
+            font-weight: bold;
+        }
+        .error { color: #ff0000; }
+        .info { color: #00ffff; }
+        .success { color: #00ff00; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Debug Massage Services</h1>
+    
+    <button onclick="loadMassageServices()">Load Massage Services</button>
+    <button onclick="testGroupingLogic()">Test Grouping Logic</button>
+    
+    <div id="output"></div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        const output = document.getElementById('output');
+        
+        async function loadMassageServices() {
+            output.innerHTML = '<pre class="info">Loading services...</pre>';
+            
+            try {
+                // Load all services
+                const { data: allServices, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .order('name');
+                
+                if (error) throw error;
+                
+                // Filter massage services
+                const massageServices = allServices.filter(s => 
+                    s.name.toLowerCase().includes('massage')
+                );
+                
+                output.innerHTML = `
+<pre class="success">Found ${allServices.length} total services</pre>
+<pre class="info">Found ${massageServices.length} massage services:</pre>
+<pre>${JSON.stringify(massageServices, null, 2)}</pre>
+
+<h2>Service Names Only:</h2>
+<pre class="success">
+${massageServices.map(s => `• ${s.name} (ID: ${s.id})`).join('\n')}
+</pre>
+
+<h2>Checking for Pattern:</h2>
+<pre>
+${massageServices.map(s => {
+    const match = s.name.match(/(\(\d+ min\))/);
+    return `• "${s.name}" → Duration match: ${match ? match[0] : 'NO MATCH'}`;
+}).join('\n')}
+</pre>
+                `;
+                
+            } catch (error) {
+                output.innerHTML = `<pre class="error">Error: ${error.message}</pre>`;
+            }
+        }
+        
+        async function testGroupingLogic() {
+            output.innerHTML = '<pre class="info">Testing grouping logic...</pre>';
+            
+            try {
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .order('name');
+                
+                if (error) throw error;
+                
+                // Group services by base name (exact copy from front-desk-booking.html)
+                const serviceGroups = {};
+                services.forEach(service => {
+                    // Extract base service name (without duration)
+                    let baseName = service.name;
+                    const durationMatch = service.name.match(/(\(\d+ min\))/);
+                    if (durationMatch) {
+                        baseName = service.name.replace(durationMatch[0], '').trim();
+                    }
+                    
+                    if (!serviceGroups[baseName]) {
+                        serviceGroups[baseName] = [];
+                    }
+                    serviceGroups[baseName].push(service);
+                });
+                
+                // Show grouping results
+                let groupOutput = '<h2>Service Grouping Results:</h2>\n';
+                Object.keys(serviceGroups).sort().forEach(baseName => {
+                    const group = serviceGroups[baseName];
+                    groupOutput += `\n<span class="info">${baseName}</span> (${group.length} items):\n`;
+                    group.forEach(s => {
+                        groupOutput += `  - ${s.name}\n`;
+                    });
+                });
+                
+                // Check specifically for massage
+                const massageRelated = Object.keys(serviceGroups).filter(key => 
+                    key.toLowerCase().includes('massage')
+                );
+                
+                output.innerHTML = `
+<pre>${groupOutput}</pre>
+
+<h2>Massage-related groups:</h2>
+<pre class="success">
+${massageRelated.map(key => `• "${key}" → ${serviceGroups[key].length} variations`).join('\n')}
+</pre>
+
+<h2>What would show in dropdown:</h2>
+<pre>
+${Object.keys(serviceGroups).sort().map(baseName => {
+    const group = serviceGroups[baseName];
+    if (group.length === 1) {
+        return `• ${group[0].name} - $${(parseFloat(group[0].base_price) || 0).toFixed(2)} [SINGLE SERVICE]`;
+    } else {
+        return `• ${baseName} [HAS VARIATIONS - ${group.length} options]`;
+    }
+}).join('\n')}
+</pre>
+                `;
+                
+            } catch (error) {
+                output.innerHTML = `<pre class="error">Error: ${error.message}</pre>`;
+            }
+        }
+        
+        // Auto-load on page load
+        window.onload = loadMassageServices;
+    </script>
+</body>
+</html>

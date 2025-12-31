@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minimal Kiosk Test - Birmingham</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #667eea;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            flex-direction: column;
+        }
+        .content {
+            text-align: center;
+            padding: 20px;
+        }
+        .debug {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            font-family: monospace;
+            font-size: 12px;
+            max-width: 400px;
+        }
+        .debug div {
+            margin: 5px 0;
+        }
+        .button {
+            background: white;
+            color: #667eea;
+            padding: 20px 40px;
+            border-radius: 10px;
+            text-decoration: none;
+            font-size: 20px;
+            margin: 10px;
+            display: inline-block;
+        }
+        #closedOverlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+        }
+        #closedOverlay.active {
+            display: flex;
+        }
+        .error {
+            background: #ff0000;
+            color: white;
+            padding: 10px;
+            margin: 10px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="debug" id="debug">
+        <strong>Debug Info:</strong>
+        <div id="debugInfo"></div>
+    </div>
+    
+    <div class="content">
+        <h1>Birmingham Kiosk Test</h1>
+        <p>If you see this, the page is loading correctly!</p>
+        
+        <a href="/customer/cafe-kiosk-welcome.html?location=Birmingham" class="button">
+            Go to Real Welcome Page
+        </a>
+        
+        <a href="/customer/cafe-kiosk.html?location=Birmingham" class="button">
+            Go to Real Kiosk Page
+        </a>
+    </div>
+    
+    <div id="closedOverlay">
+        <div class="closed-content">
+            <h1>Kiosk is CLOSED</h1>
+            <p>This overlay is showing because the kiosk is set to closed.</p>
+        </div>
+    </div>
+    
+    <div id="errors"></div>
+    
+    <script>
+        // Simple error handler
+        window.onerror = function(msg, url, line, col, error) {
+            const errorDiv = document.getElementById('errors');
+            errorDiv.innerHTML += `<div class="error">JavaScript Error: ${msg} at line ${line}</div>`;
+            return false;
+        };
+        
+        try {
+            // Get location
+            const urlParams = new URLSearchParams(window.location.search);
+            const kioskLocation = urlParams.get('location') || localStorage.getItem('kioskLocation') || 'Birmingham';
+            const location = kioskLocation.toLowerCase();
+            
+            // Debug info
+            const debugInfo = {
+                location: kioskLocation,
+                locationLower: location,
+                manualStatus: localStorage.getItem(`kiosk_${location}_open`),
+                openTime: localStorage.getItem(`kiosk_${location}_open_time`) || '08:00',
+                closeTime: localStorage.getItem(`kiosk_${location}_close_time`) || '16:00',
+                currentTime: new Date().toLocaleTimeString(),
+                shouldShowClosed: false
+            };
+            
+            // Check status
+            const manualStatus = localStorage.getItem(`kiosk_${location}_open`);
+            
+            if (manualStatus === 'false') {
+                debugInfo.shouldShowClosed = true;
+                debugInfo.reason = 'Manually closed';
+                document.getElementById('closedOverlay').classList.add('active');
+            } else if (manualStatus === 'true') {
+                debugInfo.shouldShowClosed = false;
+                debugInfo.reason = 'Manually open';
+            } else {
+                // Check hours
+                const now = new Date();
+                const currentTimeInMinutes = now.getHours() * 60 + now.getMinutes();
+                
+                const [openHour, openMin] = debugInfo.openTime.split(':').map(Number);
+                const [closeHour, closeMin] = debugInfo.closeTime.split(':').map(Number);
+                const openTimeInMinutes = openHour * 60 + openMin;
+                const closeTimeInMinutes = closeHour * 60 + closeMin;
+                
+                debugInfo.currentTimeInMinutes = currentTimeInMinutes;
+                debugInfo.openTimeInMinutes = openTimeInMinutes;
+                debugInfo.closeTimeInMinutes = closeTimeInMinutes;
+                
+                if (currentTimeInMinutes < openTimeInMinutes || currentTimeInMinutes >= closeTimeInMinutes) {
+                    debugInfo.shouldShowClosed = true;
+                    debugInfo.reason = 'Outside scheduled hours';
+                    document.getElementById('closedOverlay').classList.add('active');
+                } else {
+                    debugInfo.shouldShowClosed = false;
+                    debugInfo.reason = 'Within scheduled hours';
+                }
+            }
+            
+            // Display debug info
+            document.getElementById('debugInfo').innerHTML = Object.entries(debugInfo)
+                .map(([key, value]) => `<div>${key}: ${value}</div>`)
+                .join('');
+                
+        } catch (e) {
+            document.getElementById('errors').innerHTML += `<div class="error">Script Error: ${e.message}</div>`;
+        }
+    </script>
+</body>
+</html>

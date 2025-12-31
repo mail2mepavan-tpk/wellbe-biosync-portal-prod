@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TT Document Diagnostics</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+            background: #f5f5f5;
+            margin: 0;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 30px;
+        }
+        .search-section {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+        input, button {
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        input {
+            border: 1px solid #ddd;
+            width: 300px;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            cursor: pointer;
+            margin-left: 10px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        .results {
+            margin-top: 30px;
+        }
+        .section {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .section h2 {
+            color: #667eea;
+            margin-top: 0;
+        }
+        pre {
+            background: #282c34;
+            color: #abb2bf;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 14px;
+        }
+        .success {
+            color: #48bb78;
+        }
+        .warning {
+            color: #ed8936;
+        }
+        .error {
+            color: #e53e3e;
+        }
+        .info {
+            color: #4299e1;
+        }
+        .document-item {
+            background: white;
+            border: 1px solid #e2e8f0;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+        }
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1><i class="fas fa-microscope"></i> TT Document Diagnostics</h1>
+        
+        <div class="search-section">
+            <h2>Patient Lookup</h2>
+            <div class="form-group">
+                <label for="clientId">Patient Client ID (e.g., BW-2025-00008)</label>
+                <input type="text" id="clientId" placeholder="Enter patient client ID" value="BW-2025-00008">
+                <button onclick="runDiagnostics()">
+                    <i class="fas fa-search"></i> Run Diagnostics
+                </button>
+            </div>
+        </div>
+        
+        <div id="results" class="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="../config-loader.js"></script>
+    <script>
+        let supabase;
+        
+        // Initialize
+        window.addEventListener('DOMContentLoaded', async () => {
+            try {
+                const supabaseClients = await window.BeWellConfigLoader.initSupabase();
+                supabase = supabaseClients.main;
+                console.log('Supabase initialized');
+            } catch (error) {
+                console.error('Failed to initialize:', error);
+                showError('Failed to initialize. Please refresh the page.');
+            }
+        });
+        
+        async function runDiagnostics() {
+            const clientId = document.getElementById('clientId').value.trim();
+            if (!clientId) {
+                alert('Please enter a patient client ID');
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Running diagnostics...</div>';
+            
+            try {
+                let html = '';
+                
+                // 1. Find patient
+                html += '<div class="section">';
+                html += '<h2>1. Patient Lookup</h2>';
+                
+                const { data: patient, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('patient_id', clientId)
+                    .single();
+                
+                if (patientError) {
+                    html += `<p class="error">❌ Patient not found: ${patientError.message}</p>`;
+                    resultsDiv.innerHTML = html + '</div>';
+                    return;
+                }
+                
+                html += `<p class="success">✅ Patient found</p>`;
+                html += `<pre>${JSON.stringify({
+                    id: patient.id,
+                    name: `${patient.first_name} ${patient.last_name}`,
+                    email: patient.email,
+                    client_id: patient.patient_id,
+                    tt_enrollment: patient.tt_enrollment_status,
+                    created: patient.created_at
+                }, null, 2)}</pre>`;
+                html += '</div>';
+                
+                // 2. Check intakes
+                html += '<div class="section">';
+                html += '<h2>2. TT Intakes</h2>';
+                
+                const { data: intakes, error: intakeError } = await supabase
+                    .from('tt_intakes')
+                    .select('*')
+                    .eq('patient_id', patient.id)
+                    .order('created_at', { ascending: false });
+                
+                if (!intakes || intakes.length === 0) {
+                    html += '<p class="warning">⚠️ No intakes found</p>';
+                } else {
+                    html += `<p class="success">✅ Found ${intakes.length} intake(s)</p>`;
+                    intakes.forEach((intake, i) => {
+                        const bloodworkAvailable = intake.form_data?.bloodwork_available;
+                        const hasUpload = intake.form_data?.has_bloodwork_upload;
+                        
+                        html += `<div class="document-item">`;
+                        html += `<strong>Intake ${i + 1}</strong><br>`;
+                        html += `ID: ${intake.id}<br>`;
+                        html += `Created: ${new Date(intake.created_at).toLocaleString()}<br>`;
+                        html += `Bloodwork Available: <span class="${bloodworkAvailable === 'yes' ? 'success' : 'info'}">${bloodworkAvailable || 'Not specified'}</span><br>`;
+                        html += `Has Upload Flag: <span class="${hasUpload ? 'success' : 'warning'}">${hasUpload || false}</span><br>`;
+                        html += `Form Fields: ${Object.keys(intake.form_data || {}).length} fields`;
+                        html += `</div>`;
+                    });
+                }
+                html += '</div>';
+                
+                // 3. Check documents
+                html += '<div class="section">';
+                html += '<h2>3. TT Documents</h2>';
+                
+                const { data: documents, error: docError } = await supabase
+                    .from('tt_documents')
+                    .select('*')
+                    .eq('patient_id', patient.id)
+                    .order('uploaded_at', { ascending: false });
+                
+                if (!documents || documents.length === 0) {
+                    html += '<p class="error">❌ No documents found in tt_documents table</p>';
+                    
+                    // Check using Netlify function
+                    try {
+                        const response = await fetch(`/.netlify/functions/tt-document-handler/documents?patient_id=${patient.id}`);
+                        if (response.ok) {
+                            const result = await response.json();
+                            if (result.documents && result.documents.length > 0) {
+                                html += '<p class="info">ℹ️ Netlify function found documents:</p>';
+                                html += `<pre>${JSON.stringify(result.documents, null, 2)}</pre>`;
+                            }
+                        }
+                    } catch (e) {
+                        console.error('Netlify function error:', e);
+                    }
+                } else {
+                    html += `<p class="success">✅ Found ${documents.length} document(s)</p>`;
+                    documents.forEach(doc => {
+                        html += `<div class="document-item">`;
+                        html += `<strong>${doc.file_name}</strong><br>`;
+                        html += `Type: ${doc.upload_type}<br>`;
+                        html += `Uploaded: ${new Date(doc.uploaded_at).toLocaleString()}<br>`;
+                        html += `By: ${doc.uploaded_by}<br>`;
+                        html += `Active: <span class="${doc.is_active ? 'success' : 'error'}">${doc.is_active}</span><br>`;
+                        html += `URL: <a href="${doc.file_url}" target="_blank" rel="noopener noreferrer">View File</a>`;
+                        html += `</div>`;
+                    });
+                }
+                html += '</div>';
+                
+                // 4. Check audit log
+                html += '<div class="section">';
+                html += '<h2>4. Audit Log (Document Related)</h2>';
+                
+                const { data: auditLogs } = await supabase
+                    .from('tt_audit_log')
+                    .select('*')
+                    .eq('patient_id', patient.id)
+                    .or('action.ilike.%document%,action.ilike.%upload%')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (!auditLogs || auditLogs.length === 0) {
+                    html += '<p class="warning">⚠️ No document-related audit logs found</p>';
+                } else {
+                    html += `<p class="info">ℹ️ Found ${auditLogs.length} log entries</p>`;
+                    html += '<pre>' + JSON.stringify(auditLogs.map(log => ({
+                        action: log.action,
+                        time: log.created_at,
+                        details: log.details
+                    })), null, 2) + '</pre>';
+                }
+                html += '</div>';
+                
+                // 5. Check storage
+                html += '<div class="section">';
+                html += '<h2>5. Storage Check</h2>';
+                
+                try {
+                    // Check for files in storage
+                    const { data: files, error: storageError } = await supabase.storage
+                        .from('public')
+                        .list(`tt-documents/${patient.id}`, {
+                            limit: 100,
+                            offset: 0
+                        });
+                    
+                    if (storageError) {
+                        html += `<p class="error">❌ Storage error: ${storageError.message}</p>`;
+                    } else if (!files || files.length === 0) {
+                        html += '<p class="warning">⚠️ No files found in storage for this patient</p>';
+                    } else {
+                        html += `<p class="success">✅ Found ${files.length} file(s) in storage</p>`;
+                        html += '<pre>' + JSON.stringify(files.map(f => ({
+                            name: f.name,
+                            size: f.metadata?.size,
+                            created: f.created_at
+                        })), null, 2) + '</pre>';
+                    }
+                } catch (e) {
+                    html += `<p class="error">❌ Storage check failed: ${e.message}</p>`;
+                }
+                html += '</div>';
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                console.error('Diagnostic error:', error);
+                resultsDiv.innerHTML = `<div class="section"><p class="error">❌ Diagnostic error: ${error.message}</p></div>`;
+            }
+        }
+        
+        function showError(message) {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = `<div class="section"><p class="error">❌ ${message}</p></div>`;
+        }
+    </script>
+</body>
+</html>

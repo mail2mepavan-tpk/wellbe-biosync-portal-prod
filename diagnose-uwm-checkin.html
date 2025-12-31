@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UWM Check-in Diagnostics</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 2px solid #A47C5B;
+            padding-bottom: 10px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 3px;
+            margin: 5px 0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #8a654a;
+        }
+        .log-entry {
+            font-family: monospace;
+            font-size: 12px;
+            padding: 5px;
+            margin: 2px 0;
+            background: #f0f0f0;
+            border-radius: 3px;
+        }
+        .network-test {
+            margin: 10px 0;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 UWM Check-in Diagnostics</h1>
+        
+        <div class="section">
+            <h2>Browser Information</h2>
+            <div id="browserInfo"></div>
+        </div>
+
+        <div class="section">
+            <h2>Environment Tests</h2>
+            <div id="envTests"></div>
+        </div>
+
+        <div class="section">
+            <h2>Supabase Connection Test</h2>
+            <button onclick="testSupabaseConnection()">Test Supabase Connection</button>
+            <div id="supabaseTest"></div>
+        </div>
+
+        <div class="section">
+            <h2>Check-in Submission Test</h2>
+            <button onclick="testCheckInSubmission()">Test Check-in Submission</button>
+            <div id="submissionTest"></div>
+        </div>
+
+        <div class="section">
+            <h2>LocalStorage Test</h2>
+            <button onclick="testLocalStorage()">Test LocalStorage</button>
+            <button onclick="clearLocalStorage()">Clear LocalStorage</button>
+            <div id="localStorageTest"></div>
+        </div>
+
+        <div class="section">
+            <h2>Network Requests Log</h2>
+            <button onclick="clearNetworkLog()">Clear Log</button>
+            <div id="networkLog"></div>
+        </div>
+
+        <div class="section">
+            <h2>Console Log</h2>
+            <button onclick="clearConsoleLog()">Clear Log</button>
+            <div id="consoleLog"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize diagnostics
+        let networkLog = [];
+        let consoleLog = [];
+
+        // Override console methods to capture logs
+        const originalLog = console.log;
+        const originalError = console.error;
+        const originalWarn = console.warn;
+
+        console.log = function(...args) {
+            originalLog.apply(console, args);
+            logToConsole('log', args.join(' '));
+        };
+
+        console.error = function(...args) {
+            originalError.apply(console, args);
+            logToConsole('error', args.join(' '));
+        };
+
+        console.warn = function(...args) {
+            originalWarn.apply(console, args);
+            logToConsole('warn', args.join(' '));
+        };
+
+        function logToConsole(type, message) {
+            const timestamp = new Date().toLocaleTimeString();
+            consoleLog.push({ timestamp, type, message });
+            updateConsoleDisplay();
+        }
+
+        // Display browser information
+        function showBrowserInfo() {
+            const info = {
+                userAgent: navigator.userAgent,
+                platform: navigator.platform,
+                language: navigator.language,
+                cookieEnabled: navigator.cookieEnabled,
+                onLine: navigator.onLine,
+                screenResolution: `${screen.width}x${screen.height}`,
+                windowSize: `${window.innerWidth}x${window.innerHeight}`,
+                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+            };
+
+            let html = '<table>';
+            for (const [key, value] of Object.entries(info)) {
+                html += `<tr><td><strong>${key}:</strong></td><td>${value}</td></tr>`;
+            }
+            html += '</table>';
+
+            document.getElementById('browserInfo').innerHTML = html;
+        }
+
+        // Run environment tests
+        function runEnvironmentTests() {
+            const tests = [
+                {
+                    name: 'LocalStorage Available',
+                    test: () => {
+                        try {
+                            localStorage.setItem('test', 'test');
+                            localStorage.removeItem('test');
+                            return true;
+                        } catch (e) {
+                            return false;
+                        }
+                    }
+                },
+                {
+                    name: 'Fetch API Available',
+                    test: () => typeof fetch !== 'undefined'
+                },
+                {
+                    name: 'JSON Support',
+                    test: () => typeof JSON !== 'undefined'
+                },
+                {
+                    name: 'Audio Context Available',
+                    test: () => typeof (window.AudioContext || window.webkitAudioContext) !== 'undefined'
+                },
+                {
+                    name: 'CORS Support',
+                    test: () => 'withCredentials' in new XMLHttpRequest()
+                }
+            ];
+
+            let html = '';
+            tests.forEach(test => {
+                const passed = test.test();
+                const statusClass = passed ? 'success' : 'error';
+                const statusText = passed ? 'PASSED' : 'FAILED';
+                html += `<div class="status ${statusClass}">${test.name}: ${statusText}</div>`;
+            });
+
+            document.getElementById('envTests').innerHTML = html;
+        }
+
+        // Test Supabase connection
+        async function testSupabaseConnection() {
+            const container = document.getElementById('supabaseTest');
+            container.innerHTML = '<div class="status info">Testing connection...</div>';
+
+            try {
+                const response = await fetch('https://atkfcwdmmwayzyixlpum.supabase.co/rest/v1/', {
+                    headers: {
+                        'apikey': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+                    }
+                });
+
+                if (response.ok) {
+                    container.innerHTML = '<div class="status success">✓ Supabase connection successful</div>';
+                } else {
+                    container.innerHTML = `<div class="status error">✗ Supabase connection failed: ${response.status}</div>`;
+                }
+            } catch (error) {
+                container.innerHTML = `<div class="status error">✗ Network error: ${error.message}</div>`;
+            }
+        }
+
+        // Test check-in submission
+        async function testCheckInSubmission() {
+            const container = document.getElementById('submissionTest');
+            container.innerHTML = '<div class="status info">Testing check-in submission...</div>';
+
+            const testData = {
+                name: 'Test Patient',
+                phone: '555-0123',
+                firstVisit: 'YES',
+                reason: 'Chiropractic',
+                subReason: 'Massage',
+                dateIn: new Date().toLocaleDateString('en-CA'),
+                timeIn: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                source: 'Kiosk',
+                location: 'UWM',
+                ackTime: '',
+                ackBy: '',
+                outTime: '',
+                outBy: '',
+                comment: 'Diagnostic test',
+                status: 'waiting',
+                id: 'test_' + Date.now().toString(),
+                timestamp: new Date().toISOString()
+            };
+
+            try {
+                console.log('Sending test check-in:', testData);
+
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(testData)
+                });
+
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    container.innerHTML = `
+                        <div class="status success">✓ Check-in submission successful</div>
+                        <div class="status info">Response: ${JSON.stringify(result, null, 2)}</div>
+                    `;
+                    
+                    // Try to delete the test entry
+                    setTimeout(async () => {
+                        try {
+                            await fetch('/.netlify/functions/checkin-sync-supabase', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                },
+                                body: JSON.stringify({
+                                    action: 'delete',
+                                    id: result.id || testData.id
+                                })
+                            });
+                            container.innerHTML += '<div class="status info">Test entry cleaned up</div>';
+                        } catch (e) {
+                            console.log('Could not clean up test entry:', e);
+                        }
+                    }, 2000);
+                } else {
+                    container.innerHTML = `
+                        <div class="status error">✗ Check-in submission failed</div>
+                        <div class="status error">Status: ${response.status}</div>
+                        <div class="status error">Response: ${JSON.stringify(result, null, 2)}</div>
+                    `;
+                }
+            } catch (error) {
+                container.innerHTML = `
+                    <div class="status error">✗ Network error: ${error.message}</div>
+                    <div class="status error">Stack: ${error.stack}</div>
+                `;
+            }
+        }
+
+        // Test localStorage
+        function testLocalStorage() {
+            const container = document.getElementById('localStorageTest');
+            let html = '';
+
+            try {
+                // Test basic operations
+                localStorage.setItem('uwm_test', 'test_value');
+                const retrieved = localStorage.getItem('uwm_test');
+                localStorage.removeItem('uwm_test');
+
+                html += '<div class="status success">✓ LocalStorage is working</div>';
+
+                // Check storage usage
+                let totalSize = 0;
+                let itemCount = 0;
+                for (let key in localStorage) {
+                    if (localStorage.hasOwnProperty(key)) {
+                        totalSize += localStorage[key].length + key.length;
+                        itemCount++;
+                    }
+                }
+
+                html += `<div class="status info">Items in storage: ${itemCount}</div>`;
+                html += `<div class="status info">Approximate size: ${(totalSize / 1024).toFixed(2)} KB</div>`;
+
+                // Check for check-in related keys
+                const checkinKeys = Object.keys(localStorage).filter(key => 
+                    key.includes('checkin') || key.includes('patient') || key.includes('kiosk')
+                );
+                
+                html += `<div class="status info">Check-in related keys: ${checkinKeys.length}</div>`;
+                if (checkinKeys.length > 0) {
+                    html += '<div style="max-height: 200px; overflow-y: auto; margin-top: 10px;">';
+                    checkinKeys.forEach(key => {
+                        html += `<div class="log-entry">${key}</div>`;
+                    });
+                    html += '</div>';
+                }
+
+            } catch (error) {
+                html += `<div class="status error">✗ LocalStorage error: ${error.message}</div>`;
+            }
+
+            container.innerHTML = html;
+        }
+
+        function clearLocalStorage() {
+            if (confirm('Are you sure you want to clear all localStorage data?')) {
+                localStorage.clear();
+                testLocalStorage();
+                alert('LocalStorage cleared');
+            }
+        }
+
+        // Network logging
+        function interceptNetworkRequests() {
+            const originalFetch = window.fetch;
+            
+            window.fetch = function(...args) {
+                const [url, options] = args;
+                const startTime = Date.now();
+                
+                return originalFetch.apply(this, args)
+                    .then(response => {
+                        const duration = Date.now() - startTime;
+                        logNetwork({
+                            url,
+                            method: options?.method || 'GET',
+                            status: response.status,
+                            duration,
+                            ok: response.ok,
+                            timestamp: new Date().toLocaleTimeString()
+                        });
+                        return response;
+                    })
+                    .catch(error => {
+                        const duration = Date.now() - startTime;
+                        logNetwork({
+                            url,
+                            method: options?.method || 'GET',
+                            status: 'ERROR',
+                            error: error.message,
+                            duration,
+                            timestamp: new Date().toLocaleTimeString()
+                        });
+                        throw error;
+                    });
+            };
+        }
+
+        function logNetwork(entry) {
+            networkLog.push(entry);
+            updateNetworkDisplay();
+        }
+
+        function updateNetworkDisplay() {
+            const container = document.getElementById('networkLog');
+            let html = '<div style="max-height: 300px; overflow-y: auto;">';
+            
+            networkLog.slice(-20).reverse().forEach(entry => {
+                const statusClass = entry.ok ? 'success' : (entry.error ? 'error' : 'warning');
+                html += `
+                    <div class="log-entry">
+                        <span class="${statusClass}">${entry.method}</span> 
+                        ${entry.url} 
+                        <span class="${statusClass}">[${entry.status}]</span> 
+                        ${entry.duration}ms 
+                        ${entry.timestamp}
+                        ${entry.error ? `<br>Error: ${entry.error}` : ''}
+                    </div>
+                `;
+            });
+            
+            html += '</div>';
+            container.innerHTML = html;
+        }
+
+        function updateConsoleDisplay() {
+            const container = document.getElementById('consoleLog');
+            let html = '<div style="max-height: 300px; overflow-y: auto;">';
+            
+            consoleLog.slice(-20).reverse().forEach(entry => {
+                const typeClass = entry.type === 'error' ? 'error' : (entry.type === 'warn' ? 'warning' : '');
+                html += `
+                    <div class="log-entry ${typeClass}">
+                        [${entry.timestamp}] ${entry.type.toUpperCase()}: ${entry.message}
+                    </div>
+                `;
+            });
+            
+            html += '</div>';
+            container.innerHTML = html;
+        }
+
+        function clearNetworkLog() {
+            networkLog = [];
+            updateNetworkDisplay();
+        }
+
+        function clearConsoleLog() {
+            consoleLog = [];
+            updateConsoleDisplay();
+        }
+
+        // Initialize on load
+        window.addEventListener('load', function() {
+            showBrowserInfo();
+            runEnvironmentTests();
+            interceptNetworkRequests();
+            
+            // Add global error handler
+            window.addEventListener('error', function(event) {
+                logToConsole('error', `Global error: ${event.message} at ${event.filename}:${event.lineno}:${event.colno}`);
+            });
+            
+            window.addEventListener('unhandledrejection', function(event) {
+                logToConsole('error', `Unhandled promise rejection: ${event.reason}`);
+            });
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Staff Scheduling Issue</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .debug-section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 8px; background: #f9f9f9; }
+        .debug-title { font-weight: bold; color: #333; margin-bottom: 10px; }
+        .debug-output { background: #000; color: #0f0; padding: 10px; border-radius: 4px; font-family: monospace; white-space: pre-wrap; margin: 10px 0; }
+        .error { color: #d00; }
+        .success { color: #0a0; }
+        .warning { color: #fa0; }
+        .test-btn { background: #007bff; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin: 5px; }
+        .test-btn:hover { background: #0056b3; }
+        .data-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+        .data-table th, .data-table td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        .data-table th { background: #f2f2f2; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Staff Scheduling System Debug Tool</h1>
+        <p>This tool will help identify why the staff scheduling system is only showing Birmingham location and time inputs are not working.</p>
+        
+        <div class="debug-section">
+            <div class="debug-title">Database Connection Test</div>
+            <button class="test-btn" onclick="testConnection()">Test Database Connection</button>
+            <div id="connection-output" class="debug-output"></div>
+        </div>
+
+        <div class="debug-section">
+            <div class="debug-title">Staff Table Schema Check</div>
+            <button class="test-btn" onclick="checkStaffSchema()">Check Staff Table Schema</button>
+            <div id="schema-output" class="debug-output"></div>
+        </div>
+
+        <div class="debug-section">
+            <div class="debug-title">Services Data Check</div>
+            <button class="test-btn" onclick="checkServices()">Load Services Data</button>
+            <div id="services-output" class="debug-output"></div>
+        </div>
+
+        <div class="debug-section">
+            <div class="debug-title">Staff Data Check</div>
+            <button class="test-btn" onclick="checkStaffData()">Load Staff Data</button>
+            <div id="staff-output" class="debug-output"></div>
+        </div>
+
+        <div class="debug-section">
+            <div class="debug-title">Service Assignment HTML Generation Test</div>
+            <button class="test-btn" onclick="testServiceAssignmentGeneration()">Test HTML Generation</button>
+            <div id="html-test-output" class="debug-output"></div>
+            <div id="generated-html-container"></div>
+        </div>
+
+        <div class="debug-section">
+            <div class="debug-title">Time Input Functionality Test</div>
+            <button class="test-btn" onclick="testTimeInputs()">Test Time Inputs</button>
+            <div id="time-input-test" class="debug-output"></div>
+            <div id="time-test-container" style="margin: 10px 0; padding: 10px; border: 1px solid #ccc; border-radius: 5px;"></div>
+        </div>
+
+        <div class="debug-section">
+            <div class="debug-title">JavaScript Console Messages</div>
+            <div id="console-messages" class="debug-output">Capturing console messages...</div>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script>
+        let supabaseClient;
+        let debugLog = [];
+
+        // Capture console messages
+        const originalConsoleLog = console.log;
+        const originalConsoleError = console.error;
+        const originalConsoleWarn = console.warn;
+
+        function captureConsole(type, ...args) {
+            const message = args.map(arg => typeof arg === 'object' ? JSON.stringify(arg, null, 2) : String(arg)).join(' ');
+            debugLog.push(`[${type.toUpperCase()}] ${new Date().toLocaleTimeString()}: ${message}`);
+            updateConsoleDisplay();
+            
+            // Call original function
+            if (type === 'log') originalConsoleLog(...args);
+            else if (type === 'error') originalConsoleError(...args);
+            else if (type === 'warn') originalConsoleWarn(...args);
+        }
+
+        console.log = (...args) => captureConsole('log', ...args);
+        console.error = (...args) => captureConsole('error', ...args);
+        console.warn = (...args) => captureConsole('warn', ...args);
+
+        function updateConsoleDisplay() {
+            document.getElementById('console-messages').textContent = debugLog.slice(-10).join('\n');
+        }
+
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const element = document.getElementById(`${type}-output`) || document.getElementById('connection-output');
+            if (element) {
+                const className = type === 'error' ? 'error' : type === 'success' ? 'success' : type === 'warning' ? 'warning' : '';
+                element.innerHTML += `<span class="${className}">[${timestamp}] ${message}</span>\n`;
+            }
+            console.log(message);
+        }
+
+        // Initialize Supabase
+        function initializeSupabase() {
+            try {
+                if (typeof config !== 'undefined' && config.api && config.api.supabase) {
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(config.api.supabase.url, config.api.supabase.anonKey);
+                    log('✅ Supabase initialized successfully', 'success');
+                    return true;
+                } else {
+                    log('❌ Config not found or invalid', 'error');
+                    return false;
+                }
+            } catch (error) {
+                log('❌ Error initializing Supabase: ' + error.message, 'error');
+                return false;
+            }
+        }
+
+        // Test database connection
+        async function testConnection() {
+            const output = document.getElementById('connection-output');
+            output.innerHTML = 'Testing connection...\n';
+            
+            if (!initializeSupabase()) {
+                log('❌ Failed to initialize Supabase', 'error');
+                return;
+            }
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('staff')
+                    .select('count')
+                    .limit(1);
+
+                if (error) {
+                    log('❌ Connection test failed: ' + error.message, 'error');
+                    log('Error details: ' + JSON.stringify(error, null, 2), 'error');
+                } else {
+                    log('✅ Database connection successful!', 'success');
+                    log('✅ Staff table is accessible', 'success');
+                }
+            } catch (error) {
+                log('❌ Connection test exception: ' + error.message, 'error');
+            }
+        }
+
+        // Check staff table schema
+        async function checkStaffSchema() {
+            const output = document.getElementById('schema-output');
+            output.innerHTML = 'Checking staff table schema...\n';
+            
+            if (!supabaseClient) {
+                log('❌ Supabase not initialized', 'error');
+                return;
+            }
+
+            try {
+                // Try to get a sample record to see the schema
+                const { data, error } = await supabaseClient
+                    .from('staff')
+                    .select('*')
+                    .limit(1);
+
+                if (error) {
+                    log('❌ Schema check failed: ' + error.message, 'error');
+                } else if (data && data.length > 0) {
+                    log('✅ Staff table structure:', 'success');
+                    const record = data[0];
+                    Object.keys(record).forEach(key => {
+                        const value = record[key];
+                        const type = typeof value;
+                        log(`  ${key}: ${type} ${type === 'object' ? '(JSON)' : ''} = ${JSON.stringify(value).substring(0, 100)}...`, 'info');
+                    });
+                } else {
+                    log('⚠️ Staff table exists but has no records', 'warning');
+                }
+            } catch (error) {
+                log('❌ Schema check exception: ' + error.message, 'error');
+            }
+        }
+
+        // Check services
+        async function checkServices() {
+            const output = document.getElementById('services-output');
+            output.innerHTML = 'Checking services...\n';
+            
+            if (!supabaseClient) {
+                log('❌ Supabase not initialized', 'error');
+                return;
+            }
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('services')
+                    .select('*')
+                    .order('name');
+
+                if (error) {
+                    log('❌ Services check failed: ' + error.message, 'error');
+                } else {
+                    log(`✅ Found ${data.length} services:`, 'success');
+                    data.forEach((service, index) => {
+                        log(`  ${index + 1}. ${service.name} (ID: ${service.id})`, 'info');
+                    });
+                    
+                    // Store services globally for testing
+                    window.testServices = data;
+                }
+            } catch (error) {
+                log('❌ Services check exception: ' + error.message, 'error');
+            }
+        }
+
+        // Check staff data
+        async function checkStaffData() {
+            const output = document.getElementById('staff-output');
+            output.innerHTML = 'Checking staff data...\n';
+            
+            if (!supabaseClient) {
+                log('❌ Supabase not initialized', 'error');
+                return;
+            }
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('staff')
+                    .select('*')
+                    .order('name');
+
+                if (error) {
+                    log('❌ Staff check failed: ' + error.message, 'error');
+                } else {
+                    log(`✅ Found ${data.length} staff members:`, 'success');
+                    data.forEach((member, index) => {
+                        log(`  ${index + 1}. ${member.name || member.full_name} (${member.title || 'No title'})`, 'info');
+                        
+                        // Check service assignments
+                        if (member.service_assignments) {
+                            try {
+                                const assignments = typeof member.service_assignments === 'string' ? 
+                                    JSON.parse(member.service_assignments) : member.service_assignments;
+                                log(`    Service assignments: ${assignments.length} services`, 'info');
+                                assignments.forEach(assignment => {
+                                    log(`      Service: ${assignment.service_id}, Locations: ${assignment.locations ? assignment.locations.length : 0}`, 'info');
+                                });
+                            } catch (e) {
+                                log(`    ❌ Could not parse service_assignments: ${e.message}`, 'error');
+                            }
+                        } else if (member.assigned_services) {
+                            try {
+                                const services = typeof member.assigned_services === 'string' ? 
+                                    JSON.parse(member.assigned_services) : member.assigned_services;
+                                log(`    Assigned services (old format): ${services.length} services`, 'info');
+                            } catch (e) {
+                                log(`    ❌ Could not parse assigned_services: ${e.message}`, 'error');
+                            }
+                        } else {
+                            log(`    No service assignments found`, 'warning');
+                        }
+                    });
+                    
+                    // Store staff globally for testing
+                    window.testStaff = data;
+                }
+            } catch (error) {
+                log('❌ Staff check exception: ' + error.message, 'error');
+            }
+        }
+
+        // Test service assignment HTML generation
+        function testServiceAssignmentGeneration() {
+            const output = document.getElementById('html-test-output');
+            const container = document.getElementById('generated-html-container');
+            output.innerHTML = 'Testing HTML generation...\n';
+            
+            // Check if services are available
+            if (!window.testServices || window.testServices.length === 0) {
+                log('❌ No services loaded. Run "Load Services Data" first.', 'error');
+                return;
+            }
+
+            try {
+                // Generate the HTML similar to addServiceAssignment
+                const services = window.testServices;
+                log(`✅ Generating HTML with ${services.length} services`, 'success');
+                
+                const html = `
+                    <div style="margin-bottom: 15px; padding: 15px; border: 1px solid #ddd; border-radius: 8px; background: #f9f9f9;">
+                        <div style="display: flex; gap: 10px; align-items: center;">
+                            <select class="service-select" style="flex: 1; padding: 8px; border-radius: 4px;">
+                                <option value="">Select a Service...</option>
+                                ${services.map(service => `<option value="${service.id}">${service.name}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div style="margin-top: 10px; font-size: 0.9rem;">
+                            <div style="font-weight: 600; margin-bottom: 10px; color: #333;">Available Locations & Schedules:</div>
+                            
+                            <div style="display: grid; gap: 10px;">
+                                <div style="border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px; background: #fafafa;">
+                                    <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+                                        <input type="checkbox" class="location-checkbox" value="Birmingham" checked> 
+                                        <strong>Birmingham</strong>
+                                    </label>
+                                    <div style="margin-left: 24px;">
+                                        <div style="display: grid; grid-template-columns: 80px 1fr 1fr 60px; gap: 8px; margin-bottom: 6px; align-items: center;">
+                                            <div style="font-size: 0.8rem; font-weight: 500;">Monday:</div>
+                                            <div>
+                                                <input type="time" class="schedule-start" data-location="Birmingham" data-day="monday" value="09:00" style="width: 100%; padding: 3px; font-size: 0.8rem;">
+                                            </div>
+                                            <div>
+                                                <input type="time" class="schedule-end" data-location="Birmingham" data-day="monday" value="17:00" style="width: 100%; padding: 3px; font-size: 0.8rem;">
+                                            </div>
+                                            <label style="font-size: 0.75rem;">
+                                                <input type="checkbox" class="day-off" data-location="Birmingham" data-day="monday"> Off
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div style="border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px; background: #fafafa;">
+                                    <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+                                        <input type="checkbox" class="location-checkbox" value="Berkley" checked> 
+                                        <strong>Berkley</strong>
+                                    </label>
+                                    <div style="margin-left: 24px;">
+                                        <div style="display: grid; grid-template-columns: 80px 1fr 1fr 60px; gap: 8px; margin-bottom: 6px; align-items: center;">
+                                            <div style="font-size: 0.8rem; font-weight: 500;">Monday:</div>
+                                            <div>
+                                                <input type="time" class="schedule-start" data-location="Berkley" data-day="monday" value="09:00" style="width: 100%; padding: 3px; font-size: 0.8rem;">
+                                            </div>
+                                            <div>
+                                                <input type="time" class="schedule-end" data-location="Berkley" data-day="monday" value="17:00" style="width: 100%; padding: 3px; font-size: 0.8rem;">
+                                            </div>
+                                            <label style="font-size: 0.75rem;">
+                                                <input type="checkbox" class="day-off" data-location="Berkley" data-day="monday"> Off
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div style="border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px; background: #fafafa;">
+                                    <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+                                        <input type="checkbox" class="location-checkbox" value="UWM" checked> 
+                                        <strong>UWM</strong>
+                                    </label>
+                                    <div style="margin-left: 24px;">
+                                        <div style="display: grid; grid-template-columns: 80px 1fr 1fr 60px; gap: 8px; margin-bottom: 6px; align-items: center;">
+                                            <div style="font-size: 0.8rem; font-weight: 500;">Monday:</div>
+                                            <div>
+                                                <input type="time" class="schedule-start" data-location="UWM" data-day="monday" value="09:00" style="width: 100%; padding: 3px; font-size: 0.8rem;">
+                                            </div>
+                                            <div>
+                                                <input type="time" class="schedule-end" data-location="UWM" data-day="monday" value="17:00" style="width: 100%; padding: 3px; font-size: 0.8rem;">
+                                            </div>
+                                            <label style="font-size: 0.75rem;">
+                                                <input type="checkbox" class="day-off" data-location="UWM" data-day="monday"> Off
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                
+                container.innerHTML = html;
+                log('✅ HTML generated successfully', 'success');
+                log('✅ All three locations should be visible below', 'success');
+                
+                // Count elements
+                const locationCheckboxes = container.querySelectorAll('.location-checkbox');
+                const timeInputs = container.querySelectorAll('input[type="time"]');
+                log(`✅ Generated ${locationCheckboxes.length} location checkboxes`, 'success');
+                log(`✅ Generated ${timeInputs.length} time inputs`, 'success');
+                
+            } catch (error) {
+                log('❌ HTML generation failed: ' + error.message, 'error');
+            }
+        }
+
+        // Test time inputs
+        function testTimeInputs() {
+            const output = document.getElementById('time-input-test');
+            const container = document.getElementById('time-test-container');
+            output.innerHTML = 'Testing time input functionality...\n';
+            
+            try {
+                // Create a simple time input test
+                container.innerHTML = `
+                    <h4>Time Input Test</h4>
+                    <div style="margin: 10px 0;">
+                        <label>Birmingham Start Time: </label>
+                        <input type="time" id="test-time-1" value="09:00" onchange="logTimeChange(this)">
+                    </div>
+                    <div style="margin: 10px 0;">
+                        <label>Berkley Start Time: </label>
+                        <input type="time" id="test-time-2" value="10:00" onchange="logTimeChange(this)">
+                    </div>
+                    <div style="margin: 10px 0;">
+                        <label>UWM Start Time: </label>
+                        <input type="time" id="test-time-3" value="11:00" onchange="logTimeChange(this)">
+                    </div>
+                    <div style="margin: 10px 0;">
+                        <button onclick="readTimeValues()" style="padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px;">Read Time Values</button>
+                    </div>
+                `;
+                
+                log('✅ Time input test created', 'success');
+                log('Try changing the time values above and click "Read Time Values"', 'info');
+                
+            } catch (error) {
+                log('❌ Time input test failed: ' + error.message, 'error');
+            }
+        }
+
+        // Time change logger
+        function logTimeChange(input) {
+            const output = document.getElementById('time-input-test');
+            output.innerHTML += `Time changed: ${input.id} = ${input.value}\n`;
+        }
+
+        // Read time values
+        function readTimeValues() {
+            const output = document.getElementById('time-input-test');
+            const time1 = document.getElementById('test-time-1').value;
+            const time2 = document.getElementById('test-time-2').value;
+            const time3 = document.getElementById('test-time-3').value;
+            
+            output.innerHTML += `\nCurrent time values:\n`;
+            output.innerHTML += `  Birmingham: ${time1}\n`;
+            output.innerHTML += `  Berkley: ${time2}\n`;
+            output.innerHTML += `  UWM: ${time3}\n`;
+        }
+
+        // Initialize on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            log('🔍 Debug tool ready. Click buttons above to run tests.', 'info');
+            
+            // Try to initialize Supabase immediately
+            setTimeout(() => {
+                if (!supabaseClient) {
+                    testConnection();
+                }
+            }, 1000);
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Authentication Debug Dashboard - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #A47C5B; }
+        h2 { color: #333; margin-top: 30px; }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 5px;
+            border: 1px solid #e0e0e0;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover { background: #8a6849; }
+        input {
+            padding: 10px;
+            margin: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 250px;
+            font-size: 14px;
+        }
+        .result {
+            margin: 15px 0;
+            padding: 15px;
+            background: #f4f4f4;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 13px;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .success { color: #4CAF50; font-weight: bold; }
+        .error { color: #f44336; font-weight: bold; }
+        .info { color: #2196F3; }
+        .warning { color: #ff9800; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 10px;
+            text-align: left;
+        }
+        th {
+            background: #A47C5B;
+            color: white;
+        }
+        tr:nth-child(even) { background: #f9f9f9; }
+        .status-ready { color: #4CAF50; font-weight: bold; }
+        .status-error { color: #f44336; font-weight: bold; }
+        .sql-query {
+            background: #263238;
+            color: #aed581;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            margin: 10px 0;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 Authentication Debug Dashboard</h1>
+        
+        <div class="section">
+            <h2>1. Quick Login Test</h2>
+            <input type="text" id="testUsername" placeholder="Username (e.g., bhamfront)" value="bhamfront">
+            <input type="password" id="testPassword" placeholder="Password" value="$Be7926570">
+            <button onclick="testLogin()">Test Login</button>
+            <div id="loginResult" class="result"></div>
+        </div>
+
+        <div class="section">
+            <h2>2. Test Specific Password Hash</h2>
+            <input type="text" id="hashToTest" placeholder="Paste hash from database" style="width: 500px;">
+            <input type="password" id="passwordToTest" placeholder="Password to test" value="$Be7926570">
+            <button onclick="testSpecificHash()">Test Hash</button>
+            <div id="hashResult" class="result"></div>
+        </div>
+
+        <div class="section">
+            <h2>3. Check User Status in Database</h2>
+            <button onclick="checkAllUsers()">Check All Users</button>
+            <button onclick="checkSpecificUser()">Check Specific User</button>
+            <input type="text" id="specificUsername" placeholder="Username to check" value="bhamfront">
+            <div id="dbResult" class="result"></div>
+        </div>
+
+        <div class="section">
+            <h2>4. SQL Queries to Fix Issues</h2>
+            <h3>Fix bhamfront role (run in Supabase):</h3>
+            <div class="sql-query">UPDATE staff 
+SET role = 'admin'
+WHERE username = 'bhamfront';</div>
+            
+            <h3>Check all users status:</h3>
+            <div class="sql-query">SELECT username, role, active, LENGTH(password_hash) AS hash_len, LEFT(password_hash, 10) AS hash_head
+FROM staff WHERE username IN ('admin', 'bhamfront', 'sjc543', 'staff');</div>
+
+            <h3>Fix all uppercase roles:</h3>
+            <div class="sql-query">UPDATE staff
+SET role = LOWER(role)
+WHERE role != LOWER(role);</div>
+        </div>
+
+        <div class="section">
+            <h2>5. Generate New Password Hash</h2>
+            <input type="password" id="newPassword" placeholder="Password to hash" value="$Be7926570">
+            <button onclick="generateHash()">Generate Hash</button>
+            <div id="hashGenResult" class="result"></div>
+        </div>
+
+        <div class="section">
+            <h2>6. System Status</h2>
+            <button onclick="checkSystemStatus()">Check Auth System Status</button>
+            <div id="systemResult" class="result"></div>
+        </div>
+    </div>
+
+    <script>
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type === 'success' ? 'success' : 
+                            type === 'error' ? 'error' : 
+                            type === 'warning' ? 'warning' : 'info';
+            element.innerHTML += `<span class="${className}">[${timestamp}] ${message}</span>\n`;
+        }
+
+        function clearLog(elementId) {
+            document.getElementById(elementId).innerHTML = '';
+        }
+
+        async function testLogin() {
+            clearLog('loginResult');
+            const username = document.getElementById('testUsername').value;
+            const password = document.getElementById('testPassword').value;
+            
+            log('loginResult', `Testing login for username: ${username}`, 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/secure-auth-with-logging', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'login',
+                        type: 'staff',
+                        credentials: { username, password },
+                        sessionId: 'debug-' + Date.now(),
+                        location: 'debug'
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    log('loginResult', '✅ LOGIN SUCCESSFUL!', 'success');
+                    log('loginResult', 'User data: ' + JSON.stringify(data.user, null, 2), 'success');
+                } else {
+                    log('loginResult', `❌ LOGIN FAILED: ${data.error}`, 'error');
+                    log('loginResult', 'Response status: ' + response.status, 'error');
+                }
+                
+                log('loginResult', 'Full response: ' + JSON.stringify(data, null, 2), 'info');
+                
+            } catch (error) {
+                log('loginResult', `❌ Network error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testSpecificHash() {
+            clearLog('hashResult');
+            const hash = document.getElementById('hashToTest').value;
+            const password = document.getElementById('passwordToTest').value;
+            
+            if (!hash) {
+                log('hashResult', 'Please paste a hash to test', 'warning');
+                return;
+            }
+            
+            log('hashResult', 'Testing hash validity...', 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/test-bcrypt', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password, hash })
+                });
+                
+                const data = await response.json();
+                
+                if (data.testResults && data.testResults.providedTest) {
+                    const test = data.testResults.providedTest;
+                    if (test.valid) {
+                        log('hashResult', '✅ HASH IS VALID! Password matches the hash.', 'success');
+                    } else {
+                        log('hashResult', '❌ HASH IS INVALID! Password does not match.', 'error');
+                    }
+                }
+                
+                log('hashResult', 'Full test results: ' + JSON.stringify(data, null, 2), 'info');
+                
+            } catch (error) {
+                log('hashResult', `❌ Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkAllUsers() {
+            clearLog('dbResult');
+            log('dbResult', 'Checking all users in database...', 'info');
+            
+            try {
+                const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+                const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+                
+                const response = await fetch(`${supabaseUrl}/rest/v1/staff?select=username,email,role,active,password_hash`, {
+                    headers: {
+                        'apikey': supabaseKey,
+                        'Authorization': `Bearer ${supabaseKey}`
+                    }
+                });
+                
+                const users = await response.json();
+                
+                if (response.ok && users.length > 0) {
+                    log('dbResult', `Found ${users.length} users:`, 'success');
+                    
+                    let table = '<table><tr><th>Username</th><th>Role</th><th>Active</th><th>Has Password</th><th>Status</th></tr>';
+                    
+                    users.forEach(user => {
+                        const hasPassword = user.password_hash && user.password_hash.length === 60;
+                        const validRole = ['staff', 'admin', 'management', 'custom'].includes(user.role.toLowerCase());
+                        const isReady = user.active && hasPassword && validRole;
+                        
+                        table += `<tr>
+                            <td>${user.username}</td>
+                            <td>${user.role} ${user.role !== user.role.toLowerCase() ? '⚠️ UPPERCASE!' : ''}</td>
+                            <td>${user.active ? '✅' : '❌'}</td>
+                            <td>${hasPassword ? '✅' : '❌'}</td>
+                            <td class="${isReady ? 'status-ready' : 'status-error'}">${isReady ? 'READY' : 'NOT READY'}</td>
+                        </tr>`;
+                    });
+                    
+                    table += '</table>';
+                    document.getElementById('dbResult').innerHTML += table;
+                    
+                } else {
+                    log('dbResult', '❌ No users found or error querying database', 'error');
+                }
+                
+            } catch (error) {
+                log('dbResult', `❌ Database error: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkSpecificUser() {
+            clearLog('dbResult');
+            const username = document.getElementById('specificUsername').value;
+            
+            if (!username) {
+                log('dbResult', 'Please enter a username', 'warning');
+                return;
+            }
+            
+            log('dbResult', `Checking user: ${username}`, 'info');
+            
+            try {
+                const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+                const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+                
+                const response = await fetch(`${supabaseUrl}/rest/v1/staff?username=eq.${username}&select=*`, {
+                    headers: {
+                        'apikey': supabaseKey,
+                        'Authorization': `Bearer ${supabaseKey}`
+                    }
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok && data.length > 0) {
+                    const user = data[0];
+                    log('dbResult', '✅ User found!', 'success');
+                    log('dbResult', `Username: ${user.username}`, 'info');
+                    log('dbResult', `Email: ${user.email}`, 'info');
+                    log('dbResult', `Role: ${user.role} ${user.role !== user.role.toLowerCase() ? '⚠️ NEEDS LOWERCASE!' : '✅'}`, user.role !== user.role.toLowerCase() ? 'warning' : 'info');
+                    log('dbResult', `Active: ${user.active ? '✅ YES' : '❌ NO'}`, user.active ? 'success' : 'error');
+                    log('dbResult', `Password Hash: ${user.password_hash ? `✅ Present (${user.password_hash.length} chars)` : '❌ MISSING'}`, user.password_hash ? 'success' : 'error');
+                    
+                    if (user.password_hash) {
+                        log('dbResult', `Hash preview: ${user.password_hash.substring(0, 20)}...`, 'info');
+                    }
+                    
+                    // Check if ready to login
+                    const hasPassword = user.password_hash && user.password_hash.length === 60;
+                    const validRole = ['staff', 'admin', 'management', 'custom'].includes(user.role.toLowerCase());
+                    const isReady = user.active && hasPassword && validRole;
+                    
+                    if (isReady) {
+                        log('dbResult', '✅ USER IS READY TO LOGIN!', 'success');
+                    } else {
+                        log('dbResult', '❌ USER NOT READY TO LOGIN', 'error');
+                        if (!user.active) log('dbResult', '- User is not active', 'error');
+                        if (!hasPassword) log('dbResult', '- Password hash is missing or invalid', 'error');
+                        if (!validRole) log('dbResult', `- Role "${user.role}" is not valid (must be lowercase: staff, admin, management, or custom)`, 'error');
+                    }
+                    
+                } else {
+                    log('dbResult', `❌ User "${username}" not found`, 'error');
+                }
+                
+            } catch (error) {
+                log('dbResult', `❌ Database error: ${error.message}`, 'error');
+            }
+        }
+
+        async function generateHash() {
+            clearLog('hashGenResult');
+            const password = document.getElementById('newPassword').value;
+            
+            if (!password) {
+                log('hashGenResult', 'Please enter a password', 'warning');
+                return;
+            }
+            
+            log('hashGenResult', 'Generating hash using Netlify function...', 'info');
+            
+            try {
+                const response = await fetch('/.netlify/functions/generate-password-hash', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok && data.hash) {
+                    log('hashGenResult', '✅ Hash generated successfully!', 'success');
+                    log('hashGenResult', `Hash: ${data.hash}`, 'success');
+                    log('hashGenResult', '\nSQL to update user:', 'info');
+                    log('hashGenResult', `UPDATE staff SET password_hash = '${data.hash}' WHERE username = 'bhamfront';`, 'info');
+                } else {
+                    log('hashGenResult', '❌ Failed to generate hash', 'error');
+                }
+                
+            } catch (error) {
+                log('hashGenResult', `❌ Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkSystemStatus() {
+            clearLog('systemResult');
+            log('systemResult', 'Checking authentication system status...', 'info');
+            
+            // Check if auth functions are available
+            log('systemResult', 'Checking Netlify functions...', 'info');
+            
+            const functions = [
+                { name: 'secure-auth-with-logging', url: '/.netlify/functions/secure-auth-with-logging' },
+                { name: 'generate-password-hash', url: '/.netlify/functions/generate-password-hash' },
+                { name: 'test-bcrypt', url: '/.netlify/functions/test-bcrypt' }
+            ];
+            
+            for (const func of functions) {
+                try {
+                    const response = await fetch(func.url, { method: 'OPTIONS' });
+                    if (response.ok || response.status === 200) {
+                        log('systemResult', `✅ ${func.name} is responding`, 'success');
+                    } else {
+                        log('systemResult', `⚠️ ${func.name} returned status ${response.status}`, 'warning');
+                    }
+                } catch (error) {
+                    log('systemResult', `❌ ${func.name} is not accessible: ${error.message}`, 'error');
+                }
+            }
+            
+            // Check localStorage for any cached auth data
+            log('systemResult', '\nChecking cached authentication data...', 'info');
+            const authToken = localStorage.getItem('authToken');
+            const userData = localStorage.getItem('userData');
+            
+            if (authToken) {
+                log('systemResult', '✅ Auth token found in localStorage', 'success');
+            } else {
+                log('systemResult', 'ℹ️ No auth token in localStorage', 'info');
+            }
+            
+            if (userData) {
+                try {
+                    const user = JSON.parse(userData);
+                    log('systemResult', `✅ Cached user data found: ${user.username || user.email}`, 'success');
+                } catch (e) {
+                    log('systemResult', '⚠️ Cached user data is corrupted', 'warning');
+                }
+            } else {
+                log('systemResult', 'ℹ️ No cached user data', 'info');
+            }
+        }
+
+        // Auto-check system status on load
+        window.onload = () => {
+            checkSystemStatus();
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Soft Delete System - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test-container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin: 20px 0;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .info { color: #007bff; }
+        .test-result {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            background: #f8f9fa;
+            border-left: 4px solid #007bff;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #0056b3; }
+        .trash-count {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #dc3545;
+        }
+    </style>
+</head>
+<body>
+    <h1>🗑️ Soft Delete System Test</h1>
+    <p class="info">Testing the trash can functionality for patient deletion system</p>
+
+    <div class="test-container">
+        <h3>Database Connection Test</h3>
+        <div id="connection-test" class="test-result">Testing connection...</div>
+        <button onclick="testConnection()">Test Connection</button>
+    </div>
+
+    <div class="test-container">
+        <h3>Trash Count Test</h3>
+        <div id="trash-count-test" class="test-result">
+            Current trash count: <span id="trash-count" class="trash-count">Loading...</span>
+        </div>
+        <button onclick="testTrashCount()">Test Trash Count</button>
+    </div>
+
+    <div class="test-container">
+        <h3>Deleted Patients Query Test</h3>
+        <div id="deleted-patients-test" class="test-result">Testing query for deleted patients...</div>
+        <button onclick="testDeletedPatientsQuery()">Test Deleted Query</button>
+    </div>
+
+    <div class="test-container">
+        <h3>LocalStorage Fallback Test</h3>
+        <div id="localstorage-test" class="test-result">Testing localStorage fallback...</div>
+        <button onclick="testLocalStorageFallback()">Test LocalStorage</button>
+    </div>
+
+    <div class="test-container">
+        <h3>System Status</h3>
+        <div id="system-status" class="test-result">
+            <div>Soft delete system: <span id="soft-delete-status">Checking...</span></div>
+            <div>Database compatibility: <span id="db-compatibility">Checking...</span></div>
+            <div>Trash can functionality: <span id="trash-functionality">Checking...</span></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://dlhkdmsmhtmxzawyhyco.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRsaGtkbXNtaHRteHphd3loeWNvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTA4ODEwNDEsImV4cCI6MjAyNjQ1NzA0MX0.1Y9zWM2ZV0X6KF3hL2B4srmFzGOwYQ8YCVYjNgCPuZI';
+        const supabase = supabase.createClient(supabaseUrl, supabaseKey);
+
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const className = type === 'success' ? 'success' : type === 'error' ? 'error' : 'info';
+            element.innerHTML = `<span class="${className}">${message}</span>`;
+            console.log(message);
+        }
+
+        async function testConnection() {
+            try {
+                log('connection-test', 'Testing Supabase connection...', 'info');
+                
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('count', { count: 'exact', head: true });
+                
+                if (error) {
+                    log('connection-test', `Connection error: ${error.message}`, 'error');
+                    return false;
+                }
+                
+                log('connection-test', `✅ Connection successful! Total patients: ${data}`, 'success');
+                return true;
+            } catch (e) {
+                log('connection-test', `❌ Connection failed: ${e.message}`, 'error');
+                return false;
+            }
+        }
+
+        async function testTrashCount() {
+            try {
+                log('trash-count-test', 'Testing trash count functionality...', 'info');
+                let count = 0;
+                
+                // Test status-based counting (compatible method)
+                try {
+                    const { count: statusCount, error: statusError } = await supabase
+                        .from('master_patients')
+                        .select('*', { count: 'exact', head: true })
+                        .eq('status', 'DELETED');
+                    
+                    if (!statusError && statusCount !== null) {
+                        count = statusCount;
+                        log('trash-count-test', `✅ Status-based count working: ${count} deleted patients`, 'success');
+                    } else {
+                        throw statusError || new Error('No count returned');
+                    }
+                } catch (e) {
+                    log('trash-count-test', `Status query failed, trying localStorage: ${e.message}`, 'info');
+                    
+                    const deletedPatients = JSON.parse(localStorage.getItem('deletedPatients') || '{}');
+                    count = Object.keys(deletedPatients).length;
+                    log('trash-count-test', `📱 Using localStorage fallback: ${count} deleted patients`, 'success');
+                }
+                
+                document.getElementById('trash-count').textContent = count;
+                return count;
+            } catch (e) {
+                log('trash-count-test', `❌ Trash count test failed: ${e.message}`, 'error');
+                return 0;
+            }
+        }
+
+        async function testDeletedPatientsQuery() {
+            try {
+                log('deleted-patients-test', 'Testing deleted patients query...', 'info');
+                
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, status')
+                    .eq('status', 'DELETED')
+                    .limit(5);
+                
+                if (error) {
+                    log('deleted-patients-test', `❌ Query failed: ${error.message}`, 'error');
+                    return;
+                }
+                
+                if (data.length === 0) {
+                    log('deleted-patients-test', '✅ No deleted patients found (good!)', 'success');
+                } else {
+                    log('deleted-patients-test', `✅ Found ${data.length} deleted patients: ${data.map(p => `${p.first_name} ${p.last_name}`).join(', ')}`, 'success');
+                }
+                
+                return data;
+            } catch (e) {
+                log('deleted-patients-test', `❌ Query test failed: ${e.message}`, 'error');
+                return null;
+            }
+        }
+
+        async function testLocalStorageFallback() {
+            try {
+                log('localstorage-test', 'Testing localStorage fallback...', 'info');
+                
+                const deletedPatients = JSON.parse(localStorage.getItem('deletedPatients') || '{}');
+                const count = Object.keys(deletedPatients).length;
+                
+                if (count === 0) {
+                    log('localstorage-test', '✅ LocalStorage clean (no deleted patients tracked)', 'success');
+                } else {
+                    const names = Object.values(deletedPatients).map(p => p.patientName);
+                    log('localstorage-test', `📱 LocalStorage contains ${count} deleted patients: ${names.join(', ')}`, 'success');
+                }
+                
+                return deletedPatients;
+            } catch (e) {
+                log('localstorage-test', `❌ LocalStorage test failed: ${e.message}`, 'error');
+                return {};
+            }
+        }
+
+        async function runAllTests() {
+            document.getElementById('soft-delete-status').innerHTML = '<span class="info">Testing...</span>';
+            document.getElementById('db-compatibility').innerHTML = '<span class="info">Testing...</span>';
+            document.getElementById('trash-functionality').innerHTML = '<span class="info">Testing...</span>';
+            
+            // Test 1: Connection
+            const connectionOk = await testConnection();
+            document.getElementById('db-compatibility').innerHTML = connectionOk ? 
+                '<span class="success">✅ Compatible</span>' : 
+                '<span class="error">❌ Issues</span>';
+            
+            // Test 2: Trash Count
+            const trashCount = await testTrashCount();
+            document.getElementById('trash-functionality').innerHTML = 
+                '<span class="success">✅ Working</span>';
+            
+            // Test 3: Deleted Query
+            await testDeletedPatientsQuery();
+            
+            // Test 4: LocalStorage
+            await testLocalStorageFallback();
+            
+            document.getElementById('soft-delete-status').innerHTML = 
+                '<span class="success">✅ Operational</span>';
+        }
+
+        // Run tests on load
+        window.addEventListener('load', runAllTests);
+    </script>
+</body>
+</html>

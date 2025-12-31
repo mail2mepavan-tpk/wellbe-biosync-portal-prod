@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Supabase User Audit - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+            border: 1px solid #e0e0e0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            text-align: left;
+            padding: 8px;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #A47C5B;
+            color: white;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #8a6849;
+        }
+        input, textarea {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .code {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 14px;
+            overflow-x: auto;
+        }
+        .success { color: #4CAF50; }
+        .error { color: #f44336; }
+        .warning { color: #FF9800; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Supabase User Audit Tool</h1>
+        
+        <div class="section">
+            <h2>1. Current Staff Users</h2>
+            <button onclick="fetchStaffUsers()">Fetch Staff Users</button>
+            <div id="staff-users"></div>
+        </div>
+
+        <div class="section">
+            <h2>2. SQL Queries for Manual Audit</h2>
+            <p>Run these in your Supabase SQL editor:</p>
+            <div class="code">
+-- View all staff users
+SELECT id, username, email, full_name, role, active, last_login, created_at
+FROM staff
+ORDER BY active DESC, last_login DESC;
+
+-- Check for admin user
+SELECT * FROM staff WHERE username = 'admin';
+
+-- View active users only
+SELECT username, email, role, last_login
+FROM staff
+WHERE active = true
+ORDER BY role, username;
+
+-- Count users by role
+SELECT role, COUNT(*) as count
+FROM staff
+WHERE active = true
+GROUP BY role;
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>3. Create Admin User with Bcrypt</h2>
+            <p>First, generate a bcrypt hash for your password:</p>
+            <input type="password" id="new-password" placeholder="Enter password to hash">
+            <button onclick="generateHash()">Generate Bcrypt Hash</button>
+            <div id="hash-result"></div>
+            
+            <p>Then use this SQL:</p>
+            <div class="code" id="create-user-sql">
+-- Replace [HASH] with the generated bcrypt hash
+INSERT INTO staff (
+    username, 
+    email, 
+    full_name, 
+    role, 
+    password_hash, 
+    active,
+    created_at
+) VALUES (
+    'admin',
+    'admin@bewelllifestylecenters.com',
+    'Admin User',
+    'management',
+    '[HASH]',
+    true,
+    NOW()
+) ON CONFLICT (username) 
+DO UPDATE SET 
+    password_hash = EXCLUDED.password_hash,
+    active = true;
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>4. Test Database Connection</h2>
+            <button onclick="testConnection()">Test Supabase Connection</button>
+            <div id="connection-result"></div>
+        </div>
+
+        <div class="section">
+            <h2>5. Quick Password Reset SQL</h2>
+            <p>For existing users, update password:</p>
+            <div class="code">
+-- Update admin password (replace [HASH] with bcrypt hash)
+UPDATE staff 
+SET password_hash = '[HASH]'
+WHERE username = 'admin';
+
+-- Activate user if inactive
+UPDATE staff 
+SET active = true, login_attempts = 0
+WHERE username = 'admin';
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>6. Migration Plan</h2>
+            <ol>
+                <li>✅ Audit existing users with queries above</li>
+                <li>✅ Generate bcrypt hash for new password</li>
+                <li>✅ Create/update admin user in Supabase</li>
+                <li>✅ Test login with new credentials</li>
+                <li>✅ Remove hardcoded fallbacks from code</li>
+                <li>✅ Update staff documentation</li>
+            </ol>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/bcryptjs/2.4.3/bcrypt.min.js"></script>
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        async function fetchStaffUsers() {
+            const container = document.getElementById('staff-users');
+            container.innerHTML = '<p>Fetching users...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('staff')
+                    .select('id, username, email, full_name, role, active, last_login')
+                    .order('active', { ascending: false })
+                    .order('username');
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    let html = '<table>';
+                    html += '<tr><th>Username</th><th>Email</th><th>Name</th><th>Role</th><th>Active</th><th>Last Login</th></tr>';
+                    
+                    data.forEach(user => {
+                        const active = user.active ? '✅' : '❌';
+                        const lastLogin = user.last_login ? new Date(user.last_login).toLocaleDateString() : 'Never';
+                        html += `<tr>
+                            <td>${user.username}</td>
+                            <td>${user.email}</td>
+                            <td>${user.full_name}</td>
+                            <td>${user.role}</td>
+                            <td>${active}</td>
+                            <td>${lastLogin}</td>
+                        </tr>`;
+                    });
+                    
+                    html += '</table>';
+                    container.innerHTML = html;
+                } else {
+                    container.innerHTML = '<p class="warning">No staff users found in database</p>';
+                }
+            } catch (error) {
+                container.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+
+        async function generateHash() {
+            const password = document.getElementById('new-password').value;
+            if (!password) {
+                alert('Please enter a password');
+                return;
+            }
+            
+            const container = document.getElementById('hash-result');
+            container.innerHTML = '<p>Generating hash...</p>';
+            
+            try {
+                // Generate salt and hash
+                const salt = bcrypt.genSaltSync(10);
+                const hash = bcrypt.hashSync(password, salt);
+                
+                container.innerHTML = `
+                    <p class="success">✅ Hash generated successfully!</p>
+                    <div class="code">${hash}</div>
+                    <p>Copy this hash and use it in the SQL query below.</p>
+                `;
+                
+                // Update SQL with the hash
+                document.getElementById('create-user-sql').innerHTML = `-- Admin user creation with your password
+INSERT INTO staff (
+    username, 
+    email, 
+    full_name, 
+    role, 
+    password_hash, 
+    active,
+    created_at
+) VALUES (
+    'admin',
+    'admin@bewelllifestylecenters.com',
+    'Admin User',
+    'management',
+    '${hash}',
+    true,
+    NOW()
+) ON CONFLICT (username) 
+DO UPDATE SET 
+    password_hash = EXCLUDED.password_hash,
+    active = true;`;
+                
+            } catch (error) {
+                container.innerHTML = `<p class="error">Error generating hash: ${error.message}</p>`;
+            }
+        }
+
+        async function testConnection() {
+            const container = document.getElementById('connection-result');
+            container.innerHTML = '<p>Testing connection...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('staff')
+                    .select('count')
+                    .limit(1);
+                
+                if (error) throw error;
+                
+                container.innerHTML = '<p class="success">✅ Successfully connected to Supabase!</p>';
+            } catch (error) {
+                container.innerHTML = `<p class="error">❌ Connection failed: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

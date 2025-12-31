@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Migrate Service Variations</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #3E5B3D;
+            color: white;
+        }
+        .error {
+            color: red;
+            background: #ffe0e0;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success {
+            color: green;
+            background: #e0ffe0;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2d4a2c;
+        }
+        .variation-tag {
+            background: #e0e0e0;
+            padding: 3px 8px;
+            margin: 2px;
+            border-radius: 12px;
+            display: inline-block;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+    <h1>Service Variations Migration Tool</h1>
+    <p>This tool will migrate variations from the services table JSON column to the service_variations table.</p>
+    
+    <h2>Services with Variations in JSON Column</h2>
+    <div id="services-list"></div>
+    
+    <h2>Current Service Variations Table</h2>
+    <div id="variations-table"></div>
+    
+    <div style="margin-top: 30px;">
+        <button onclick="migrateAllVariations()">Migrate All Variations</button>
+        <button onclick="clearServiceVariationsTable()" style="background: #dc3545;">Clear Service Variations Table</button>
+    </div>
+    
+    <div id="migration-result"></div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function loadServicesWithVariations() {
+            const { data: services, error } = await supabase
+                .from('services')
+                .select('*')
+                .not('variations', 'is', null)
+                .order('name');
+            
+            const div = document.getElementById('services-list');
+            if (error) {
+                div.innerHTML = `<div class="error">Error loading services: ${error.message}</div>`;
+                return;
+            }
+            
+            if (!services || services.length === 0) {
+                div.innerHTML = '<div class="error">No services found with variations in JSON column!</div>';
+                return [];
+            }
+            
+            let html = '<table><tr><th>Service Name</th><th>ID</th><th>Variations (from JSON)</th><th>Action</th></tr>';
+            services.forEach(service => {
+                if (service.variations && Array.isArray(service.variations)) {
+                    const variationsHtml = service.variations.map(v => 
+                        `<span class="variation-tag">${v.name} - $${v.price}</span>`
+                    ).join('');
+                    
+                    html += `<tr>
+                        <td>${service.name}</td>
+                        <td>${service.id}</td>
+                        <td>${variationsHtml}</td>
+                        <td><button onclick="migrateService('${service.id}')">Migrate This Service</button></td>
+                    </tr>`;
+                }
+            });
+            html += '</table>';
+            div.innerHTML = html;
+            
+            return services;
+        }
+        
+        async function loadCurrentVariations() {
+            const { data: variations, error } = await supabase
+                .from('service_variations')
+                .select('*')
+                .order('service_id, sort_order');
+            
+            const div = document.getElementById('variations-table');
+            if (error) {
+                div.innerHTML = `<div class="error">Error loading variations: ${error.message}</div>`;
+                return;
+            }
+            
+            if (!variations || variations.length === 0) {
+                div.innerHTML = '<div class="error">No variations in service_variations table yet.</div>';
+                return;
+            }
+            
+            let html = '<table><tr><th>Service ID</th><th>Variation Name</th><th>Price</th><th>Duration</th><th>Active</th></tr>';
+            variations.forEach(v => {
+                html += `<tr>
+                    <td>${v.service_id}</td>
+                    <td>${v.name}</td>
+                    <td>$${v.price}</td>
+                    <td>${v.duration_minutes || 60} min</td>
+                    <td>${v.is_active ? '✓' : '✗'}</td>
+                </tr>`;
+            });
+            html += '</table>';
+            div.innerHTML = html;
+        }
+        
+        async function migrateService(serviceId) {
+            const resultDiv = document.getElementById('migration-result');
+            
+            // Get the service
+            const { data: service } = await supabase
+                .from('services')
+                .select('*')
+                .eq('id', serviceId)
+                .single();
+            
+            if (!service || !service.variations) {
+                resultDiv.innerHTML = '<div class="error">Service not found or has no variations!</div>';
+                return;
+            }
+            
+            // Prepare variations for insertion
+            const variationsToInsert = service.variations.map((v, index) => ({
+                service_id: serviceId,
+                name: v.name,
+                price: parseFloat(v.price) || 0,
+                duration_minutes: v.duration || service.duration_minutes || 60,
+                is_active: true,
+                sort_order: index + 1
+            }));
+            
+            // Insert variations
+            const { data, error } = await supabase
+                .from('service_variations')
+                .insert(variationsToInsert)
+                .select();
+            
+            if (error) {
+                resultDiv.innerHTML = `<div class="error">Error migrating service: ${error.message}</div>`;
+            } else {
+                resultDiv.innerHTML = `<div class="success">Successfully migrated ${data.length} variations for ${service.name}!</div>`;
+                // Reload both tables
+                loadServicesWithVariations();
+                loadCurrentVariations();
+            }
+        }
+        
+        async function migrateAllVariations() {
+            const resultDiv = document.getElementById('migration-result');
+            resultDiv.innerHTML = 'Migrating all variations...';
+            
+            // Get all services with variations
+            const { data: services } = await supabase
+                .from('services')
+                .select('*')
+                .not('variations', 'is', null);
+            
+            if (!services || services.length === 0) {
+                resultDiv.innerHTML = '<div class="error">No services with variations found!</div>';
+                return;
+            }
+            
+            let totalMigrated = 0;
+            let errors = [];
+            
+            for (const service of services) {
+                if (service.variations && Array.isArray(service.variations)) {
+                    // Check if already migrated
+                    const { data: existing } = await supabase
+                        .from('service_variations')
+                        .select('id')
+                        .eq('service_id', service.id);
+                    
+                    if (existing && existing.length > 0) {
+                        console.log(`Skipping ${service.name} - already has variations`);
+                        continue;
+                    }
+                    
+                    const variationsToInsert = service.variations.map((v, index) => ({
+                        service_id: service.id,
+                        name: v.name,
+                        price: parseFloat(v.price) || 0,
+                        duration_minutes: v.duration || service.duration_minutes || 60,
+                        is_active: true,
+                        sort_order: index + 1
+                    }));
+                    
+                    const { data, error } = await supabase
+                        .from('service_variations')
+                        .insert(variationsToInsert)
+                        .select();
+                    
+                    if (error) {
+                        errors.push(`${service.name}: ${error.message}`);
+                    } else {
+                        totalMigrated += data.length;
+                    }
+                }
+            }
+            
+            if (errors.length > 0) {
+                resultDiv.innerHTML = `<div class="error">Migrated ${totalMigrated} variations with errors:<br>${errors.join('<br>')}</div>`;
+            } else {
+                resultDiv.innerHTML = `<div class="success">Successfully migrated ${totalMigrated} variations!</div>`;
+            }
+            
+            // Reload tables
+            loadServicesWithVariations();
+            loadCurrentVariations();
+        }
+        
+        async function clearServiceVariationsTable() {
+            if (!confirm('Are you sure you want to clear all service variations? This cannot be undone!')) {
+                return;
+            }
+            
+            const { error } = await supabase
+                .from('service_variations')
+                .delete()
+                .neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all
+            
+            if (error) {
+                document.getElementById('migration-result').innerHTML = 
+                    `<div class="error">Error clearing table: ${error.message}</div>`;
+            } else {
+                document.getElementById('migration-result').innerHTML = 
+                    '<div class="success">Service variations table cleared!</div>';
+                loadCurrentVariations();
+            }
+        }
+        
+        // Load on page load
+        loadServicesWithVariations();
+        loadCurrentVariations();
+    </script>
+</body>
+</html>

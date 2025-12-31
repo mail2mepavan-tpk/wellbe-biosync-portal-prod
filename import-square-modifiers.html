@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Import Square Modifiers</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            background: #f5f5f5; 
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .section { 
+            margin: 20px 0; 
+            padding: 20px; 
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .error { 
+            color: red; 
+            background: #fee; 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin: 10px 0;
+        }
+        .success { 
+            color: green; 
+            background: #efe; 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin: 10px 0;
+        }
+        .warning {
+            color: orange;
+            background: #fff3cd;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .btn {
+            background: #007cba;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 10px 5px;
+            font-size: 14px;
+        }
+        .btn:hover {
+            background: #005a87;
+        }
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .btn-success {
+            background: #28a745;
+        }
+        .btn-success:hover {
+            background: #218838;
+        }
+        .btn-warning {
+            background: #ffc107;
+            color: #000;
+        }
+        .btn-warning:hover {
+            background: #e0a800;
+        }
+        .progress {
+            background: #f0f0f0;
+            border-radius: 4px;
+            padding: 3px;
+            margin: 10px 0;
+        }
+        .progress-bar {
+            background: #007cba;
+            height: 20px;
+            border-radius: 2px;
+            transition: width 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 12px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f5f5f5;
+        }
+        .checkbox-group {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 10px;
+            margin: 15px 0;
+        }
+        .checkbox-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .select-all-section {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 15px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔗 Import Square Modifiers & Create Links</h1>
+        <p>This tool will create the missing modifier links that allow your Square modifiers to appear in customer ordering.</p>
+
+        <div class="section">
+            <h2>Step 1: Current Status Analysis</h2>
+            <div id="currentStatus">
+                <button class="btn" onclick="analyzeCurrentStatus()">🔍 Analyze Current Status</button>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>Step 2: Create Modifier Links</h2>
+            <div id="linkingOptions" style="display: none;">
+                <div class="warning">
+                    <strong>⚠️ Important:</strong> Your Square modifiers exist but aren't linked to menu items. 
+                    Choose how to link them:
+                </div>
+                
+                <div class="select-all-section">
+                    <h3>Quick Options:</h3>
+                    <button class="btn btn-success" onclick="linkAllToAll()">🔗 Link ALL modifiers to ALL items</button>
+                    <button class="btn btn-warning" onclick="showSelectiveOptions()">✏️ Choose specific links</button>
+                </div>
+
+                <div id="selectiveOptions" style="display: none;">
+                    <h3>Choose which modifier groups to link to which items:</h3>
+                    <div id="selectiveInterface">Loading...</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>Step 3: Progress & Results</h2>
+            <div id="progressSection" style="display: none;">
+                <div class="progress">
+                    <div class="progress-bar" id="progressBar" style="width: 0%;">0%</div>
+                </div>
+                <div id="progressLog"></div>
+            </div>
+            <div id="results"></div>
+        </div>
+    </div>
+
+    <script>
+        let supabase;
+        let menuItems = [];
+        let modifierGroups = {};
+        let currentStats = {};
+
+        async function initialize() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+            } else {
+                document.getElementById('currentStatus').innerHTML = '<div class="error">Supabase configuration not found</div>';
+            }
+        }
+
+        async function analyzeCurrentStatus() {
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = 'Analyzing...';
+
+            try {
+                // Get current counts
+                const { data: items } = await supabase.from('cafe_items').select('id, name').eq('is_active', true);
+                const { data: modifiers } = await supabase.from('cafe_modifiers').select('id, name, group_name').eq('is_active', true);
+                const { data: links } = await supabase.from('cafe_item_modifiers').select('id');
+
+                menuItems = items || [];
+                const allModifiers = modifiers || [];
+                
+                // Group modifiers
+                modifierGroups = {};
+                allModifiers.forEach(mod => {
+                    const groupName = mod.group_name || 'Ungrouped';
+                    if (!modifierGroups[groupName]) modifierGroups[groupName] = [];
+                    modifierGroups[groupName].push(mod);
+                });
+
+                currentStats = {
+                    items: menuItems.length,
+                    modifiers: allModifiers.length,
+                    groups: Object.keys(modifierGroups).length,
+                    links: links?.length || 0
+                };
+
+                let html = '<div class="success">✅ Analysis Complete</div>';
+                html += '<table>';
+                html += '<tr><th>Data Type</th><th>Count</th><th>Status</th></tr>';
+                html += `<tr><td>Active Menu Items</td><td>${currentStats.items}</td><td>${currentStats.items > 0 ? '✅' : '❌'}</td></tr>`;
+                html += `<tr><td>Active Modifiers</td><td>${currentStats.modifiers}</td><td>${currentStats.modifiers > 0 ? '✅' : '❌'}</td></tr>`;
+                html += `<tr><td>Modifier Groups</td><td>${currentStats.groups}</td><td>${currentStats.groups > 0 ? '✅' : '❌'}</td></tr>`;
+                html += `<tr><td>Item-Modifier Links</td><td style="${currentStats.links === 0 ? 'color: red; font-weight: bold;' : ''}">${currentStats.links}</td><td>${currentStats.links > 0 ? '✅' : '❌ MISSING'}</td></tr>`;
+                html += '</table>';
+
+                if (currentStats.links === 0 && currentStats.items > 0 && currentStats.modifiers > 0) {
+                    html += '<div class="error"><strong>🚨 ROOT CAUSE CONFIRMED:</strong> You have items and modifiers but NO links between them!</div>';
+                    document.getElementById('linkingOptions').style.display = 'block';
+                } else if (currentStats.links > 0) {
+                    html += '<div class="warning">You have some links already. This tool can add more if needed.</div>';
+                    document.getElementById('linkingOptions').style.display = 'block';
+                } else {
+                    html += '<div class="error">Missing basic data. Please run the Square import first.</div>';
+                }
+
+                html += '<h3>Your Modifier Groups:</h3><ul>';
+                Object.entries(modifierGroups).forEach(([groupName, mods]) => {
+                    html += `<li><strong>${groupName}</strong>: ${mods.length} modifiers</li>`;
+                });
+                html += '</ul>';
+
+                document.getElementById('currentStatus').innerHTML = html;
+
+            } catch (error) {
+                document.getElementById('currentStatus').innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '🔍 Analyze Current Status';
+            }
+        }
+
+        async function linkAllToAll() {
+            if (!confirm(`This will create ${currentStats.items * currentStats.modifiers} modifier links (${currentStats.items} items × ${currentStats.modifiers} modifiers). Continue?`)) {
+                return;
+            }
+
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = 'Creating links...';
+
+            document.getElementById('progressSection').style.display = 'block';
+            const progressBar = document.getElementById('progressBar');
+            const progressLog = document.getElementById('progressLog');
+            
+            try {
+                let linksCreated = 0;
+                let duplicatesSkipped = 0;
+                let errors = 0;
+                let totalOperations = 0;
+
+                // Get all modifiers
+                const { data: allModifiers } = await supabase.from('cafe_modifiers').select('id, name, group_name').eq('is_active', true);
+
+                const totalLinks = menuItems.length * allModifiers.length;
+                progressLog.innerHTML = `Creating ${totalLinks} links...\n`;
+
+                for (let itemIndex = 0; itemIndex < menuItems.length; itemIndex++) {
+                    const item = menuItems[itemIndex];
+                    
+                    for (let modIndex = 0; modIndex < allModifiers.length; modIndex++) {
+                        const modifier = allModifiers[modIndex];
+                        totalOperations++;
+                        
+                        try {
+                            const { error } = await supabase
+                                .from('cafe_item_modifiers')
+                                .insert({
+                                    item_id: item.id,
+                                    modifier_id: modifier.id,
+                                    required: false,
+                                    min_select: 0,
+                                    max_select: 1
+                                });
+                            
+                            if (error) {
+                                if (error.code === '23505') { // Duplicate key error
+                                    duplicatesSkipped++;
+                                } else {
+                                    errors++;
+                                }
+                            } else {
+                                linksCreated++;
+                            }
+                        } catch (e) {
+                            errors++;
+                        }
+
+                        // Update progress
+                        const progress = Math.round((totalOperations / totalLinks) * 100);
+                        progressBar.style.width = progress + '%';
+                        progressBar.textContent = progress + '%';
+
+                        // Add small delay to prevent overwhelming the database
+                        if (totalOperations % 10 === 0) {
+                            await new Promise(resolve => setTimeout(resolve, 50));
+                        }
+                    }
+
+                    // Log progress per item
+                    progressLog.innerHTML += `Processed ${item.name}: ${allModifiers.length} modifiers linked\n`;
+                    progressLog.scrollTop = progressLog.scrollHeight;
+                }
+
+                // Show final results
+                let resultHtml = '<div class="success">';
+                resultHtml += `<h3>🎉 Linking Complete!</h3>`;
+                resultHtml += `<ul>`;
+                resultHtml += `<li>✅ <strong>${linksCreated}</strong> new links created</li>`;
+                if (duplicatesSkipped > 0) {
+                    resultHtml += `<li>⏭️ ${duplicatesSkipped} duplicates skipped</li>`;
+                }
+                if (errors > 0) {
+                    resultHtml += `<li>❌ ${errors} errors occurred</li>`;
+                }
+                resultHtml += `</ul>`;
+                resultHtml += `<p><strong>Your modifiers should now appear in the customer ordering interface!</strong></p>`;
+                resultHtml += '</div>';
+
+                document.getElementById('results').innerHTML = resultHtml;
+
+            } catch (error) {
+                document.getElementById('results').innerHTML = `<div class="error">Error during linking: ${error.message}</div>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '🔗 Link ALL modifiers to ALL items';
+            }
+        }
+
+        async function showSelectiveOptions() {
+            const div = document.getElementById('selectiveOptions');
+            div.style.display = 'block';
+            
+            let html = '<p>Select which modifier groups should apply to which menu items:</p>';
+            
+            // Show first 10 items for selective linking
+            const itemsToShow = menuItems.slice(0, 10);
+            
+            itemsToShow.forEach(item => {
+                html += `<div style="border: 1px solid #ddd; padding: 15px; margin: 10px 0; border-radius: 4px;">`;
+                html += `<h4>${item.name}</h4>`;
+                html += `<div class="checkbox-group">`;
+                
+                Object.keys(modifierGroups).forEach(groupName => {
+                    html += `
+                        <div class="checkbox-item">
+                            <input type="checkbox" id="link_${item.id}_${groupName}" data-item="${item.id}" data-group="${groupName}">
+                            <label for="link_${item.id}_${groupName}">${groupName} (${modifierGroups[groupName].length} modifiers)</label>
+                        </div>
+                    `;
+                });
+                
+                html += `</div></div>`;
+            });
+            
+            if (menuItems.length > 10) {
+                html += `<div class="warning">Showing first 10 items of ${menuItems.length}. Use "Link ALL" option above for complete linking.</div>`;
+            }
+            
+            html += '<button class="btn btn-success" onclick="applySelectiveLinks()">Apply Selected Links</button>';
+            
+            document.getElementById('selectiveInterface').innerHTML = html;
+        }
+
+        async function applySelectiveLinks() {
+            const checkboxes = document.querySelectorAll('#selectiveInterface input[type="checkbox"]:checked');
+            
+            if (checkboxes.length === 0) {
+                alert('Please select some modifier groups to link!');
+                return;
+            }
+
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = 'Creating selected links...';
+
+            document.getElementById('progressSection').style.display = 'block';
+            const progressLog = document.getElementById('progressLog');
+            
+            try {
+                let linksCreated = 0;
+                let totalChecked = checkboxes.length;
+                
+                progressLog.innerHTML = `Creating links for ${totalChecked} selections...\n`;
+
+                for (let i = 0; i < checkboxes.length; i++) {
+                    const checkbox = checkboxes[i];
+                    const itemId = checkbox.dataset.item;
+                    const groupName = checkbox.dataset.group;
+                    
+                    // Get all modifiers in this group
+                    const groupModifiers = modifierGroups[groupName];
+                    
+                    for (const modifier of groupModifiers) {
+                        try {
+                            const { error } = await supabase
+                                .from('cafe_item_modifiers')
+                                .insert({
+                                    item_id: itemId,
+                                    modifier_id: modifier.id,
+                                    required: false,
+                                    min_select: 0,
+                                    max_select: 1
+                                });
+                            
+                            if (!error) {
+                                linksCreated++;
+                            }
+                        } catch (e) {
+                            // Continue on error
+                        }
+                    }
+                    
+                    progressLog.innerHTML += `Linked ${groupName} modifiers to item\n`;
+                    progressLog.scrollTop = progressLog.scrollHeight;
+                }
+
+                document.getElementById('results').innerHTML = `
+                    <div class="success">
+                        <h3>✅ Selective Linking Complete!</h3>
+                        <p>Created ${linksCreated} new modifier links.</p>
+                        <p>Your selected modifiers should now appear for the specified items.</p>
+                    </div>
+                `;
+
+            } catch (error) {
+                document.getElementById('results').innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Apply Selected Links';
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', initialize);
+    </script>
+</body>
+</html>

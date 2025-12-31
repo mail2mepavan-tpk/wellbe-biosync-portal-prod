@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Supabase Check-ins</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #1a1a1a;
+            color: #fff;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .container {
+            background: #2a2a2a;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+        }
+        h1 {
+            color: #4CAF50;
+            text-align: center;
+        }
+        .status {
+            background: #333;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            border-left: 4px solid #4CAF50;
+        }
+        .error {
+            border-left-color: #f44336;
+            color: #ff6b6b;
+        }
+        .warning {
+            border-left-color: #ff9800;
+            color: #ffc947;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .log {
+            background: #000;
+            color: #0f0;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 14px;
+            max-height: 400px;
+            overflow-y: auto;
+            margin-top: 20px;
+            white-space: pre-wrap;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #555;
+            padding: 10px;
+            text-align: left;
+        }
+        th {
+            background: #333;
+        }
+        td {
+            background: #2a2a2a;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #333;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧪 Supabase Check-ins Test</h1>
+        
+        <div class="test-section">
+            <h2>1. Test Supabase Connection</h2>
+            <button onclick="testConnection()">Test Connection</button>
+            <div id="connectionResult"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>2. View Today's Check-ins in Supabase</h2>
+            <button onclick="viewTodayCheckins()">View Today's Check-ins</button>
+            <div id="checkinsList"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>3. Create Test Check-in</h2>
+            <button onclick="createTestCheckin()">Create Test Check-in</button>
+            <div id="createResult"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>4. Compare Local vs Cloud</h2>
+            <button onclick="compareLocalVsCloud()">Compare Data</button>
+            <div id="compareResult"></div>
+        </div>
+        
+        <div class="log" id="log"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        function log(msg) {
+            const logDiv = document.getElementById('log');
+            const time = new Date().toLocaleTimeString();
+            logDiv.textContent += `[${time}] ${msg}\n`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+        
+        function generateUUID() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                const r = Math.random() * 16 | 0;
+                const v = c === 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+        
+        async function testConnection() {
+            const resultDiv = document.getElementById('connectionResult');
+            resultDiv.innerHTML = '<p>Testing connection...</p>';
+            
+            try {
+                log('Testing Supabase connection...');
+                
+                const response = await fetch(`${SUPABASE_URL}/rest/v1/patient_check_ins?limit=1`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`
+                    }
+                });
+                
+                log(`Response status: ${response.status}`);
+                
+                if (response.ok) {
+                    resultDiv.innerHTML = '<p style="color: #4CAF50;">✅ Connection successful!</p>';
+                    log('Connection successful!');
+                } else {
+                    const error = await response.text();
+                    resultDiv.innerHTML = `<p style="color: #f44336;">❌ Connection failed: ${response.status}</p><pre>${error}</pre>`;
+                    log(`Connection failed: ${error}`);
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<p style="color: #f44336;">❌ Error: ${error.message}</p>`;
+                log(`Error: ${error.message}`);
+            }
+        }
+        
+        async function viewTodayCheckins() {
+            const listDiv = document.getElementById('checkinsList');
+            listDiv.innerHTML = '<p>Loading...</p>';
+            
+            try {
+                const today = new Date().toLocaleDateString('en-CA');
+                log(`Fetching check-ins for ${today}...`);
+                
+                const response = await fetch(
+                    `${SUPABASE_URL}/rest/v1/patient_check_ins?created_at=gte.${today}T00:00:00&order=created_at.desc`,
+                    {
+                        headers: {
+                            'apikey': SUPABASE_KEY,
+                            'Authorization': `Bearer ${SUPABASE_KEY}`
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log(`Found ${data.length} check-ins today`);
+                    
+                    if (data.length > 0) {
+                        let html = '<h3>Today\'s Check-ins in Supabase:</h3>';
+                        html += '<table>';
+                        html += '<tr><th>Time</th><th>Name</th><th>Location</th><th>Service</th><th>Status</th></tr>';
+                        
+                        data.forEach(checkin => {
+                            const time = new Date(checkin.created_at).toLocaleTimeString();
+                            html += `<tr>
+                                <td>${time}</td>
+                                <td>${checkin.patient_name}</td>
+                                <td>${checkin.location}</td>
+                                <td>${checkin.service_type}</td>
+                                <td>${checkin.status}</td>
+                            </tr>`;
+                        });
+                        
+                        html += '</table>';
+                        listDiv.innerHTML = html;
+                    } else {
+                        listDiv.innerHTML = '<p style="color: #ff9800;">No check-ins found for today</p>';
+                    }
+                } else {
+                    const error = await response.text();
+                    listDiv.innerHTML = `<p style="color: #f44336;">❌ Failed to fetch: ${error}</p>`;
+                    log(`Fetch failed: ${error}`);
+                }
+            } catch (error) {
+                listDiv.innerHTML = `<p style="color: #f44336;">❌ Error: ${error.message}</p>`;
+                log(`Error: ${error.message}`);
+            }
+        }
+        
+        async function createTestCheckin() {
+            const resultDiv = document.getElementById('createResult');
+            resultDiv.innerHTML = '<p>Creating test check-in...</p>';
+            
+            const testCheckin = {
+                id: generateUUID(),
+                patient_name: 'TEST PATIENT ' + Date.now(),
+                phone: '555-123-4567',
+                first_visit: 'YES',
+                service_type: 'Chiropractic',
+                location: 'Birmingham',
+                status: 'waiting',
+                created_at: new Date().toISOString(),
+                check_in_time: new Date().toISOString(),
+                metadata: {
+                    source: 'test',
+                    dateIn: new Date().toLocaleDateString('en-CA'),
+                    timeIn: new Date().toLocaleTimeString('en-US', {
+                        hour: '2-digit',
+                        minute: '2-digit'
+                    })
+                }
+            };
+            
+            try {
+                log('Creating test check-in...');
+                log(JSON.stringify(testCheckin, null, 2));
+                
+                const response = await fetch(`${SUPABASE_URL}/rest/v1/patient_check_ins`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`,
+                        'Prefer': 'return=minimal'
+                    },
+                    body: JSON.stringify(testCheckin)
+                });
+                
+                log(`Response status: ${response.status}`);
+                
+                if (response.ok) {
+                    resultDiv.innerHTML = `<p style="color: #4CAF50;">✅ Test check-in created!</p>
+                        <p>Name: ${testCheckin.patient_name}</p>
+                        <p>ID: ${testCheckin.id}</p>`;
+                    log('Test check-in created successfully!');
+                    
+                    // Refresh the list
+                    setTimeout(() => viewTodayCheckins(), 1000);
+                } else {
+                    const error = await response.text();
+                    resultDiv.innerHTML = `<p style="color: #f44336;">❌ Failed to create: ${error}</p>`;
+                    log(`Create failed: ${error}`);
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<p style="color: #f44336;">❌ Error: ${error.message}</p>`;
+                log(`Error: ${error.message}`);
+            }
+        }
+        
+        async function compareLocalVsCloud() {
+            const resultDiv = document.getElementById('compareResult');
+            resultDiv.innerHTML = '<p>Comparing local vs cloud...</p>';
+            
+            try {
+                // Get local data
+                const localCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const today = new Date().toLocaleDateString('en-CA');
+                const todayLocal = localCheckins.filter(c => 
+                    (c.dateIn === today || c.date_in === today)
+                );
+                
+                log(`Local: ${todayLocal.length} check-ins today`);
+                
+                // Get cloud data
+                const response = await fetch(
+                    `${SUPABASE_URL}/rest/v1/patient_check_ins?created_at=gte.${today}T00:00:00`,
+                    {
+                        headers: {
+                            'apikey': SUPABASE_KEY,
+                            'Authorization': `Bearer ${SUPABASE_KEY}`
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    const cloudData = await response.json();
+                    log(`Cloud: ${cloudData.length} check-ins today`);
+                    
+                    let html = '<h3>Comparison Results:</h3>';
+                    html += `<p><strong>Local Storage:</strong> ${todayLocal.length} check-ins today</p>`;
+                    html += `<p><strong>Supabase Cloud:</strong> ${cloudData.length} check-ins today</p>`;
+                    
+                    if (todayLocal.length > cloudData.length) {
+                        html += '<p style="color: #ff9800;">⚠️ Local has more check-ins than cloud!</p>';
+                        html += '<p>Missing from cloud:</p><ul>';
+                        
+                        const cloudIds = new Set(cloudData.map(c => c.id));
+                        todayLocal.forEach(local => {
+                            if (!cloudIds.has(local.id)) {
+                                html += `<li>${local.name} (${local.timeIn})</li>`;
+                            }
+                        });
+                        html += '</ul>';
+                    } else if (cloudData.length > todayLocal.length) {
+                        html += '<p style="color: #4CAF50;">✅ Cloud has more check-ins (dashboard should pull these)</p>';
+                    } else {
+                        html += '<p style="color: #4CAF50;">✅ Local and cloud are in sync</p>';
+                    }
+                    
+                    resultDiv.innerHTML = html;
+                } else {
+                    const error = await response.text();
+                    resultDiv.innerHTML = `<p style="color: #f44336;">❌ Failed to compare: ${error}</p>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<p style="color: #f44336;">❌ Error: ${error.message}</p>`;
+                log(`Error: ${error.message}`);
+            }
+        }
+    </script>
+</body>
+</html>

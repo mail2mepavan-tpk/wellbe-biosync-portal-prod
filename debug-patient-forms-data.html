@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Debug Patient Forms Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .data-display {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 15px;
+            margin: 20px 0;
+            overflow-x: auto;
+        }
+        pre {
+            margin: 0;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Debug Patient Forms Data</h1>
+        <p>This tool will help diagnose why patient names show as "Unknown Patient" and dates show as "Invalid Date".</p>
+        
+        <button onclick="testAPI()">Test Forms API</button>
+        <button onclick="checkDatabaseDirectly()">Check Database Directly</button>
+        <button onclick="testSpecificForm()">Test Specific Form</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://wyfbwfuuycwlvuuaehkd.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind5ZmJ3ZnV1eWN3bHZ1dWFlaGtkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDcyNjQ0MDUsImV4cCI6MjAyMjg0MDQwNX0.v4CJLkJr9kSXj2a2NCg6fNYcJ1V7BKpGT2LO4HPL8fU';
+        
+        const { createClient } = window.supabase;
+        const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        function displayResults(title, data, type = 'info') {
+            const results = document.getElementById('results');
+            const colorClass = type === 'error' ? 'error' : type === 'success' ? 'success' : '';
+            
+            results.innerHTML += `
+                <div class="data-display">
+                    <h3 class="${colorClass}">${title}</h3>
+                    <pre>${JSON.stringify(data, null, 2)}</pre>
+                </div>
+            `;
+        }
+        
+        async function testAPI() {
+            document.getElementById('results').innerHTML = '';
+            displayResults('Testing Forms API...', { status: 'Starting' });
+            
+            try {
+                const response = await fetch('/.netlify/functions/patient-forms-list-unified', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ limit: 10 })
+                });
+                
+                const data = await response.json();
+                displayResults('API Response', data, 'success');
+                
+                // Check specific fields
+                if (data.forms && data.forms.length > 0) {
+                    displayResults('First Form Structure', data.forms[0]);
+                    
+                    // Analyze missing fields
+                    const form = data.forms[0];
+                    const analysis = {
+                        has_patient_name: !!form.patient_name,
+                        patient_name_value: form.patient_name || 'NULL/EMPTY',
+                        has_submitted_at: !!form.submitted_at,
+                        submitted_at_value: form.submitted_at || 'NULL/EMPTY',
+                        has_created_at: !!form.created_at,
+                        created_at_value: form.created_at || 'NULL/EMPTY'
+                    };
+                    displayResults('Field Analysis', analysis, 'warning');
+                }
+            } catch (error) {
+                displayResults('API Error', { error: error.message }, 'error');
+            }
+        }
+        
+        async function checkDatabaseDirectly() {
+            document.getElementById('results').innerHTML = '';
+            displayResults('Checking Database Directly...', { status: 'Starting' });
+            
+            try {
+                // Check patient_forms table
+                const { data: patientForms, error: pfError } = await supabase
+                    .from('patient_forms')
+                    .select('*')
+                    .limit(5);
+                
+                if (pfError) throw pfError;
+                
+                displayResults('Patient Forms Table Sample', patientForms);
+                
+                if (patientForms && patientForms.length > 0) {
+                    const analysis = {
+                        first_form_fields: Object.keys(patientForms[0]),
+                        has_patient_name: 'patient_name' in patientForms[0],
+                        has_created_at: 'created_at' in patientForms[0],
+                        has_submitted_at: 'submitted_at' in patientForms[0],
+                        patient_name_samples: patientForms.map(f => f.patient_name || 'NULL'),
+                        created_at_samples: patientForms.map(f => f.created_at || 'NULL')
+                    };
+                    displayResults('Patient Forms Field Analysis', analysis, 'warning');
+                }
+                
+                // Check biosync_reports table
+                const { data: biosyncReports, error: brError } = await supabase
+                    .from('biosync_reports')
+                    .select('id, patient_name, patient_email, created_at')
+                    .limit(5);
+                
+                if (!brError && biosyncReports) {
+                    displayResults('BioSync Reports Sample', biosyncReports);
+                }
+                
+            } catch (error) {
+                displayResults('Database Error', { error: error.message }, 'error');
+            }
+        }
+        
+        async function testSpecificForm() {
+            const formId = prompt('Enter a form ID to test:');
+            if (!formId) return;
+            
+            document.getElementById('results').innerHTML = '';
+            
+            try {
+                // Try patient_forms table
+                const { data: patientForm, error: pfError } = await supabase
+                    .from('patient_forms')
+                    .select('*')
+                    .eq('id', formId)
+                    .single();
+                
+                if (!pfError && patientForm) {
+                    displayResults('Patient Form Data', patientForm, 'success');
+                    
+                    // Check form_data field
+                    if (patientForm.form_data) {
+                        displayResults('Form Data Content', patientForm.form_data);
+                        
+                        // Extract patient info from form_data
+                        const formData = patientForm.form_data;
+                        const extractedInfo = {
+                            first_name: formData.first_name || formData.firstName || 'NOT FOUND',
+                            last_name: formData.last_name || formData.lastName || 'NOT FOUND',
+                            email: formData.email || 'NOT FOUND',
+                            phone: formData.phone || formData.mobile_phone || 'NOT FOUND'
+                        };
+                        displayResults('Extracted Patient Info', extractedInfo, 'warning');
+                    }
+                } else {
+                    displayResults('Form not found in patient_forms', { error: pfError?.message || 'Not found' }, 'error');
+                }
+                
+            } catch (error) {
+                displayResults('Error', { error: error.message }, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

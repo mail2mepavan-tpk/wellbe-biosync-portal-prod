@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Cloud Sync Status Check</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .status-item {
+            margin: 15px 0;
+            padding: 10px;
+            background: #f8f9fa;
+            border-radius: 4px;
+            border-left: 4px solid #007bff;
+        }
+        .status-item.error {
+            border-left-color: #dc3545;
+        }
+        .status-item.success {
+            border-left-color: #28a745;
+        }
+        .status-item.warning {
+            border-left-color: #ffc107;
+        }
+        h3 {
+            margin-top: 0;
+        }
+        pre {
+            background: #e9ecef;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button.danger {
+            background: #dc3545;
+        }
+        button.danger:hover {
+            background: #c82333;
+        }
+        button.success {
+            background: #28a745;
+        }
+        button.success:hover {
+            background: #218838;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Cloud Sync Status Check</h1>
+        
+        <div id="statusContainer"></div>
+        
+        <div style="margin-top: 20px;">
+            <h2>Actions</h2>
+            <button onclick="checkStatus()">Refresh Status</button>
+            <button onclick="enableSync()" class="success">Enable Cloud Sync</button>
+            <button onclick="disableSync()" class="danger">Disable Cloud Sync</button>
+            <button onclick="testConnection()">Test Supabase Connection</button>
+            <button onclick="clearSyncFlag()">Clear Sync Flags</button>
+        </div>
+        
+        <div style="margin-top: 20px;">
+            <h2>Console Output</h2>
+            <pre id="console"></pre>
+        </div>
+    </div>
+    
+    <script>
+        function log(message, type = 'info') {
+            const console = document.getElementById('console');
+            const timestamp = new Date().toLocaleTimeString();
+            console.textContent += `[${timestamp}] ${message}\n`;
+        }
+        
+        function checkStatus() {
+            const container = document.getElementById('statusContainer');
+            container.innerHTML = '';
+            
+            // Check if cloud sync is disabled
+            const syncDisabled = localStorage.getItem('DISABLE_CLOUD_SYNC');
+            addStatus('Cloud Sync Status', 
+                syncDisabled === 'true' ? 'DISABLED' : 'ENABLED',
+                syncDisabled === 'true' ? 'error' : 'success'
+            );
+            
+            // Check if offline mode is set
+            const offlineMode = localStorage.getItem('forceOfflineMode');
+            addStatus('Offline Mode', 
+                offlineMode === 'true' ? 'FORCED OFFLINE' : 'Not set',
+                offlineMode === 'true' ? 'warning' : 'success'
+            );
+            
+            // Check network status
+            addStatus('Browser Online Status', 
+                navigator.onLine ? 'ONLINE' : 'OFFLINE',
+                navigator.onLine ? 'success' : 'error'
+            );
+            
+            // Check for sync errors
+            const lastSyncError = localStorage.getItem('lastSyncError');
+            if (lastSyncError) {
+                addStatus('Last Sync Error', lastSyncError, 'error');
+            }
+            
+            // Check Supabase URL
+            const supabaseUrl = localStorage.getItem('SUPABASE_URL') || 'https://atkfcwdmmwayzyixlpum.supabase.co';
+            addStatus('Supabase URL', supabaseUrl, 'info');
+            
+            // Check dashboard location
+            const dashboardLocation = localStorage.getItem('dashboardLocation');
+            addStatus('Dashboard Location', dashboardLocation || 'Not set', dashboardLocation ? 'success' : 'warning');
+            
+            // Check current data
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            const todayCheckins = allCheckins.filter(c => c.dateIn === today);
+            addStatus('Total Check-ins', `${allCheckins.length} total, ${todayCheckins.length} today`, 'info');
+            
+            log('Status check complete');
+        }
+        
+        function addStatus(label, value, type = 'info') {
+            const container = document.getElementById('statusContainer');
+            const div = document.createElement('div');
+            div.className = `status-item ${type}`;
+            div.innerHTML = `<h3>${label}</h3><p>${value}</p>`;
+            container.appendChild(div);
+        }
+        
+        function enableSync() {
+            localStorage.removeItem('DISABLE_CLOUD_SYNC');
+            localStorage.removeItem('forceOfflineMode');
+            log('Cloud sync enabled', 'success');
+            checkStatus();
+            alert('Cloud sync enabled. Please refresh the dashboard.');
+        }
+        
+        function disableSync() {
+            localStorage.setItem('DISABLE_CLOUD_SYNC', 'true');
+            log('Cloud sync disabled', 'warning');
+            checkStatus();
+            alert('Cloud sync disabled. Dashboard will work in offline mode.');
+        }
+        
+        function clearSyncFlag() {
+            localStorage.removeItem('DISABLE_CLOUD_SYNC');
+            localStorage.removeItem('forceOfflineMode');
+            localStorage.removeItem('lastSyncError');
+            log('Sync flags cleared', 'success');
+            checkStatus();
+        }
+        
+        async function testConnection() {
+            log('Testing Supabase connection...');
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'GET'
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('Connection successful! Response: ' + JSON.stringify(data), 'success');
+                    addStatus('Supabase Connection', 'SUCCESS', 'success');
+                } else {
+                    log('Connection failed! Status: ' + response.status, 'error');
+                    addStatus('Supabase Connection', 'FAILED - Status ' + response.status, 'error');
+                }
+            } catch (error) {
+                log('Connection error: ' + error.message, 'error');
+                addStatus('Supabase Connection', 'ERROR: ' + error.message, 'error');
+            }
+        }
+        
+        // Run check on load
+        checkStatus();
+    </script>
+</body>
+</html>

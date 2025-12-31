@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Status Sync Issue - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 20px;
+            background-color: #f5f7fa;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1a5963;
+            margin-bottom: 30px;
+        }
+        .section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f9fafb;
+            border-radius: 8px;
+            border: 1px solid #e5e7eb;
+        }
+        .patient-row {
+            display: grid;
+            grid-template-columns: 200px 150px 150px 150px 150px 200px;
+            padding: 10px;
+            border-bottom: 1px solid #e5e7eb;
+            align-items: center;
+        }
+        .header-row {
+            font-weight: bold;
+            background: #1a5963;
+            color: white;
+            border-radius: 4px;
+            margin-bottom: 10px;
+        }
+        .status-waiting {
+            color: #f59e0b;
+            font-weight: bold;
+        }
+        .status-active {
+            color: #10b981;
+            font-weight: bold;
+        }
+        .status-completed {
+            color: #6b7280;
+        }
+        .btn {
+            padding: 10px 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: all 0.2s;
+        }
+        .btn-primary {
+            background: #1a5963;
+            color: white;
+        }
+        .btn-danger {
+            background: #dc2626;
+            color: white;
+        }
+        .btn-success {
+            background: #10b981;
+            color: white;
+        }
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .alert {
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 6px;
+        }
+        .alert-danger {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+        .alert-success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #a7f3d0;
+        }
+        .alert-warning {
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #fde68a;
+        }
+        .diff-highlight {
+            background: #fef3c7;
+            padding: 2px 4px;
+            border-radius: 3px;
+        }
+        pre {
+            background: #1f2937;
+            color: #f9fafb;
+            padding: 15px;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-size: 14px;
+        }
+        .computer-label {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-left: 10px;
+        }
+        .computer-1 {
+            background: #dbeafe;
+            color: #1e40af;
+        }
+        .computer-2 {
+            background: #fce7f3;
+            color: #be185d;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Front Desk Status Sync Diagnostic Tool</h1>
+        
+        <div class="alert alert-warning">
+            <strong>Issue:</strong> Different computers showing same patients but with different check-in statuses
+        </div>
+
+        <div class="section">
+            <h2>Current Data Sources</h2>
+            <button class="btn btn-primary" onclick="checkDataSources()">Check All Data Sources</button>
+            <button class="btn btn-primary" onclick="compareComputers()">Compare Two Computers</button>
+            <button class="btn btn-danger" onclick="forceSync()">Force Sync from Cloud</button>
+            <div id="dataSources"></div>
+        </div>
+
+        <div class="section">
+            <h2>Patient Status Comparison</h2>
+            <div id="comparison"></div>
+        </div>
+
+        <div class="section">
+            <h2>Sync Diagnostics</h2>
+            <button class="btn btn-primary" onclick="runDiagnostics()">Run Full Diagnostics</button>
+            <div id="diagnostics"></div>
+        </div>
+
+        <div class="section">
+            <h2>Fix Actions</h2>
+            <button class="btn btn-success" onclick="fixStatusSync()">Fix Status Sync Issue</button>
+            <button class="btn btn-danger" onclick="clearLocalAndSync()">Clear Local & Re-sync</button>
+            <div id="fixResults"></div>
+        </div>
+    </div>
+
+    <script>
+        const LOCATION = new URLSearchParams(window.location.search).get('location') || 'Birmingham';
+
+        async function checkDataSources() {
+            const output = document.getElementById('dataSources');
+            output.innerHTML = '<h3>Checking data sources...</h3>';
+            
+            // Check localStorage
+            const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayLocal = localData.filter(p => p.dateIn === new Date().toLocaleDateString('en-CA'));
+            
+            // Check Supabase
+            let cloudData = [];
+            if (window.supabase) {
+                const today = new Date().toLocaleDateString('en-CA');
+                const { data, error } = await window.supabase
+                    .from('checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .eq('location', LOCATION);
+                
+                if (!error) {
+                    cloudData = data || [];
+                }
+            }
+            
+            output.innerHTML = `
+                <h3>Data Source Status:</h3>
+                <div class="alert alert-info">
+                    <p><strong>LocalStorage:</strong> ${todayLocal.length} patients for today</p>
+                    <p><strong>Cloud (Supabase):</strong> ${cloudData.length} patients for today</p>
+                    <p><strong>Location Filter:</strong> ${LOCATION}</p>
+                </div>
+                
+                <h4>Status Breakdown:</h4>
+                <p><strong>Local - Waiting:</strong> ${todayLocal.filter(p => p.status === 'waiting').length}</p>
+                <p><strong>Local - Active:</strong> ${todayLocal.filter(p => p.status === 'active').length}</p>
+                <p><strong>Local - Completed:</strong> ${todayLocal.filter(p => p.status === 'completed').length}</p>
+                
+                <p><strong>Cloud - Waiting:</strong> ${cloudData.filter(p => p.status === 'waiting').length}</p>
+                <p><strong>Cloud - Active:</strong> ${cloudData.filter(p => p.status === 'active').length}</p>
+                <p><strong>Cloud - Completed:</strong> ${cloudData.filter(p => p.status === 'completed').length}</p>
+            `;
+        }
+
+        async function compareComputers() {
+            const output = document.getElementById('comparison');
+            output.innerHTML = '<h3>Comparing patient statuses...</h3>';
+            
+            const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayLocal = localData.filter(p => p.dateIn === new Date().toLocaleDateString('en-CA'));
+            
+            // Group by patient name to compare statuses
+            const patientMap = new Map();
+            
+            todayLocal.forEach(patient => {
+                if (!patientMap.has(patient.name)) {
+                    patientMap.set(patient.name, {});
+                }
+                patientMap.get(patient.name).local = patient;
+            });
+            
+            // Get cloud data for comparison
+            if (window.supabase) {
+                const today = new Date().toLocaleDateString('en-CA');
+                const { data } = await window.supabase
+                    .from('checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .eq('location', LOCATION);
+                
+                (data || []).forEach(patient => {
+                    if (!patientMap.has(patient.name)) {
+                        patientMap.set(patient.name, {});
+                    }
+                    patientMap.get(patient.name).cloud = patient;
+                });
+            }
+            
+            let html = `
+                <div class="patient-row header-row">
+                    <div>Patient Name</div>
+                    <div>Local Status</div>
+                    <div>Cloud Status</div>
+                    <div>Local Time</div>
+                    <div>Cloud Time</div>
+                    <div>Sync Issue</div>
+                </div>
+            `;
+            
+            let syncIssues = 0;
+            
+            patientMap.forEach((data, name) => {
+                const localStatus = data.local?.status || 'Not found';
+                const cloudStatus = data.cloud?.status || 'Not found';
+                const hasIssue = localStatus !== cloudStatus;
+                
+                if (hasIssue) syncIssues++;
+                
+                html += `
+                    <div class="patient-row ${hasIssue ? 'diff-highlight' : ''}">
+                        <div>${name}</div>
+                        <div class="status-${localStatus}">${localStatus}</div>
+                        <div class="status-${cloudStatus}">${cloudStatus}</div>
+                        <div>${data.local?.acknowledgedAt || data.local?.timeIn || '-'}</div>
+                        <div>${data.cloud?.acknowledged_at || data.cloud?.time_in || '-'}</div>
+                        <div>${hasIssue ? '⚠️ MISMATCH' : '✅ Synced'}</div>
+                    </div>
+                `;
+            });
+            
+            output.innerHTML = `
+                ${syncIssues > 0 ? 
+                    `<div class="alert alert-danger">Found ${syncIssues} sync issues!</div>` :
+                    `<div class="alert alert-success">All patients are synced correctly!</div>`
+                }
+                ${html}
+            `;
+        }
+
+        async function runDiagnostics() {
+            const output = document.getElementById('diagnostics');
+            output.innerHTML = '<h3>Running diagnostics...</h3>';
+            
+            const diagnostics = [];
+            
+            // 1. Check if acknowledgedAt is being saved
+            const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const checkedInWithoutAckTime = localData.filter(p => 
+                p.status === 'active' && !p.acknowledgedAt
+            );
+            
+            if (checkedInWithoutAckTime.length > 0) {
+                diagnostics.push({
+                    issue: 'Missing acknowledgedAt timestamp',
+                    severity: 'high',
+                    details: `${checkedInWithoutAckTime.length} patients checked in without timestamp`,
+                    fix: 'Update check-in function to save acknowledgedAt'
+                });
+            }
+            
+            // 2. Check sync function
+            const syncFunction = localStorage.getItem('syncFunction');
+            if (!syncFunction || syncFunction === 'none') {
+                diagnostics.push({
+                    issue: 'Sync function not configured',
+                    severity: 'critical',
+                    details: 'No sync mechanism active',
+                    fix: 'Enable Supabase sync'
+                });
+            }
+            
+            // 3. Check for status field inconsistency
+            const inconsistentStatus = localData.filter(p => 
+                !['waiting', 'active', 'completed'].includes(p.status)
+            );
+            
+            if (inconsistentStatus.length > 0) {
+                diagnostics.push({
+                    issue: 'Invalid status values',
+                    severity: 'medium',
+                    details: `${inconsistentStatus.length} patients with invalid status`,
+                    fix: 'Normalize status values'
+                });
+            }
+            
+            // 4. Check cloud connectivity
+            let cloudConnected = false;
+            if (window.supabase) {
+                const { error } = await window.supabase.from('checkins').select('count');
+                cloudConnected = !error;
+            }
+            
+            if (!cloudConnected) {
+                diagnostics.push({
+                    issue: 'Cloud database not connected',
+                    severity: 'critical',
+                    details: 'Cannot sync with Supabase',
+                    fix: 'Check Supabase configuration'
+                });
+            }
+            
+            // Display results
+            let html = '<h3>Diagnostic Results:</h3>';
+            
+            if (diagnostics.length === 0) {
+                html += '<div class="alert alert-success">No issues found!</div>';
+            } else {
+                diagnostics.forEach(diag => {
+                    const color = diag.severity === 'critical' ? 'danger' : 
+                                 diag.severity === 'high' ? 'warning' : 'info';
+                    html += `
+                        <div class="alert alert-${color}">
+                            <strong>${diag.issue}</strong><br>
+                            ${diag.details}<br>
+                            <em>Fix: ${diag.fix}</em>
+                        </div>
+                    `;
+                });
+            }
+            
+            output.innerHTML = html;
+        }
+
+        async function fixStatusSync() {
+            const output = document.getElementById('fixResults');
+            output.innerHTML = '<h3>Applying fixes...</h3>';
+            
+            try {
+                // 1. Get all local data
+                const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const today = new Date().toLocaleDateString('en-CA');
+                const todayLocal = localData.filter(p => p.dateIn === today);
+                
+                // 2. Ensure all checked-in patients have acknowledgedAt
+                let fixCount = 0;
+                todayLocal.forEach(patient => {
+                    if (patient.status === 'active' && !patient.acknowledgedAt) {
+                        patient.acknowledgedAt = patient.timeIn || new Date().toISOString();
+                        fixCount++;
+                    }
+                });
+                
+                // 3. Save back to localStorage
+                localStorage.setItem('allCheckins', JSON.stringify(localData));
+                
+                // 4. Push to cloud
+                if (window.supabase && todayLocal.length > 0) {
+                    for (const patient of todayLocal) {
+                        await window.supabase
+                            .from('checkins')
+                            .upsert({
+                                id: patient.id,
+                                name: patient.name,
+                                status: patient.status,
+                                acknowledged_at: patient.acknowledgedAt,
+                                acknowledged_by: patient.acknowledgedBy,
+                                time_in: patient.timeIn,
+                                date_in: patient.dateIn,
+                                location: patient.location || LOCATION
+                            });
+                    }
+                }
+                
+                // 5. Force broadcast to other tabs
+                const bc = new BroadcastChannel('checkin_sync');
+                bc.postMessage({
+                    type: 'data_updated',
+                    timestamp: Date.now()
+                });
+                
+                output.innerHTML = `
+                    <div class="alert alert-success">
+                        <strong>Fixes Applied:</strong><br>
+                        - Fixed ${fixCount} missing timestamps<br>
+                        - Synced ${todayLocal.length} patients to cloud<br>
+                        - Broadcasted update to other tabs<br>
+                        <br>
+                        <strong>Next Steps:</strong><br>
+                        1. Have Gabby refresh her browser (Ctrl+R)<br>
+                        2. You refresh your browser<br>
+                        3. Check if statuses now match
+                    </div>
+                `;
+                
+            } catch (error) {
+                output.innerHTML = `
+                    <div class="alert alert-danger">
+                        <strong>Error applying fixes:</strong><br>
+                        ${error.message}
+                    </div>
+                `;
+            }
+        }
+
+        async function forceSync() {
+            if (!confirm('This will sync all data from the cloud. Continue?')) return;
+            
+            const output = document.getElementById('dataSources');
+            try {
+                if (!window.supabase) {
+                    throw new Error('Supabase not configured');
+                }
+                
+                const today = new Date().toLocaleDateString('en-CA');
+                const { data, error } = await window.supabase
+                    .from('checkins')
+                    .select('*')
+                    .eq('date_in', today);
+                
+                if (error) throw error;
+                
+                // Update localStorage with cloud data
+                const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const otherDays = localData.filter(p => p.dateIn !== today);
+                
+                // Convert cloud data to local format
+                const cloudFormatted = (data || []).map(p => ({
+                    id: p.id,
+                    name: p.name,
+                    phone: p.phone,
+                    dateIn: p.date_in,
+                    timeIn: p.time_in,
+                    location: p.location,
+                    status: p.status,
+                    reason: p.reason,
+                    subReason: p.sub_reason,
+                    acknowledgedAt: p.acknowledged_at,
+                    acknowledgedBy: p.acknowledged_by,
+                    completedAt: p.completed_at
+                }));
+                
+                // Combine with other days
+                const newData = [...otherDays, ...cloudFormatted];
+                localStorage.setItem('allCheckins', JSON.stringify(newData));
+                
+                output.innerHTML = `
+                    <div class="alert alert-success">
+                        Successfully synced ${cloudFormatted.length} patients from cloud!<br>
+                        Please refresh the page to see updated data.
+                    </div>
+                `;
+                
+            } catch (error) {
+                output.innerHTML = `
+                    <div class="alert alert-danger">
+                        Sync failed: ${error.message}
+                    </div>
+                `;
+            }
+        }
+
+        async function clearLocalAndSync() {
+            if (!confirm('This will clear local data and re-sync from cloud. Are you sure?')) return;
+            
+            try {
+                // Clear local storage
+                localStorage.removeItem('allCheckins');
+                
+                // Force sync from cloud
+                await forceSync();
+                
+                // Reload page
+                setTimeout(() => {
+                    window.location.reload();
+                }, 2000);
+                
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+
+        // Initialize Supabase if not already done
+        if (!window.supabase && window.SUPABASE_URL) {
+            const { createClient } = window.supabase;
+            window.supabase = createClient(
+                window.SUPABASE_URL,
+                window.SUPABASE_ANON_KEY
+            );
+        }
+
+        // Auto-run diagnostics on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkDataSources();
+        });
+    </script>
+</body>
+</html>

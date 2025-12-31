@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Visibility Diagnostic Tool</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .diagnostic-container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .success { color: #22c55e; font-weight: bold; }
+        .error { color: #ef4444; font-weight: bold; }
+        .warning { color: #f59e0b; font-weight: bold; }
+        .info { color: #3b82f6; font-weight: bold; }
+        button {
+            background: #667eea;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #5a67d8; }
+        .code-block {
+            background: #f5f5f5;
+            border: 1px solid #e0e0e0;
+            border-radius: 5px;
+            padding: 15px;
+            font-family: monospace;
+            font-size: 12px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            margin: 10px 0;
+        }
+        .report-preview {
+            border: 2px solid #667eea;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+            background: white;
+        }
+        .ai-test-section {
+            background: #fffacd;
+            border: 3px solid #ff6b6b;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+        .diagnostic-result {
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 5px;
+            background: #f0f0f0;
+        }
+        .fix-button {
+            background: #10b981;
+            font-weight: bold;
+        }
+        .fix-button:hover { background: #059669; }
+    </style>
+</head>
+<body>
+    <h1>🔍 AI Content Visibility Diagnostic Tool</h1>
+    
+    <div class="diagnostic-container">
+        <h2>Step 1: Select a Report</h2>
+        <button onclick="loadBenMeldrum()">Load Ben Meldrum's Latest Report</button>
+        <button onclick="loadRecentReports()">Show Recent Reports</button>
+        <div id="reportsList"></div>
+    </div>
+
+    <div class="diagnostic-container">
+        <h2>Step 2: Diagnostic Results</h2>
+        <div id="diagnosticResults"></div>
+    </div>
+
+    <div class="diagnostic-container">
+        <h2>Step 3: Report Preview</h2>
+        <div id="reportPreview"></div>
+    </div>
+
+    <div class="diagnostic-container">
+        <h2>Step 4: Fixes</h2>
+        <div id="fixOptions"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+
+        let currentReport = null;
+
+        async function loadBenMeldrum() {
+            const results = document.getElementById('diagnosticResults');
+            results.innerHTML = '<div class="info">Loading Ben Meldrum\'s report...</div>';
+            
+            try {
+                const { data: reports, error } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*')
+                    .ilike('patient_name', '%Ben Meldrum%')
+                    .order('created_at', { ascending: false })
+                    .limit(1);
+
+                if (error) throw error;
+                if (!reports || reports.length === 0) {
+                    throw new Error('No report found for Ben Meldrum');
+                }
+
+                currentReport = reports[0];
+                runDiagnostics();
+            } catch (error) {
+                results.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function loadRecentReports() {
+            const list = document.getElementById('reportsList');
+            list.innerHTML = '<div class="info">Loading recent reports...</div>';
+            
+            try {
+                const { data: reports, error } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('id, patient_name, created_at')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+
+                if (error) throw error;
+
+                list.innerHTML = '<h3>Select a Report:</h3>';
+                reports.forEach(report => {
+                    const button = document.createElement('button');
+                    button.textContent = `${report.patient_name} - ${new Date(report.created_at).toLocaleDateString()}`;
+                    button.onclick = () => loadReport(report.id);
+                    list.appendChild(button);
+                });
+            } catch (error) {
+                list.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function loadReport(reportId) {
+            const results = document.getElementById('diagnosticResults');
+            results.innerHTML = '<div class="info">Loading report...</div>';
+            
+            try {
+                const { data: report, error } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*')
+                    .eq('id', reportId)
+                    .single();
+
+                if (error) throw error;
+                currentReport = report;
+                runDiagnostics();
+            } catch (error) {
+                results.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        function runDiagnostics() {
+            if (!currentReport) return;
+            
+            const results = document.getElementById('diagnosticResults');
+            const preview = document.getElementById('reportPreview');
+            const fixes = document.getElementById('fixOptions');
+            
+            let diagnostics = [];
+            
+            // Check 1: Report exists
+            diagnostics.push({
+                test: 'Report Loaded',
+                result: true,
+                details: `ID: ${currentReport.id}, Patient: ${currentReport.patient_name}`
+            });
+            
+            // Check 2: HTML content exists
+            diagnostics.push({
+                test: 'HTML Content',
+                result: currentReport.report_html && currentReport.report_html.length > 0,
+                details: `Length: ${currentReport.report_html?.length || 0} characters`
+            });
+            
+            // Check 3: AI insertion point
+            const hasInsertionPoint = currentReport.report_html?.includes('<!-- AI_INSERTION_POINT -->');
+            diagnostics.push({
+                test: 'AI Insertion Point',
+                result: hasInsertionPoint,
+                details: hasInsertionPoint ? 'Found' : 'Missing - needs to be added'
+            });
+            
+            // Check 4: AI sections
+            const aiMarkers = {
+                'ai-clinical-section': 'AI Section Class',
+                'AI Clinical Analysis Section': 'AI Header Text',
+                'border-top: 3px solid #667eea': 'Purple Separator',
+                'Diagnostic Test Timeline': 'Diagnostic Timeline',
+                'Blood Work Analysis': 'Blood Work Section'
+            };
+            
+            Object.entries(aiMarkers).forEach(([marker, name]) => {
+                const found = currentReport.report_html?.includes(marker);
+                diagnostics.push({
+                    test: name,
+                    result: found,
+                    details: found ? 'Found in HTML' : 'Not found'
+                });
+                
+                if (found) {
+                    // Find the position and some context
+                    const index = currentReport.report_html.indexOf(marker);
+                    const start = Math.max(0, index - 100);
+                    const end = Math.min(currentReport.report_html.length, index + 200);
+                    const context = currentReport.report_html.substring(start, end);
+                    console.log(`Context for "${name}":\n${context}`);
+                }
+            });
+            
+            // Display results
+            results.innerHTML = '<h3>Diagnostic Results:</h3>';
+            diagnostics.forEach(d => {
+                const status = d.result ? 'success' : 'error';
+                results.innerHTML += `
+                    <div class="diagnostic-result">
+                        <span class="${status}">${d.result ? '✓' : '✗'}</span>
+                        <strong>${d.test}:</strong> ${d.details}
+                    </div>
+                `;
+            });
+            
+            // Show preview
+            preview.innerHTML = '<h3>Report Preview:</h3>';
+            const previewContainer = document.createElement('div');
+            previewContainer.className = 'report-preview';
+            previewContainer.innerHTML = currentReport.report_html || '<div class="error">No HTML content</div>';
+            preview.appendChild(previewContainer);
+            
+            // Show available fixes
+            fixes.innerHTML = '<h3>Available Fixes:</h3>';
+            
+            if (!hasInsertionPoint) {
+                fixes.innerHTML += `
+                    <button class="fix-button" onclick="addInsertionPoint()">
+                        Add AI Insertion Point
+                    </button>
+                `;
+            }
+            
+            fixes.innerHTML += `
+                <button class="fix-button" onclick="insertTestSection()">
+                    Insert Visible Test Section
+                </button>
+                <button class="fix-button" onclick="removeAllAISections()">
+                    Remove All AI Sections
+                </button>
+                <button onclick="viewInReportViewer()">
+                    View in Report Viewer
+                </button>
+                <button onclick="viewDebugMode()">
+                    View in Debug Mode
+                </button>
+            `;
+            
+            // Check if AI content exists but isn't visible
+            const hasAIContent = Object.entries(aiMarkers).some(([marker]) => 
+                currentReport.report_html?.includes(marker)
+            );
+            
+            if (hasAIContent) {
+                results.innerHTML += `
+                    <div class="diagnostic-result" style="background: #fef3c7; border: 1px solid #f59e0b; padding: 15px; margin-top: 20px;">
+                        <span class="warning">⚠️ AI Content Detection:</span>
+                        <p>AI content markers were found in the HTML, but they may not be displaying correctly.</p>
+                        <p>This could be due to:</p>
+                        <ul>
+                            <li>CSS conflicts hiding the content</li>
+                            <li>HTML structure issues</li>
+                            <li>Content being inserted in the wrong location</li>
+                        </ul>
+                    </div>
+                `;
+            }
+        }
+
+        async function addInsertionPoint() {
+            if (!currentReport) return;
+            
+            let updatedHTML = currentReport.report_html;
+            
+            // Add before confidential notice if it exists
+            if (updatedHTML.includes('<div class="confidential-notice">')) {
+                updatedHTML = updatedHTML.replace(
+                    '<div class="confidential-notice">',
+                    '\n        <!-- AI_INSERTION_POINT -->\n        <!-- AI-generated sections will be inserted here -->\n        \n        <div class="confidential-notice">'
+                );
+            } else {
+                // Add before closing body tag
+                updatedHTML = updatedHTML.replace(
+                    '</body>',
+                    '\n        <!-- AI_INSERTION_POINT -->\n        <!-- AI-generated sections will be inserted here -->\n    </body>'
+                );
+            }
+            
+            try {
+                const { error } = await supabaseClient
+                    .from('biosync_reports')
+                    .update({ report_html: updatedHTML })
+                    .eq('id', currentReport.id);
+                
+                if (error) throw error;
+                
+                alert('AI Insertion Point added successfully!');
+                currentReport.report_html = updatedHTML;
+                runDiagnostics();
+            } catch (error) {
+                alert('Error adding insertion point: ' + error.message);
+            }
+        }
+
+        async function insertTestSection() {
+            if (!currentReport) return;
+            
+            const testSection = `
+<!-- Test AI Section Start -->
+<div class="ai-test-section" style="background: #ffff00 !important; border: 5px solid #ff0000 !important; padding: 30px !important; margin: 30px 0 !important; display: block !important; visibility: visible !important;">
+    <h2 style="color: #ff0000 !important; font-size: 24px !important;">🚨 HIGHLY VISIBLE TEST SECTION 🚨</h2>
+    <p style="color: #000000 !important; font-size: 18px !important; font-weight: bold !important;">
+        If you can see this BRIGHT YELLOW box with RED border, AI sections CAN display!
+    </p>
+    <p style="color: #000000 !important;">Inserted at: ${new Date().toLocaleString()}</p>
+    <ul style="color: #000000 !important;">
+        <li>Background: Bright Yellow with !important</li>
+        <li>Border: 5px solid red with !important</li>
+        <li>All styles use !important to override any CSS</li>
+    </ul>
+</div>
+<!-- Test AI Section End -->`;
+            
+            let updatedHTML = currentReport.report_html;
+            
+            // Try to insert at AI_INSERTION_POINT first
+            if (updatedHTML.includes('<!-- AI_INSERTION_POINT -->')) {
+                updatedHTML = updatedHTML.replace(
+                    '<!-- AI_INSERTION_POINT -->',
+                    testSection + '\n<!-- AI_INSERTION_POINT -->'
+                );
+            } else if (updatedHTML.includes('<div class="confidential-notice">')) {
+                updatedHTML = updatedHTML.replace(
+                    '<div class="confidential-notice">',
+                    testSection + '\n<div class="confidential-notice">'
+                );
+            } else {
+                // Insert before closing body
+                updatedHTML = updatedHTML.replace('</body>', testSection + '\n</body>');
+            }
+            
+            try {
+                const { error } = await supabaseClient
+                    .from('biosync_reports')
+                    .update({ report_html: updatedHTML })
+                    .eq('id', currentReport.id);
+                
+                if (error) throw error;
+                
+                alert('Test section inserted! Check the report viewer now.');
+                currentReport.report_html = updatedHTML;
+                runDiagnostics();
+            } catch (error) {
+                alert('Error inserting test section: ' + error.message);
+            }
+        }
+
+        async function removeAllAISections() {
+            if (!currentReport || !confirm('Remove all AI sections from this report?')) return;
+            
+            let updatedHTML = currentReport.report_html;
+            
+            // Remove AI sections
+            updatedHTML = updatedHTML.replace(/<div class="ai-clinical-section"[\s\S]*?<\/div>\s*<\/div>/g, '');
+            updatedHTML = updatedHTML.replace(/<!-- Test AI Section Start -->[\s\S]*?<!-- Test AI Section End -->/g, '');
+            updatedHTML = updatedHTML.replace(/<div class="ai-test-section"[\s\S]*?<\/div>/g, '');
+            
+            try {
+                const { error } = await supabaseClient
+                    .from('biosync_reports')
+                    .update({ report_html: updatedHTML })
+                    .eq('id', currentReport.id);
+                
+                if (error) throw error;
+                
+                alert('AI sections removed!');
+                currentReport.report_html = updatedHTML;
+                runDiagnostics();
+            } catch (error) {
+                alert('Error removing AI sections: ' + error.message);
+            }
+        }
+
+        function viewInReportViewer() {
+            if (!currentReport) return;
+            window.open(`/staff/view-biosync-report.html?id=${currentReport.id}`, '_blank');
+        }
+
+        function viewDebugMode() {
+            if (!currentReport) return;
+            window.open(`/staff/view-biosync-report.html?id=${currentReport.id}&debug=true`, '_blank');
+        }
+    </script>
+</body>
+</html>

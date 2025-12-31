@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergency LocalStorage Clear</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px;
+        }
+        button:hover {
+            background: #c0392b;
+        }
+        .safe-btn {
+            background: #27ae60;
+        }
+        .safe-btn:hover {
+            background: #229954;
+        }
+        .info {
+            background: #3498db;
+            color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .warning {
+            background: #f39c12;
+            color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        pre {
+            background: #ecf0f1;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Emergency LocalStorage Clear - UWM Kiosk</h1>
+        
+        <div class="info">
+            <strong>Current Status:</strong>
+            <div id="status"></div>
+        </div>
+
+        <div class="warning">
+            <strong>⚠️ Warning:</strong> The localStorage quota has been exceeded. This prevents new check-ins from being saved.
+        </div>
+
+        <h2>Quick Fix Options:</h2>
+        
+        <button class="safe-btn" onclick="clearOldCheckins()">
+            Clear Check-ins Older Than 7 Days (SAFE)
+        </button>
+        
+        <button class="safe-btn" onclick="clearOldCheckinsToday()">
+            Keep Only Today's Check-ins (RECOMMENDED)
+        </button>
+        
+        <button onclick="clearAllCheckins()">
+            Clear ALL Check-ins (Use with caution)
+        </button>
+        
+        <button onclick="fullClear()">
+            NUCLEAR OPTION - Clear Everything
+        </button>
+
+        <h2>Results:</h2>
+        <pre id="results"></pre>
+    </div>
+
+    <script>
+        // Check current storage usage
+        function checkStorage() {
+            try {
+                let totalSize = 0;
+                let itemCount = 0;
+                
+                for (let key in localStorage) {
+                    if (localStorage.hasOwnProperty(key)) {
+                        const item = localStorage.getItem(key);
+                        totalSize += item.length + key.length;
+                        itemCount++;
+                    }
+                }
+                
+                const sizeMB = (totalSize / 1024 / 1024).toFixed(2);
+                document.getElementById('status').innerHTML = `
+                    <br>Total Items: ${itemCount}
+                    <br>Total Size: ${sizeMB} MB
+                    <br>Limit: ~5-10 MB (varies by browser)
+                `;
+                
+                // Show biggest items
+                const items = [];
+                for (let key in localStorage) {
+                    if (localStorage.hasOwnProperty(key)) {
+                        const item = localStorage.getItem(key);
+                        items.push({
+                            key: key,
+                            size: (item.length / 1024).toFixed(2) + ' KB'
+                        });
+                    }
+                }
+                items.sort((a, b) => parseFloat(b.size) - parseFloat(a.size));
+                
+                document.getElementById('results').textContent = 'Largest items:\n' + 
+                    items.slice(0, 10).map(i => `${i.key}: ${i.size}`).join('\n');
+                
+            } catch (e) {
+                document.getElementById('status').innerHTML = 'Error checking storage: ' + e.message;
+            }
+        }
+
+        // Clear old check-ins (keep last 7 days)
+        function clearOldCheckins() {
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const patientCheckins = JSON.parse(localStorage.getItem('patientCheckins') || '[]');
+                
+                const sevenDaysAgo = new Date();
+                sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+                
+                const filteredAll = allCheckins.filter(c => {
+                    const checkInDate = new Date(c.dateIn || c.date_in);
+                    return checkInDate > sevenDaysAgo;
+                });
+                
+                const filteredPatient = patientCheckins.filter(c => {
+                    const checkInDate = new Date(c.dateIn || c.date_in);
+                    return checkInDate > sevenDaysAgo;
+                });
+                
+                localStorage.setItem('allCheckins', JSON.stringify(filteredAll));
+                localStorage.setItem('patientCheckins', JSON.stringify(filteredPatient));
+                
+                alert(`Cleared old check-ins. Kept ${filteredAll.length} recent check-ins.`);
+                checkStorage();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
+        // Keep only today's check-ins
+        function clearOldCheckinsToday() {
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const today = new Date().toLocaleDateString('en-CA');
+                
+                const todaysCheckins = allCheckins.filter(c => {
+                    const checkInDate = c.dateIn || c.date_in;
+                    return checkInDate === today;
+                });
+                
+                localStorage.setItem('allCheckins', JSON.stringify(todaysCheckins));
+                localStorage.setItem('patientCheckins', JSON.stringify(todaysCheckins));
+                
+                // Also clear old individual keys
+                const keysToRemove = [];
+                for (let key in localStorage) {
+                    if (key.startsWith('checkin_') || key.startsWith('broadcast_')) {
+                        keysToRemove.push(key);
+                    }
+                }
+                keysToRemove.forEach(key => localStorage.removeItem(key));
+                
+                alert(`Kept only ${todaysCheckins.length} check-ins from today.`);
+                checkStorage();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
+        // Clear all check-ins
+        function clearAllCheckins() {
+            if (confirm('Are you sure? This will delete ALL check-in data!')) {
+                localStorage.setItem('allCheckins', '[]');
+                localStorage.setItem('patientCheckins', '[]');
+                
+                // Clear individual keys
+                const keysToRemove = [];
+                for (let key in localStorage) {
+                    if (key.startsWith('checkin_') || key.startsWith('broadcast_') || key.includes('latest_checkin')) {
+                        keysToRemove.push(key);
+                    }
+                }
+                keysToRemove.forEach(key => localStorage.removeItem(key));
+                
+                alert('All check-ins cleared!');
+                checkStorage();
+            }
+        }
+
+        // Nuclear option - clear everything
+        function fullClear() {
+            if (confirm('NUCLEAR OPTION: This will clear ALL localStorage data including settings! Are you sure?')) {
+                if (confirm('Really sure? This cannot be undone!')) {
+                    localStorage.clear();
+                    alert('All localStorage cleared! The kiosk may need to be reconfigured.');
+                    checkStorage();
+                }
+            }
+        }
+
+        // Check on load
+        checkStorage();
+    </script>
+</body>
+</html>

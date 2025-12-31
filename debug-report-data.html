@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Report Data - localStorage Inspector</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 30px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .date-info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 30px;
+        }
+        .section {
+            margin-bottom: 30px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        .section-header {
+            background: #f0f0f0;
+            padding: 15px;
+            font-weight: bold;
+            border-bottom: 1px solid #e0e0e0;
+        }
+        .section-content {
+            padding: 15px;
+        }
+        .key-item {
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+            border: 1px solid #e0e0e0;
+        }
+        .key-name {
+            font-weight: bold;
+            color: #1976d2;
+            margin-bottom: 10px;
+            font-family: monospace;
+        }
+        .data-preview {
+            background: #263238;
+            color: #aed581;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-family: monospace;
+            font-size: 12px;
+            line-height: 1.4;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .analysis {
+            background: #fff3e0;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+        .analysis-item {
+            margin-bottom: 5px;
+        }
+        .found {
+            color: #4caf50;
+            font-weight: bold;
+        }
+        .not-found {
+            color: #f44336;
+            font-weight: bold;
+        }
+        .warning {
+            background: #ff9800;
+            color: white;
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+        .empty {
+            color: #666;
+            font-style: italic;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 4px;
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #1976d2;
+        }
+        .stat-label {
+            color: #666;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 localStorage Debug Report</h1>
+        
+        <div class="date-info" id="dateInfo">
+            Loading date information...
+        </div>
+
+        <div class="stats" id="stats">
+            <div class="stat-card">
+                <div class="stat-value" id="totalKeys">0</div>
+                <div class="stat-label">Total Keys</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="reportKeys">0</div>
+                <div class="stat-label">Report Keys</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="checkinKeys">0</div>
+                <div class="stat-label">Checkin Keys</div>
+            </div>
+        </div>
+
+        <div id="content">
+            <div class="warning">Loading localStorage data...</div>
+        </div>
+    </div>
+
+    <script>
+        function formatDate(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        function analyzeData(data) {
+            const analysis = {
+                hasLocation: false,
+                locationFields: [],
+                recordCount: 0,
+                sampleRecord: null,
+                dataStructure: {}
+            };
+
+            try {
+                if (Array.isArray(data)) {
+                    analysis.recordCount = data.length;
+                    if (data.length > 0) {
+                        analysis.sampleRecord = data[0];
+                        // Check for location fields
+                        for (const key in data[0]) {
+                            if (key.toLowerCase().includes('location') || 
+                                key.toLowerCase().includes('address') ||
+                                key.toLowerCase().includes('place')) {
+                                analysis.hasLocation = true;
+                                analysis.locationFields.push(key);
+                            }
+                        }
+                        analysis.dataStructure = Object.keys(data[0]);
+                    }
+                } else if (typeof data === 'object' && data !== null) {
+                    analysis.recordCount = 1;
+                    analysis.sampleRecord = data;
+                    for (const key in data) {
+                        if (key.toLowerCase().includes('location') || 
+                            key.toLowerCase().includes('address') ||
+                            key.toLowerCase().includes('place')) {
+                            analysis.hasLocation = true;
+                            analysis.locationFields.push(key);
+                        }
+                    }
+                    analysis.dataStructure = Object.keys(data);
+                }
+            } catch (e) {
+                console.error('Error analyzing data:', e);
+            }
+
+            return analysis;
+        }
+
+        function inspectLocalStorage() {
+            const now = new Date();
+            const today = formatDate(now);
+            
+            // Update date info
+            document.getElementById('dateInfo').innerHTML = `
+                <strong>Current Date & Time:</strong> ${now.toLocaleString()}<br>
+                <strong>Today's Date (YYYY-MM-DD):</strong> ${today}<br>
+                <strong>ISO Format:</strong> ${now.toISOString()}<br>
+                <strong>Timestamp:</strong> ${now.getTime()}
+            `;
+
+            const relevantKeys = [];
+            const allKeys = Object.keys(localStorage);
+            
+            // Filter relevant keys
+            allKeys.forEach(key => {
+                if (key.includes('daily_report') || 
+                    key.includes('allCheckins') || 
+                    key.includes('checkin') ||
+                    key.includes('report') ||
+                    key.includes('accounting') ||
+                    key.includes('data')) {
+                    relevantKeys.push(key);
+                }
+            });
+
+            // Update stats
+            document.getElementById('totalKeys').textContent = allKeys.length;
+            document.getElementById('reportKeys').textContent = allKeys.filter(k => k.includes('report')).length;
+            document.getElementById('checkinKeys').textContent = allKeys.filter(k => k.includes('checkin')).length;
+
+            let html = '';
+
+            if (relevantKeys.length === 0) {
+                html = `
+                    <div class="section">
+                        <div class="section-header">No Relevant Data Found</div>
+                        <div class="section-content">
+                            <p class="empty">No keys found containing: daily_report, allCheckins, checkin, report, accounting, or data</p>
+                            <p><strong>All localStorage keys (${allKeys.length} total):</strong></p>
+                            <div class="data-preview">${allKeys.length > 0 ? allKeys.join('\n') : 'localStorage is empty'}</div>
+                        </div>
+                    </div>
+                `;
+            } else {
+                html = '<div class="section"><div class="section-header">Relevant localStorage Keys</div><div class="section-content">';
+                
+                relevantKeys.forEach(key => {
+                    const rawValue = localStorage.getItem(key);
+                    let parsedValue = null;
+                    let parseError = null;
+                    
+                    try {
+                        parsedValue = JSON.parse(rawValue);
+                    } catch (e) {
+                        parseError = e.message;
+                    }
+
+                    const analysis = parsedValue ? analyzeData(parsedValue) : null;
+
+                    html += `
+                        <div class="key-item">
+                            <div class="key-name">${key}</div>
+                            <div class="analysis">
+                                <div class="analysis-item"><strong>Data Type:</strong> ${parsedValue ? (Array.isArray(parsedValue) ? 'Array' : typeof parsedValue) : 'String'}</div>
+                                ${analysis ? `
+                                    <div class="analysis-item"><strong>Record Count:</strong> ${analysis.recordCount}</div>
+                                    <div class="analysis-item"><strong>Has Location Field:</strong> <span class="${analysis.hasLocation ? 'found' : 'not-found'}">${analysis.hasLocation ? 'YES' : 'NO'}</span></div>
+                                    ${analysis.hasLocation ? `<div class="analysis-item"><strong>Location Fields:</strong> ${analysis.locationFields.join(', ')}</div>` : ''}
+                                    <div class="analysis-item"><strong>Data Fields:</strong> ${analysis.dataStructure.join(', ')}</div>
+                                ` : ''}
+                                ${parseError ? `<div class="analysis-item"><strong>Parse Error:</strong> ${parseError}</div>` : ''}
+                            </div>
+                            <div class="data-preview">
+                                <strong>Raw Value (first 1000 chars):</strong>\n${rawValue ? rawValue.substring(0, 1000) + (rawValue.length > 1000 ? '...' : '') : 'null or undefined'}
+                                ${parsedValue ? `\n\n<strong>Parsed Value (formatted):</strong>\n${JSON.stringify(parsedValue, null, 2).substring(0, 2000)}${JSON.stringify(parsedValue).length > 2000 ? '\n...(truncated)' : ''}` : ''}
+                                ${analysis && analysis.sampleRecord ? `\n\n<strong>Sample Record:</strong>\n${JSON.stringify(analysis.sampleRecord, null, 2)}` : ''}
+                            </div>
+                        </div>
+                    `;
+                });
+
+                html += '</div></div>';
+
+                // Add section for today's report key check
+                html += `
+                    <div class="section">
+                        <div class="section-header">Today's Report Key Check</div>
+                        <div class="section-content">
+                            <p><strong>Looking for key:</strong> <code>daily_report_${today}</code></p>
+                `;
+
+                const todayKey = `daily_report_${today}`;
+                const todayData = localStorage.getItem(todayKey);
+                
+                if (todayData) {
+                    html += `<p class="found">✓ Today's report key exists!</p>`;
+                    try {
+                        const parsed = JSON.parse(todayData);
+                        html += `<div class="data-preview">${JSON.stringify(parsed, null, 2)}</div>`;
+                    } catch (e) {
+                        html += `<div class="data-preview">${todayData}</div>`;
+                    }
+                } else {
+                    html += `<p class="not-found">✗ Today's report key not found</p>`;
+                    
+                    // Check for other date formats
+                    const possibleFormats = [
+                        `daily_report_${now.getMonth() + 1}-${now.getDate()}-${now.getFullYear()}`,
+                        `daily_report_${now.getDate()}-${now.getMonth() + 1}-${now.getFullYear()}`,
+                        `daily_report_${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`,
+                    ];
+                    
+                    html += `<p><strong>Checking other possible date formats:</strong></p><ul>`;
+                    possibleFormats.forEach(format => {
+                        const exists = localStorage.getItem(format) !== null;
+                        html += `<li><code>${format}</code>: <span class="${exists ? 'found' : 'not-found'}">${exists ? 'EXISTS' : 'Not found'}</span></li>`;
+                    });
+                    html += `</ul>`;
+                }
+
+                html += '</div></div>';
+            }
+
+            document.getElementById('content').innerHTML = html;
+        }
+
+        // Run inspection when page loads
+        inspectLocalStorage();
+    </script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Restore Real Menu Data</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .container { background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .status { padding: 15px; margin: 15px 0; border-radius: 8px; font-size: 16px; }
+        .success { background-color: #d4edda; color: #155724; border: 2px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 2px solid #f5c6cb; }
+        .warning { background-color: #fff3cd; color: #856404; border: 2px solid #ffeaa7; }
+        .info { background-color: #d1ecf1; color: #0c5460; border: 2px solid #bee5eb; }
+        button { background: #007bff; color: white; padding: 15px 30px; border: none; border-radius: 8px; cursor: pointer; font-size: 18px; margin: 10px 5px; }
+        button:hover { background: #0056b3; }
+        table { width: 100%; border-collapse: collapse; margin: 15px 0; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background-color: #f2f2f2; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Restore Real Menu Data</h1>
+        <p><strong>This will show current menu items and remove sample data.</strong></p>
+        
+        <button onclick="showCurrentData()" id="showBtn">📋 SHOW CURRENT MENU DATA</button>
+        <button onclick="removeSampleData()" id="removeBtn">🗑️ REMOVE SAMPLE DATA</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function addResult(message, type = 'info') {
+            const resultsDiv = document.getElementById('results');
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+            resultsDiv.appendChild(statusDiv);
+        }
+
+        async function showCurrentData() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('📋 Loading all menu data...', 'info');
+            
+            try {
+                // Get all categories
+                const { data: categories, error: catError } = await supabaseClient
+                    .from('cafe_categories')
+                    .select('*')
+                    .order('name');
+                
+                if (catError) throw catError;
+                
+                addResult(`✅ Found ${categories.length} categories`, 'success');
+                
+                let catTable = '<table><tr><th>ID</th><th>Name</th><th>Sort Index</th><th>Active</th></tr>';
+                categories.forEach(cat => {
+                    catTable += `<tr><td>${cat.id}</td><td>${cat.name}</td><td>${cat.sort_index}</td><td>${cat.is_active}</td></tr>`;
+                });
+                catTable += '</table>';
+                addResult(catTable, 'info');
+                
+                // Get all items
+                const { data: items, error: itemError } = await supabaseClient
+                    .from('cafe_items')
+                    .select('*')
+                    .order('name');
+                
+                if (itemError) throw itemError;
+                
+                addResult(`✅ Found ${items.length} menu items`, 'success');
+                
+                let itemTable = '<table><tr><th>SKU</th><th>Name</th><th>Description</th><th>Category</th><th>Active</th></tr>';
+                items.forEach(item => {
+                    itemTable += `<tr><td>${item.sku}</td><td>${item.name}</td><td>${item.description || ''}</td><td>${item.reporting_category}</td><td>${item.is_active}</td></tr>`;
+                });
+                itemTable += '</table>';
+                addResult(itemTable, 'info');
+                
+                // Sample data to identify and remove
+                const sampleSKUs = ['COFFEE-REG', 'SMOOTHIE-BERRY', 'BOWL-QUINOA', 'SNACK-NUTS'];
+                const sampleItems = items.filter(item => sampleSKUs.includes(item.sku));
+                
+                if (sampleItems.length > 0) {
+                    addResult(`⚠️ Found ${sampleItems.length} SAMPLE items that should be removed:`, 'warning');
+                    sampleItems.forEach(item => {
+                        addResult(`- ${item.sku}: ${item.name}`, 'warning');
+                    });
+                } else {
+                    addResult('✅ No sample data found - all items appear to be real menu items', 'success');
+                }
+                
+            } catch (error) {
+                addResult(`💥 Error: ${error.message}`, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        async function removeSampleData() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🗑️ Removing sample data...', 'info');
+            
+            try {
+                // Sample data SKUs to remove
+                const sampleSKUs = ['COFFEE-REG', 'SMOOTHIE-BERRY', 'BOWL-QUINOA', 'SNACK-NUTS'];
+                const sampleCategoryNames = ['Coffee & Beverages', 'Food & Bowls', 'Snacks'];
+                
+                // Remove sample items
+                const { data: deletedItems, error: itemError } = await supabaseClient
+                    .from('cafe_items')
+                    .delete()
+                    .in('sku', sampleSKUs)
+                    .select();
+                
+                if (itemError) throw itemError;
+                
+                if (deletedItems && deletedItems.length > 0) {
+                    addResult(`✅ Deleted ${deletedItems.length} sample items`, 'success');
+                    deletedItems.forEach(item => {
+                        addResult(`- Deleted: ${item.sku} - ${item.name}`, 'success');
+                    });
+                } else {
+                    addResult('ℹ️ No sample items found to delete', 'info');
+                }
+                
+                // Remove sample categories (only if they have the exact names)
+                const { data: deletedCategories, error: catError } = await supabaseClient
+                    .from('cafe_categories')
+                    .delete()
+                    .in('name', sampleCategoryNames)
+                    .select();
+                
+                if (catError) throw catError;
+                
+                if (deletedCategories && deletedCategories.length > 0) {
+                    addResult(`✅ Deleted ${deletedCategories.length} sample categories`, 'success');
+                    deletedCategories.forEach(cat => {
+                        addResult(`- Deleted category: ${cat.name}`, 'success');
+                    });
+                } else {
+                    addResult('ℹ️ No sample categories found to delete (or they have real menu items)', 'info');
+                }
+                
+                addResult('🎉 Sample data cleanup complete! Real menu should now be visible.', 'success');
+                addResult('🔄 Refresh the café kiosk to see your real menu items.', 'info');
+                
+            } catch (error) {
+                addResult(`💥 Error: ${error.message}`, 'error');
+                console.error('Error:', error);
+            }
+        }
+    </script>
+</body>
+</html>

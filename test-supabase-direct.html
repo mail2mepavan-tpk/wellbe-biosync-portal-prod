@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Supabase Direct Connection</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #1a1a1a;
+            color: #0f0;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        button {
+            background: #0f0;
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+            font-family: monospace;
+            font-weight: bold;
+        }
+        button:hover {
+            background: #0a0;
+        }
+        pre {
+            background: #000;
+            padding: 10px;
+            border: 1px solid #0f0;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .error { color: #f00; }
+        .success { color: #0f0; }
+        .warning { color: #ff0; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Direct Supabase Connection Test</h1>
+        
+        <div>
+            <button onclick="testConnection()">Test Connection</button>
+            <button onclick="testInsert()">Test Insert</button>
+            <button onclick="testQuery()">Test Query</button>
+            <button onclick="checkTable()">Check Table Structure</button>
+        </div>
+        
+        <div id="output"></div>
+    </div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const output = document.getElementById('output');
+        const today = new Date().toISOString().split('T')[0];
+        
+        function log(message, type = '') {
+            const timestamp = new Date().toLocaleTimeString();
+            output.innerHTML += `<pre class="${type}">[${timestamp}] ${message}</pre>`;
+        }
+        
+        async function testConnection() {
+            log('Testing Supabase connection...');
+            
+            try {
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('count')
+                    .limit(1);
+                
+                if (error) {
+                    log(`Connection failed: ${JSON.stringify(error, null, 2)}`, 'error');
+                } else {
+                    log('Connection successful!', 'success');
+                    log(`Response: ${JSON.stringify(data, null, 2)}`);
+                }
+            } catch (err) {
+                log(`Exception: ${err.message}`, 'error');
+            }
+        }
+        
+        async function testInsert() {
+            log('Testing insert...');
+            
+            const testData = {
+                id: 'TEST_' + Date.now(),
+                date_in: today,
+                time_in: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true 
+                }),
+                name: 'Test Patient Direct',
+                phone: '555-0000',
+                first_visit: 'NO',
+                reason: 'Test',
+                sub_reason: '',
+                comment: 'Direct Supabase test',
+                status: 'waiting',
+                source: 'Direct Test',
+                location: 'UWM',
+                timestamp: new Date().toISOString()
+            };
+            
+            log(`Inserting: ${JSON.stringify(testData, null, 2)}`);
+            
+            try {
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .insert([testData])
+                    .select();
+                
+                if (error) {
+                    log(`Insert failed: ${JSON.stringify(error, null, 2)}`, 'error');
+                } else {
+                    log('Insert successful!', 'success');
+                    log(`Inserted data: ${JSON.stringify(data, null, 2)}`);
+                }
+            } catch (err) {
+                log(`Exception: ${err.message}`, 'error');
+            }
+        }
+        
+        async function testQuery() {
+            log('Testing query for today\'s UWM check-ins...');
+            log(`Date: ${today}`);
+            
+            try {
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .eq('location', 'UWM')
+                    .order('time_in', { ascending: true });
+                
+                if (error) {
+                    log(`Query failed: ${JSON.stringify(error, null, 2)}`, 'error');
+                } else {
+                    log(`Found ${data.length} UWM check-ins for today`, 'success');
+                    if (data.length > 0) {
+                        log('Check-ins:');
+                        data.forEach(c => {
+                            log(`  ${c.time_in} - ${c.name} (ID: ${c.id})`);
+                        });
+                    }
+                }
+            } catch (err) {
+                log(`Exception: ${err.message}`, 'error');
+            }
+        }
+        
+        async function checkTable() {
+            log('Checking table structure...');
+            
+            try {
+                // Try to get one row to see structure
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .limit(1);
+                
+                if (error) {
+                    log(`Table check failed: ${JSON.stringify(error, null, 2)}`, 'error');
+                } else {
+                    log('Table accessible!', 'success');
+                    if (data && data.length > 0) {
+                        log('Table columns:');
+                        Object.keys(data[0]).forEach(key => {
+                            log(`  - ${key}: ${typeof data[0][key]}`);
+                        });
+                    } else {
+                        log('Table is empty', 'warning');
+                    }
+                }
+            } catch (err) {
+                log(`Exception: ${err.message}`, 'error');
+            }
+        }
+        
+        // Initial test
+        testConnection();
+    </script>
+</body>
+</html>

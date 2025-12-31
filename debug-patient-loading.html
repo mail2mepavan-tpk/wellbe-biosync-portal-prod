@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug Patient Loading</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .debug { background: #f0f0f0; padding: 10px; margin: 10px 0; border-radius: 5px; }
+        .error { color: red; }
+        .success { color: green; }
+        .warning { color: orange; }
+    </style>
+</head>
+<body>
+    <h1>Debug Why Patients Aren't Showing</h1>
+    
+    <button onclick="debugPatientData()">🔍 Debug Patient Data</button>
+    <button onclick="fixPatientData()">🔧 Fix Patient Data Format</button>
+    
+    <div id="results"></div>
+
+    <script>
+    function debugPatientData() {
+        const results = document.getElementById('results');
+        results.innerHTML = '';
+        
+        // Check what's in localStorage
+        const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+        results.innerHTML += `<div class="debug">📊 Total patients in localStorage: ${allCheckins.length}</div>`;
+        
+        if (allCheckins.length === 0) {
+            results.innerHTML += `<div class="error">❌ No patients in localStorage!</div>`;
+            return;
+        }
+        
+        // Check date format expectations
+        const today = new Date().toLocaleDateString('en-CA'); // What dashboard expects
+        results.innerHTML += `<div class="debug">📅 Dashboard expects date: "${today}"</div>`;
+        
+        // Check what dates we have
+        const uniqueDates = [...new Set(allCheckins.map(c => c.dateIn || c.date_in))];
+        results.innerHTML += `<div class="debug">📅 Dates in our data: ${uniqueDates.join(', ')}</div>`;
+        
+        // Filter like the dashboard does
+        const office = 'Birmingham'; // Current location
+        const todayLocal = allCheckins.filter(c => {
+            const checkinDate = c.dateIn || c.date_in;
+            const dateMatch = checkinDate === today;
+            const locationMatch = c.location === office;
+            
+            return dateMatch && locationMatch;
+        });
+        
+        results.innerHTML += `<div class="debug">🔍 After filtering (date=${today}, location=${office}): ${todayLocal.length}</div>`;
+        
+        // Show sample data
+        if (allCheckins.length > 0) {
+            const sample = allCheckins[0];
+            results.innerHTML += `<div class="debug">📝 Sample patient data:<br>
+                Name: ${sample.name || sample.patient_name}<br>
+                DateIn: ${sample.dateIn}<br>
+                Location: ${sample.location}<br>
+                TimeIn: ${sample.timeIn}
+            </div>`;
+        }
+        
+        // Check for duplicates
+        const names = allCheckins.map(p => p.name || p.patient_name);
+        const uniqueNames = [...new Set(names)];
+        results.innerHTML += `<div class="warning">⚠️ Duplicates: ${allCheckins.length} total, ${uniqueNames.length} unique names</div>`;
+    }
+    
+    function fixPatientData() {
+        const results = document.getElementById('results');
+        
+        const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+        if (allCheckins.length === 0) {
+            results.innerHTML += `<div class="error">❌ No patients to fix!</div>`;
+            return;
+        }
+        
+        results.innerHTML += `<div>🔧 Fixing ${allCheckins.length} patients...</div>`;
+        
+        // Remove duplicates and fix format
+        const uniquePatients = [];
+        const seen = new Set();
+        const today = new Date().toLocaleDateString('en-CA'); // 2025-10-20
+        
+        allCheckins.forEach(patient => {
+            const name = patient.name || patient.patient_name;
+            const phone = patient.phone || patient.mobile_phone || '';
+            const key = `${name}-${phone}`;
+            
+            if (!seen.has(key) && name && name !== 'No phone') {
+                seen.add(key);
+                
+                uniquePatients.push({
+                    id: patient.id || uniquePatients.length.toString(),
+                    name: name,
+                    patient_name: name,
+                    phone: phone,
+                    dateIn: today, // Fix: Use dashboard's expected format
+                    timeIn: patient.timeIn || new Date(patient.created_at).toLocaleTimeString('en-US', { 
+                        hour12: true,
+                        hour: 'numeric',
+                        minute: '2-digit'
+                    }),
+                    location: 'Birmingham',
+                    status: patient.status || 'checked-in',
+                    services: patient.services || [],
+                    firstVisit: patient.firstVisit || 'NO',
+                    created_at: patient.created_at
+                });
+            }
+        });
+        
+        results.innerHTML += `<div class="success">✅ Deduplicated: ${allCheckins.length} → ${uniquePatients.length} patients</div>`;
+        
+        // Save fixed data
+        localStorage.setItem('allCheckins', JSON.stringify(uniquePatients));
+        
+        results.innerHTML += `<div class="success">✅ Fixed patient data saved to localStorage</div>`;
+        results.innerHTML += `<div><strong>Now refresh the front desk dashboard!</strong></div>`;
+        
+        // Show first few patients
+        results.innerHTML += `<div class="debug">First 5 patients:<br>`;
+        uniquePatients.slice(0, 5).forEach((p, i) => {
+            results.innerHTML += `${i+1}. ${p.name} - ${p.phone} - ${p.timeIn}<br>`;
+        });
+        results.innerHTML += `</div>`;
+    }
+    </script>
+</body>
+</html>

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Birmingham Orders Check - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            overflow-x: auto;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Birmingham Orders Investigation</h1>
+    
+    <div class="section">
+        <h2>Find All Birmingham Orders</h2>
+        <button onclick="findBirminghamOrders()">Search All Methods</button>
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <script>
+        let supabase;
+        
+        function initializeSupabase() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+            }
+        }
+        
+        async function findBirminghamOrders() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Searching for Birmingham orders...</p>';
+            
+            let html = '';
+            
+            try {
+                // First get the Birmingham location ID
+                const { data: location, error: locError } = await supabase
+                    .from('cafe_locations')
+                    .select('*')
+                    .eq('code', 'BIRMINGHAM')
+                    .single();
+                
+                if (locError) throw locError;
+                
+                html += '<h3>Birmingham Location Info:</h3>';
+                html += '<pre>' + JSON.stringify(location, null, 2) + '</pre>';
+                
+                // Method 1: Search by location_id
+                const { data: ordersByLocationId, error: error1 } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .eq('location_id', location.id)
+                    .order('created_at', { ascending: false });
+                
+                html += '<h3>Method 1: Orders by location_id:</h3>';
+                if (error1) {
+                    html += '<p class="error">Error: ' + error1.message + '</p>';
+                } else {
+                    html += '<p>Found <strong>' + ordersByLocationId.length + '</strong> orders</p>';
+                    if (ordersByLocationId.length > 0) {
+                        html += '<table><tr><th>Order #</th><th>Date</th><th>Customer</th><th>Total</th><th>Status</th></tr>';
+                        ordersByLocationId.slice(0, 10).forEach(order => {
+                            html += `<tr>
+                                <td>${order.order_number}</td>
+                                <td>${new Date(order.created_at).toLocaleDateString()}</td>
+                                <td>${order.customer_name || 'N/A'}</td>
+                                <td>$${(order.total_cents / 100).toFixed(2)}</td>
+                                <td>${order.status}</td>
+                            </tr>`;
+                        });
+                        html += '</table>';
+                    }
+                }
+                
+                // Method 2: Search by location field (if exists)
+                const { data: ordersByLocation, error: error2 } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .or('location.eq.Birmingham,location.eq.BIRMINGHAM,location.eq.birmingham')
+                    .order('created_at', { ascending: false });
+                
+                html += '<h3>Method 2: Orders by location field:</h3>';
+                if (error2) {
+                    html += '<p class="error">Error: ' + error2.message + '</p>';
+                } else {
+                    html += '<p>Found <strong>' + (ordersByLocation?.length || 0) + '</strong> orders</p>';
+                }
+                
+                // Method 3: Search by location_code field (if exists)
+                const { data: ordersByCode, error: error3 } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .or('location_code.eq.Birmingham,location_code.eq.BIRMINGHAM,location_code.eq.birmingham')
+                    .order('created_at', { ascending: false });
+                
+                html += '<h3>Method 3: Orders by location_code field:</h3>';
+                if (error3) {
+                    html += '<p class="error">Error: ' + error3.message + '</p>';
+                } else {
+                    html += '<p>Found <strong>' + (ordersByCode?.length || 0) + '</strong> orders</p>';
+                }
+                
+                // Method 4: Search all orders and check manually
+                const { data: allOrders, error: error4 } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                html += '<h3>Method 4: Manual check of all orders:</h3>';
+                if (!error4 && allOrders) {
+                    const birminghamOrders = allOrders.filter(order => {
+                        return order.location_id === location.id ||
+                               (order.location && order.location.toLowerCase().includes('birmingham')) ||
+                               (order.location_code && order.location_code.toLowerCase().includes('birmingham')) ||
+                               (order.order_number && order.order_number.toLowerCase().includes('birmingham'));
+                    });
+                    
+                    html += '<p>Found <strong>' + birminghamOrders.length + '</strong> Birmingham orders out of ' + allOrders.length + ' total orders</p>';
+                    
+                    // Show location_id distribution
+                    const locationIdCounts = {};
+                    allOrders.forEach(order => {
+                        const id = order.location_id || 'null';
+                        locationIdCounts[id] = (locationIdCounts[id] || 0) + 1;
+                    });
+                    
+                    html += '<h4>All orders grouped by location_id:</h4>';
+                    html += '<table><tr><th>Location ID</th><th>Count</th></tr>';
+                    Object.entries(locationIdCounts).forEach(([id, count]) => {
+                        const isBirmingham = id === location.id;
+                        html += `<tr class="${isBirmingham ? 'success' : ''}">
+                            <td>${id} ${isBirmingham ? '(Birmingham)' : ''}</td>
+                            <td>${count}</td>
+                        </tr>`;
+                    });
+                    html += '</table>';
+                }
+                
+                // Method 5: Check with join
+                const { data: ordersWithJoin, error: error5 } = await supabase
+                    .from('cafe_orders')
+                    .select(`
+                        *,
+                        cafe_locations!inner(name, code)
+                    `)
+                    .eq('cafe_locations.code', 'BIRMINGHAM')
+                    .order('created_at', { ascending: false });
+                
+                html += '<h3>Method 5: Orders with location join:</h3>';
+                if (error5) {
+                    html += '<p class="error">Error: ' + error5.message + '</p>';
+                } else {
+                    html += '<p>Found <strong>' + (ordersWithJoin?.length || 0) + '</strong> orders</p>';
+                    if (ordersWithJoin?.length > 0) {
+                        html += '<h4>Sample order with location data:</h4>';
+                        html += '<pre>' + JSON.stringify(ordersWithJoin[0], null, 2) + '</pre>';
+                    }
+                }
+                
+            } catch (error) {
+                html += '<p class="error">Error: ' + error.message + '</p>';
+            }
+            
+            results.innerHTML = html;
+        }
+        
+        window.addEventListener('DOMContentLoaded', () => {
+            initializeSupabase();
+        });
+    </script>
+</body>
+</html>

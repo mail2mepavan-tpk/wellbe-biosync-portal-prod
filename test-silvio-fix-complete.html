@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Silvio Fix - Complete Validation</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 2rem; }
+        button { padding: 15px 25px; margin: 10px 5px; cursor: pointer; background: #3E5B3D; color: white; border: none; border-radius: 5px; font-size: 16px; }
+        .result { margin: 1rem 0; padding: 1rem; border: 1px solid #ddd; border-radius: 5px; }
+        .success { border-color: green; background: #e8f5e8; color: #2e7d32; }
+        .error { border-color: red; background: #ffebee; color: #c62828; }
+        .warning { border-color: orange; background: #fff3e0; color: #ef6c00; }
+        .info { border-color: blue; background: #e3f2fd; color: #1565c0; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; font-size: 12px; }
+        .test-section { background: #f0f8f0; padding: 20px; margin: 15px 0; border-left: 4px solid #4CAF50; }
+        .critical { border: 2px solid #f44336; background: #ffcccb; padding: 15px; margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <h1>🔧 Test Silvio Fix - Complete End-to-End Validation</h1>
+    <p>This tests the implemented fix for phone number and Service 2 data capture issues</p>
+    
+    <div class="test-section">
+        <h3>🎯 Test Scenarios</h3>
+        <button onclick="testSilvioScenario()">1. Test Exact Silvio Scenario</button>
+        <button onclick="testEdgeCases()">2. Test Edge Cases</button>
+        <button onclick="queryLatestRecords()">3. Query Latest Database Records</button>
+        <button onclick="validateFixDeployment()">4. Validate Fix Deployment</button>
+    </div>
+    
+    <div id="results"></div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        async function testSilvioScenario() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>🎯 Testing exact Silvio scenario with fixes...</p>';
+            
+            let html = `<div class="result info"><h3>🎯 Silvio Scenario Test</h3></div>`;
+            
+            try {
+                // Create the exact payload that should have worked for Silvio
+                const silvioPayload = {
+                    patient_name: "SILVIO COZZETTO",
+                    phone: "2489993333", // His actual phone number cleaned
+                    email: "sjc543@gmail.com",
+                    service_type: "Cupping",
+                    sub_service: "NAD+ IV", // This should be captured as Service 2
+                    location: "Birmingham",
+                    status: "waiting",
+                    first_visit: "NO",
+                    source: "enhanced-kiosk-fix-test",
+                    device_id: "fix-test-device",
+                    notes: "Test of Silvio fix implementation"
+                };
+                
+                html += `<div class="test-section">
+                    <h4>📤 Test Payload (Silvio's Data)</h4>
+                    <pre>${JSON.stringify(silvioPayload, null, 2)}</pre>
+                    <p><strong>Critical Fields Check:</strong></p>
+                    <ul>
+                        <li>Phone: "${silvioPayload.phone}" (${silvioPayload.phone.length === 10 ? '✅ 10 digits' : '❌ Wrong length'})</li>
+                        <li>Sub Service: "${silvioPayload.sub_service}" ${silvioPayload.sub_service ? '✅ Present' : '❌ Missing'}</li>
+                    </ul>
+                </div>`;
+                
+                // Test API call
+                console.log('🧪 Testing Silvio scenario with API...');
+                
+                const response = await fetch('/.netlify/functions/checkin-create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(silvioPayload)
+                });
+                
+                const responseData = await response.json();
+                
+                html += `<div class="result ${response.ok ? 'success' : 'error'}">
+                    <h4>${response.ok ? '✅' : '❌'} API Response</h4>
+                    <p><strong>Status:</strong> ${response.status} ${response.statusText}</p>
+                    <pre>${JSON.stringify(responseData, null, 2)}</pre>
+                </div>`;
+                
+                if (response.ok && responseData.checkin) {
+                    const createdRecord = responseData.checkin;
+                    const phoneOk = createdRecord.phone && createdRecord.phone.length === 10;
+                    const subServiceOk = createdRecord.sub_service && createdRecord.sub_service.trim() !== '';
+                    
+                    html += `<div class="result ${phoneOk && subServiceOk ? 'success' : 'error'}">
+                        <h4>🔍 Database Record Analysis</h4>
+                        <p><strong>Record ID:</strong> ${createdRecord.id}</p>
+                        <p><strong>Phone in DB:</strong> "${createdRecord.phone}" ${phoneOk ? '✅ Correct' : '❌ Missing/Invalid'}</p>
+                        <p><strong>Sub Service in DB:</strong> "${createdRecord.sub_service || ''}" ${subServiceOk ? '✅ Correct' : '❌ Missing'}</p>
+                        <p><strong>Patient Name:</strong> "${createdRecord.patient_name}"</p>
+                        <p><strong>Service Type:</strong> "${createdRecord.service_type}"</p>
+                        <p><strong>Location:</strong> "${createdRecord.location}"</p>
+                        
+                        ${phoneOk && subServiceOk ? `
+                            <div class="critical">
+                                <h4>🎉 SUCCESS - SILVIO FIX WORKING!</h4>
+                                <p>Both phone number and Service 2 were captured correctly.</p>
+                                <p>The enhanced check-in should now work properly for Silvio and similar cases.</p>
+                            </div>
+                        ` : `
+                            <div class="critical">
+                                <h4>❌ FIX NOT COMPLETE</h4>
+                                <p>Issues still exist:</p>
+                                <ul>
+                                    ${!phoneOk ? '<li>Phone number not captured correctly</li>' : ''}
+                                    ${!subServiceOk ? '<li>Sub service (Service 2) not captured correctly</li>' : ''}
+                                </ul>
+                                <p><strong>Further investigation needed.</strong></p>
+                            </div>
+                        `}
+                    </div>`;
+                }
+                
+            } catch (error) {
+                html += `<div class="result error">
+                    <h4>❌ Test Error</h4>
+                    <p><strong>Error:</strong> ${error.message}</p>
+                    <pre>${error.stack}</pre>
+                </div>`;
+            }
+            
+            results.innerHTML = html;
+        }
+
+        async function testEdgeCases() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>🧪 Testing edge cases...</p>';
+            
+            let html = `<div class="result info"><h3>🧪 Edge Cases Test</h3></div>`;
+            
+            const edgeCases = [
+                {
+                    name: "Missing Secondary Service",
+                    payload: {
+                        patient_name: "TEST NO SERVICE 2",
+                        phone: "5551234567",
+                        service_type: "Cupping",
+                        sub_service: null,
+                        location: "Birmingham"
+                    }
+                },
+                {
+                    name: "Empty Secondary Service",
+                    payload: {
+                        patient_name: "TEST EMPTY SERVICE 2",
+                        phone: "5551234568",
+                        service_type: "Cupping",
+                        sub_service: "",
+                        location: "Birmingham"
+                    }
+                },
+                {
+                    name: "Missing Phone",
+                    payload: {
+                        patient_name: "TEST NO PHONE",
+                        phone: "",
+                        service_type: "Cupping",
+                        sub_service: "NAD+ IV",
+                        location: "Birmingham"
+                    }
+                },
+                {
+                    name: "Invalid Phone Length",
+                    payload: {
+                        patient_name: "TEST INVALID PHONE",
+                        phone: "123456789", // 9 digits
+                        service_type: "Cupping",
+                        sub_service: "NAD+ IV",
+                        location: "Birmingham"
+                    }
+                }
+            ];
+            
+            for (let i = 0; i < edgeCases.length; i++) {
+                const testCase = edgeCases[i];
+                
+                try {
+                    const response = await fetch('/.netlify/functions/checkin-create', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(testCase.payload)
+                    });
+                    
+                    const responseData = await response.json();
+                    
+                    html += `<div class="test-section">
+                        <h4>Test ${i + 1}: ${testCase.name}</h4>
+                        <p><strong>Status:</strong> ${response.status}</p>
+                        <p><strong>Result:</strong> ${response.ok ? '✅ Accepted' : '❌ Rejected'}</p>
+                        <details>
+                            <summary>Full Response</summary>
+                            <pre>${JSON.stringify(responseData, null, 2)}</pre>
+                        </details>
+                    </div>`;
+                    
+                } catch (error) {
+                    html += `<div class="test-section">
+                        <h4>Test ${i + 1}: ${testCase.name}</h4>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                    </div>`;
+                }
+            }
+            
+            results.innerHTML = html;
+        }
+
+        async function queryLatestRecords() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>🔍 Querying latest database records...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                let html = `<div class="result info"><h3>📊 Latest 10 Check-in Records</h3></div>`;
+                
+                data.forEach((record, index) => {
+                    const phoneOk = record.phone && record.phone.length === 10;
+                    const subServiceOk = record.sub_service && record.sub_service.trim() !== '';
+                    const isTestRecord = record.patient_name && 
+                        (record.patient_name.includes('TEST') || 
+                         record.patient_name.includes('ZZZ') || 
+                         record.patient_name.includes('SILVIO'));
+                    
+                    html += `<div class="test-section ${isTestRecord ? 'info' : ''}">
+                        <h5>${isTestRecord ? '🧪 ' : ''}Record ${index + 1}: ${record.patient_name}</h5>
+                        <p><strong>Created:</strong> ${record.created_at}</p>
+                        <p><strong>Phone:</strong> "${record.phone || 'NULL'}" ${phoneOk ? '✅' : '❌'}</p>
+                        <p><strong>Service 1:</strong> "${record.service_type || 'NULL'}"</p>
+                        <p><strong>Service 2:</strong> "${record.sub_service || 'NULL'}" ${subServiceOk ? '✅' : '❌'}</p>
+                        <p><strong>Location:</strong> ${record.location}</p>
+                        <p><strong>Source:</strong> ${record.source}</p>
+                        ${isTestRecord ? '<p><strong>🧪 This appears to be a test record</strong></p>' : ''}
+                    </div>`;
+                });
+                
+                results.innerHTML = html;
+                
+            } catch (error) {
+                results.innerHTML = `<div class="result error">
+                    <h3>❌ Query Error</h3>
+                    <p>${error.message}</p>
+                </div>`;
+            }
+        }
+
+        async function validateFixDeployment() {
+            const results = document.getElementById('results');
+            
+            let html = `<div class="result info"><h3>🔧 Fix Deployment Validation</h3></div>`;
+            
+            // Check if enhanced check-in form has the fix
+            try {
+                const response = await fetch('/patient-checkin-enhanced.html');
+                const htmlContent = await response.text();
+                
+                const hasDataFixScript = htmlContent.includes('enhanced-checkin-data-fix.js');
+                const hasValidationCode = htmlContent.includes('SILVIO FIX: Enhanced validation');
+                const hasConsoleLogging = htmlContent.includes('VALIDATION CHECK - Phone');
+                
+                html += `<div class="test-section">
+                    <h4>📁 Enhanced Check-in Form Validation</h4>
+                    <ul>
+                        <li>Data Fix Script Included: ${hasDataFixScript ? '✅ Yes' : '❌ No'}</li>
+                        <li>Validation Code Added: ${hasValidationCode ? '✅ Yes' : '❌ No'}</li>
+                        <li>Console Logging Added: ${hasConsoleLogging ? '✅ Yes' : '❌ No'}</li>
+                    </ul>
+                    <p><strong>Overall Fix Status:</strong> ${hasDataFixScript && hasValidationCode ? '✅ Deployed' : '❌ Incomplete'}</p>
+                </div>`;
+                
+                // Test if data fix script is accessible
+                try {
+                    const scriptResponse = await fetch('/enhanced-checkin-data-fix.js');
+                    const scriptExists = scriptResponse.ok;
+                    
+                    html += `<div class="test-section">
+                        <h4>📜 Data Fix Script Accessibility</h4>
+                        <p>Script URL: /enhanced-checkin-data-fix.js</p>
+                        <p>Status: ${scriptExists ? '✅ Accessible' : '❌ Not Found'}</p>
+                    </div>`;
+                    
+                } catch (e) {
+                    html += `<div class="test-section">
+                        <h4>📜 Data Fix Script Accessibility</h4>
+                        <p>Status: ❌ Error accessing script</p>
+                    </div>`;
+                }
+                
+            } catch (error) {
+                html += `<div class="result error">
+                    <h4>❌ Validation Error</h4>
+                    <p>${error.message}</p>
+                </div>`;
+            }
+            
+            html += `<div class="test-section">
+                <h4>🎯 Next Steps for Testing</h4>
+                <ol>
+                    <li>Visit: <a href="/patient-checkin-enhanced.html?location=Birmingham" target="_blank">Enhanced Check-in (Birmingham)</a></li>
+                    <li>Enter phone number: 248-999-3333</li>
+                    <li>Select services: Cupping + NAD+ IV</li>
+                    <li>Check browser console for validation messages</li>
+                    <li>Verify data appears correctly in dashboard</li>
+                </ol>
+            </div>`;
+            
+            results.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

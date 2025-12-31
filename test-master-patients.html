@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Master Patients Connection</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 40px;
+            max-width: 800px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .log {
+            background: #f5f5f5;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+            font-family: monospace;
+            white-space: pre-wrap;
+        }
+        .error { color: red; }
+        .success { color: green; }
+        .info { color: blue; }
+    </style>
+</head>
+<body>
+    <h1>Test Master Patients Database Connection</h1>
+    
+    <div class="section">
+        <h2>1. Test Database Tables</h2>
+        <button onclick="testTables()">Test Tables</button>
+        <div id="tablesLog" class="log"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. Test Master Patients Query</h2>
+        <button onclick="testMasterPatients()">Test Query</button>
+        <div id="queryLog" class="log"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Test BioSync Reports</h2>
+        <button onclick="testBioSyncReports()">Test BioSync</button>
+        <div id="biosyncLog" class="log"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        function log(elementId, message, type = 'info') {
+            const logDiv = document.getElementById(elementId);
+            const entry = document.createElement('div');
+            entry.className = type;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logDiv.appendChild(entry);
+        }
+
+        async function testTables() {
+            const logId = 'tablesLog';
+            log(logId, 'Testing available tables...');
+            
+            try {
+                // Test common tables
+                const tables = [
+                    'master_patients',
+                    'biosync_reports', 
+                    'patients',
+                    'checkins',
+                    'notes'
+                ];
+                
+                for (const table of tables) {
+                    try {
+                        const { data, error, count } = await supabase
+                            .from(table)
+                            .select('*', { count: 'exact', head: true });
+                        
+                        if (error) {
+                            log(logId, `❌ ${table}: ${error.message}`, 'error');
+                        } else {
+                            log(logId, `✅ ${table}: Found (count: ${count || 'unknown'})`, 'success');
+                        }
+                    } catch (e) {
+                        log(logId, `❌ ${table}: ${e.message}`, 'error');
+                    }
+                }
+                
+            } catch (error) {
+                log(logId, `Exception: ${error.message}`, 'error');
+            }
+        }
+
+        async function testMasterPatients() {
+            const logId = 'queryLog';
+            log(logId, 'Testing master_patients query...');
+            
+            try {
+                // First try a simple count
+                const { count, error: countError } = await supabase
+                    .from('master_patients')
+                    .select('*', { count: 'exact', head: true });
+                
+                if (countError) {
+                    log(logId, `Count error: ${countError.message}`, 'error');
+                    log(logId, `Details: ${JSON.stringify(countError)}`, 'error');
+                    
+                    // If master_patients doesn't exist, maybe patients are stored elsewhere
+                    log(logId, 'Trying alternate patient tables...', 'info');
+                    
+                    // Try biosync_patients
+                    const { data: biosyncPatients, error: biosyncError } = await supabase
+                        .from('biosync_patients')
+                        .select('*')
+                        .limit(5);
+                    
+                    if (!biosyncError && biosyncPatients) {
+                        log(logId, `Found biosync_patients table with ${biosyncPatients.length} records`, 'success');
+                        log(logId, `Sample: ${JSON.stringify(biosyncPatients[0], null, 2)}`, 'info');
+                    }
+                    
+                    // Try patients table
+                    const { data: patients, error: patientsError } = await supabase
+                        .from('patients')
+                        .select('*')
+                        .limit(5);
+                    
+                    if (!patientsError && patients) {
+                        log(logId, `Found patients table with ${patients.length} records`, 'success');
+                        log(logId, `Sample: ${JSON.stringify(patients[0], null, 2)}`, 'info');
+                    }
+                    
+                    return;
+                }
+                
+                log(logId, `Total records in master_patients: ${count}`, 'success');
+                
+                // Try to get some data
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .limit(5);
+                
+                if (error) {
+                    log(logId, `Query error: ${error.message}`, 'error');
+                } else {
+                    log(logId, `Retrieved ${data.length} records`, 'success');
+                    if (data.length > 0) {
+                        log(logId, `Sample record: ${JSON.stringify(data[0], null, 2)}`, 'info');
+                    }
+                }
+                
+            } catch (error) {
+                log(logId, `Exception: ${error.message}`, 'error');
+            }
+        }
+
+        async function testBioSyncReports() {
+            const logId = 'biosyncLog';
+            log(logId, 'Testing biosync_reports...');
+            
+            try {
+                const { data, error, count } = await supabase
+                    .from('biosync_reports')
+                    .select('*', { count: 'exact' })
+                    .limit(5)
+                    .order('created_at', { ascending: false });
+                
+                if (error) {
+                    log(logId, `Error: ${error.message}`, 'error');
+                } else {
+                    log(logId, `Total BioSync reports: ${count}`, 'success');
+                    log(logId, `Retrieved ${data.length} recent reports`, 'success');
+                    
+                    data.forEach((report, index) => {
+                        log(logId, `Report ${index + 1}: ${report.patient_name || 'Unknown'} - ${report.report_status}`, 'info');
+                    });
+                }
+                
+            } catch (error) {
+                log(logId, `Exception: ${error.message}`, 'error');
+            }
+        }
+
+        // Auto-test tables on load
+        window.onload = () => {
+            testTables();
+        };
+    </script>
+</body>
+</html>

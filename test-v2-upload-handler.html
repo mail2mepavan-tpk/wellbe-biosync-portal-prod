@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test V2 Upload Handler</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            background: #f9f9f9;
+        }
+        .form-group {
+            margin: 15px 0;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input[type="text"], input[type="file"] {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            margin-bottom: 10px;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f0f0f0;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 14px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .info { color: blue; }
+        .warning { color: orange; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Test BioSync V2 Upload Handler</h1>
+        
+        <div class="test-section">
+            <h2>Direct V2 Handler Test</h2>
+            <p>This test sends files directly to the V2 handler at <code>/.netlify/functions/biosync-upload-file-v2</code></p>
+            
+            <div class="form-group">
+                <label for="reportId">Report ID:</label>
+                <input type="text" id="reportId" placeholder="e.g., 123e4567-e89b-12d3-a456-426614174000" value="test-report-123">
+            </div>
+            
+            <div class="form-group">
+                <label for="submissionId">Submission ID (optional):</label>
+                <input type="text" id="submissionId" placeholder="e.g., fa12345" value="test-submission-456">
+            </div>
+            
+            <div class="form-group">
+                <label for="fileInput">Select File(s):</label>
+                <input type="file" id="fileInput" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx">
+                <small style="color: #666;">Allowed: PDF, JPG, PNG, DOC, DOCX (max 10MB each)</small>
+            </div>
+            
+            <button onclick="testV2Upload()" id="uploadBtn">Test V2 Upload</button>
+            
+            <div id="uploadResult" class="result" style="display: none;"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test Results History</h2>
+            <button onclick="clearHistory()">Clear History</button>
+            <div id="historyResult" class="result"></div>
+        </div>
+    </div>
+    
+    <script>
+        let testHistory = [];
+        
+        async function testV2Upload() {
+            const reportId = document.getElementById('reportId').value;
+            const submissionId = document.getElementById('submissionId').value;
+            const fileInput = document.getElementById('fileInput');
+            const files = fileInput.files;
+            const resultDiv = document.getElementById('uploadResult');
+            const uploadBtn = document.getElementById('uploadBtn');
+            
+            if (!reportId) {
+                alert('Please enter a Report ID');
+                return;
+            }
+            
+            if (files.length === 0) {
+                alert('Please select at least one file');
+                return;
+            }
+            
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = '<span class="info">Preparing upload...</span>\n';
+            uploadBtn.disabled = true;
+            uploadBtn.textContent = 'Uploading...';
+            
+            const startTime = Date.now();
+            let successCount = 0;
+            let failCount = 0;
+            
+            try {
+                // Process each file
+                for (let i = 0; i < files.length; i++) {
+                    const file = files[i];
+                    resultDiv.innerHTML += `\n<span class="info">Uploading file ${i + 1}/${files.length}: ${file.name}</span>\n`;
+                    
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    formData.append('report_id', reportId);
+                    formData.append('submission_id', submissionId);
+                    formData.append('file_type', 'other');
+                    formData.append('uploadedBy', 'Test User');
+                    formData.append('patient_email', 'test@example.com');
+                    
+                    try {
+                        const response = await fetch('/.netlify/functions/biosync-upload-file-v2', {
+                            method: 'POST',
+                            body: formData
+                        });
+                        
+                        const responseText = await response.text();
+                        let responseData;
+                        
+                        try {
+                            responseData = JSON.parse(responseText);
+                        } catch (e) {
+                            responseData = { error: 'Invalid JSON response', raw: responseText };
+                        }
+                        
+                        if (response.ok && responseData.success) {
+                            successCount++;
+                            resultDiv.innerHTML += `<span class="success">✓ ${file.name} uploaded successfully</span>\n`;
+                            resultDiv.innerHTML += `<span class="info">Response: ${JSON.stringify(responseData, null, 2)}</span>\n\n`;
+                        } else {
+                            failCount++;
+                            resultDiv.innerHTML += `<span class="error">✗ ${file.name} upload failed</span>\n`;
+                            resultDiv.innerHTML += `<span class="error">Status: ${response.status}</span>\n`;
+                            resultDiv.innerHTML += `<span class="error">Response: ${JSON.stringify(responseData, null, 2)}</span>\n\n`;
+                        }
+                        
+                    } catch (error) {
+                        failCount++;
+                        resultDiv.innerHTML += `<span class="error">✗ ${file.name} upload error: ${error.message}</span>\n\n`;
+                    }
+                }
+                
+                const duration = Date.now() - startTime;
+                const summary = {
+                    timestamp: new Date().toISOString(),
+                    reportId,
+                    submissionId,
+                    totalFiles: files.length,
+                    successCount,
+                    failCount,
+                    duration: `${duration}ms`
+                };
+                
+                resultDiv.innerHTML += '\n<span class="info">--- Summary ---</span>\n';
+                resultDiv.innerHTML += `<span class="${successCount === files.length ? 'success' : 'warning'}">`;
+                resultDiv.innerHTML += JSON.stringify(summary, null, 2);
+                resultDiv.innerHTML += '</span>\n';
+                
+                // Add to history
+                testHistory.unshift(summary);
+                updateHistory();
+                
+            } catch (error) {
+                resultDiv.innerHTML += `\n<span class="error">Fatal error: ${error.message}</span>\n`;
+                resultDiv.innerHTML += `<span class="error">${error.stack}</span>\n`;
+            } finally {
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Test V2 Upload';
+            }
+        }
+        
+        function updateHistory() {
+            const historyDiv = document.getElementById('historyResult');
+            if (testHistory.length === 0) {
+                historyDiv.innerHTML = '<span style="color: #666;">No tests run yet</span>';
+            } else {
+                historyDiv.innerHTML = testHistory.map((test, index) => 
+                    `Test #${testHistory.length - index}: ${test.timestamp}\n` +
+                    `Report ID: ${test.reportId}, Files: ${test.totalFiles}, Success: ${test.successCount}, Failed: ${test.failCount}\n` +
+                    `Duration: ${test.duration}\n`
+                ).join('\n---\n');
+            }
+        }
+        
+        function clearHistory() {
+            testHistory = [];
+            updateHistory();
+            document.getElementById('uploadResult').style.display = 'none';
+            document.getElementById('uploadResult').innerHTML = '';
+        }
+        
+        // Initialize
+        updateHistory();
+    </script>
+</body>
+</html>

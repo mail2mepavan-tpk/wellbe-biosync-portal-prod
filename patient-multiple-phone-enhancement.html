@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multiple Patients Phone Enhancement - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, sans-serif;
+            padding: 20px;
+            background: #0f1419;
+            color: white;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .code-block {
+            background: #1a1f29;
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+            overflow-x: auto;
+        }
+        pre {
+            margin: 0;
+            color: #e6e6e6;
+        }
+        h2 {
+            color: #A47C5B;
+            margin-top: 30px;
+        }
+        .note {
+            background: rgba(164, 124, 91, 0.1);
+            border-left: 4px solid #A47C5B;
+            padding: 15px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Enhancement: Handle Multiple Patients with Same Phone Number</h1>
+        
+        <div class="note">
+            <strong>Scenario:</strong> When a mother and child (or family members) share the same phone number, 
+            the system should detect multiple matches and ask for name verification.
+        </div>
+
+        <h2>1. Add Name Verification Step (After Phone, Before First Visit)</h2>
+        
+        <p>Add this new step to patient-checkin.html after step2 (phone) and before step3 (first visit):</p>
+        
+        <div class="code-block">
+            <pre>&lt;!-- Step 2.5: Name Verification (shown only when multiple patients found) --&gt;
+&lt;div class="step hidden" id="stepNameVerify"&gt;
+    &lt;div class="question-area"&gt;
+        &lt;h1&gt;Multiple Patients Found&lt;/h1&gt;
+        &lt;p id="multiplePatientMessage"&gt;We have 2 patients with this phone number. Please enter your name to continue.&lt;/p&gt;
+        &lt;div class="patient-list" id="patientList"&gt;
+            &lt;!-- Will be populated with patient options --&gt;
+        &lt;/div&gt;
+        &lt;p style="margin-top: 30px; opacity: 0.7;"&gt;Or enter your name:&lt;/p&gt;
+        &lt;input type="text" id="nameVerifyInput" class="name-input" placeholder="Type your name..." 
+               style="width: 80%; max-width: 400px; padding: 20px; font-size: 1.5rem; 
+                      background: rgba(255,255,255,0.1); border: 2px solid rgba(164,124,91,0.5); 
+                      border-radius: 8px; color: white; text-align: center;"&gt;
+        &lt;button class="verify-btn" onclick="verifyPatientName()" 
+                style="margin-top: 20px; padding: 15px 40px; font-size: 1.2rem; 
+                       background: #A47C5B; color: white; border: none; 
+                       border-radius: 8px; cursor: pointer;"&gt;
+            Continue
+        &lt;/button&gt;
+    &lt;/div&gt;
+&lt;/div&gt;</pre>
+        </div>
+
+        <h2>2. Add JavaScript Functions</h2>
+        
+        <p>Add these functions to handle multiple patient scenarios:</p>
+        
+        <div class="code-block">
+            <pre>// Store found patients
+let foundPatients = [];
+
+// Check for multiple patients after phone entry
+async function checkMultiplePatients() {
+    if (formData.phoneRaw.length !== 10) return;
+    
+    try {
+        // Look up patients with this phone number
+        const phone = formData.phoneRaw;
+        const response = await fetch('/.netlify/functions/patient-lookup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier: phone, returnAll: true })
+        });
+        
+        if (response.ok) {
+            const result = await response.json();
+            
+            if (result.patients && result.patients.length > 1) {
+                // Multiple patients found
+                foundPatients = result.patients;
+                showNameVerification(result.patients);
+                return true; // Prevent auto-advance
+            } else if (result.patients && result.patients.length === 1) {
+                // Single patient - pre-fill name
+                formData.name = `${result.patients[0].first_name} ${result.patients[0].last_name}`;
+                return false; // Allow normal flow
+            }
+        }
+    } catch (error) {
+        console.error('Patient lookup error:', error);
+    }
+    
+    return false; // Continue normal flow
+}
+
+// Show name verification screen
+function showNameVerification(patients) {
+    // Update message
+    const message = document.getElementById('multiplePatientMessage');
+    message.textContent = `We have ${patients.length} patients with this phone number. Please select your name or enter it below.`;
+    
+    // Create patient buttons
+    const listContainer = document.getElementById('patientList');
+    listContainer.innerHTML = '';
+    
+    patients.forEach(patient => {
+        const btn = document.createElement('button');
+        btn.className = 'patient-option-btn';
+        btn.style.cssText = `
+            display: block;
+            width: 100%;
+            max-width: 400px;
+            margin: 10px auto;
+            padding: 20px;
+            font-size: 1.3rem;
+            background: rgba(255,255,255,0.1);
+            border: 2px solid rgba(164,124,91,0.3);
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s;
+        `;
+        btn.textContent = `${patient.first_name} ${patient.last_name}`;
+        btn.onclick = () => selectPatient(patient);
+        
+        listContainer.appendChild(btn);
+    });
+    
+    // Hide current step and show verification
+    document.getElementById('step2').classList.add('hidden');
+    document.getElementById('stepNameVerify').classList.remove('hidden');
+    document.getElementById('stepNameVerify').classList.add('active');
+}
+
+// Select a patient from the list
+function selectPatient(patient) {
+    formData.name = `${patient.first_name} ${patient.last_name}`;
+    formData.selectedPatientId = patient.id;
+    
+    // Continue to next step
+    document.getElementById('stepNameVerify').classList.add('hidden');
+    document.getElementById('step1').classList.remove('hidden');
+    document.getElementById('step1').classList.add('active');
+    
+    // Pre-fill the name
+    document.getElementById('nameInput').value = formData.name;
+    
+    updateProgress();
+}
+
+// Verify typed name
+function verifyPatientName() {
+    const typedName = document.getElementById('nameVerifyInput').value.trim();
+    
+    if (!typedName) {
+        alert('Please enter your name');
+        return;
+    }
+    
+    // Check if typed name matches any found patient
+    const matchedPatient = foundPatients.find(p => {
+        const fullName = `${p.first_name} ${p.last_name}`.toLowerCase();
+        return fullName.includes(typedName.toLowerCase()) || 
+               typedName.toLowerCase().includes(fullName);
+    });
+    
+    if (matchedPatient) {
+        selectPatient(matchedPatient);
+    } else {
+        // New patient with this phone
+        formData.name = typedName;
+        document.getElementById('stepNameVerify').classList.add('hidden');
+        document.getElementById('step1').classList.remove('hidden');
+        document.getElementById('step1').classList.add('active');
+        document.getElementById('nameInput').value = typedName;
+        updateProgress();
+    }
+}</pre>
+        </div>
+
+        <h2>3. Modify the Phone Number Completion</h2>
+        
+        <p>Update the updatePhoneDisplayFast function to check for multiple patients when phone is complete:</p>
+        
+        <div class="code-block">
+            <pre>function updatePhoneDisplayFast() {
+    const display = document.getElementById('phoneDisplay');
+    const raw = formData.phoneRaw;
+    
+    // Format phone number immediately
+    let formatted = '';
+    if (raw.length > 0) {
+        if (raw.length <= 3) {
+            formatted = raw;
+        } else if (raw.length <= 6) {
+            formatted = `${raw.slice(0, 3)}-${raw.slice(3)}`;
+        } else {
+            formatted = `${raw.slice(0, 3)}-${raw.slice(3, 6)}-${raw.slice(6)}`;
+        }
+        display.textContent = formatted;
+        display.classList.remove('empty');
+        display.classList.add('typing');
+        
+        // Check for multiple patients when phone is complete
+        if (raw.length === 10) {
+            // Small delay to ensure UI updates first
+            setTimeout(async () => {
+                const hasMultiple = await checkMultiplePatients();
+                if (!hasMultiple) {
+                    // No multiple patients - continue normally
+                    nextStep();
+                }
+                // If multiple patients, checkMultiplePatients will show the verification screen
+            }, 100);
+        }
+    } else {
+        display.textContent = 'Enter your phone number';
+        display.classList.add('empty');
+        display.classList.remove('typing');
+    }
+}</pre>
+        </div>
+
+        <h2>4. Backend Modification Needed</h2>
+        
+        <div class="note">
+            <strong>Note:</strong> The patient-lookup Netlify function needs to be modified to accept a 
+            <code>returnAll: true</code> parameter to return all patients with the same phone number, 
+            not just the first match.
+        </div>
+
+        <h2>Implementation Summary</h2>
+        
+        <ul>
+            <li>When 10 digits are entered, system checks for multiple patients</li>
+            <li>If multiple found, shows name selection screen</li>
+            <li>Patients can click their name or type it</li>
+            <li>System matches typed names fuzzy-style</li>
+            <li>Pre-fills name field after selection</li>
+            <li>Continues normal check-in flow</li>
+        </ul>
+    </div>
+</body>
+</html>

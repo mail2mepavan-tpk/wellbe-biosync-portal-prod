@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UWM Sync Diagnostics</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test-section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        .success { color: #22c55e; }
+        .error { color: #ef4444; }
+        .info { color: #3b82f6; }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 UWM Sync Diagnostics</h1>
+    
+    <div class="test-section">
+        <h2>1. Test Netlify Functions</h2>
+        <button onclick="testFunctions()">Test All Functions</button>
+        <div id="functionResults"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>2. Check LocalStorage</h2>
+        <button onclick="checkLocalStorage()">Check Storage</button>
+        <div id="storageResults"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>3. Test Database Connection</h2>
+        <button onclick="testDatabase()">Test Database</button>
+        <div id="databaseResults"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>4. Check Current Data</h2>
+        <button onclick="getCurrentData()">Get Today's UWM Check-ins</button>
+        <div id="currentData"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>5. Test Check-in Flow</h2>
+        <button onclick="testCheckinFlow()">Test Complete Flow</button>
+        <div id="flowResults"></div>
+    </div>
+
+    <script>
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const timestamp = new Date().toLocaleTimeString();
+            element.innerHTML += `<div class="${type}">[${timestamp}] ${message}</div>`;
+        }
+        
+        async function testFunctions() {
+            const results = document.getElementById('functionResults');
+            results.innerHTML = '<h3>Testing Netlify Functions...</h3>';
+            
+            // Test checkin-list
+            try {
+                log('functionResults', 'Testing checkin-list...');
+                const listResponse = await fetch('/.netlify/functions/checkin-list', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ location: 'UWM' })
+                });
+                
+                if (listResponse.ok) {
+                    const data = await listResponse.json();
+                    log('functionResults', `✅ checkin-list working! Found ${data.rows?.length || 0} check-ins`, 'success');
+                } else {
+                    log('functionResults', `❌ checkin-list error: ${listResponse.status} ${listResponse.statusText}`, 'error');
+                }
+            } catch (error) {
+                log('functionResults', `❌ checkin-list failed: ${error.message}`, 'error');
+            }
+            
+            // Test checkin-create
+            try {
+                log('functionResults', 'Testing checkin-create...');
+                const createResponse = await fetch('/.netlify/functions/checkin-create', {
+                    method: 'OPTIONS'
+                });
+                
+                if (createResponse.ok) {
+                    log('functionResults', '✅ checkin-create CORS working!', 'success');
+                } else if (createResponse.status === 404) {
+                    log('functionResults', '❌ checkin-create NOT DEPLOYED (404)', 'error');
+                } else {
+                    log('functionResults', `⚠️ checkin-create status: ${createResponse.status}`, 'info');
+                }
+            } catch (error) {
+                log('functionResults', `❌ checkin-create failed: ${error.message}`, 'error');
+            }
+        }
+        
+        function checkLocalStorage() {
+            const results = document.getElementById('storageResults');
+            results.innerHTML = '<h3>LocalStorage Contents:</h3>';
+            
+            const checkins = localStorage.getItem('allCheckins');
+            const offlineQueue = localStorage.getItem('kiosk_offline_queue');
+            const location = localStorage.getItem('dashboardLocation');
+            
+            log('storageResults', `Dashboard Location: ${location || 'NOT SET'}`, location ? 'success' : 'error');
+            
+            if (checkins) {
+                try {
+                    const parsed = JSON.parse(checkins);
+                    log('storageResults', `allCheckins: ${parsed.length} items`, 'success');
+                    
+                    // Show UWM checkins
+                    const uwmToday = parsed.filter(c => 
+                        c.location === 'UWM' && 
+                        c.dateIn === new Date().toLocaleDateString('en-CA')
+                    );
+                    log('storageResults', `UWM check-ins today: ${uwmToday.length}`, 'info');
+                    
+                    if (uwmToday.length > 0) {
+                        results.innerHTML += '<pre>' + JSON.stringify(uwmToday, null, 2) + '</pre>';
+                    }
+                } catch (e) {
+                    log('storageResults', `Error parsing allCheckins: ${e.message}`, 'error');
+                }
+            } else {
+                log('storageResults', 'No check-ins in localStorage', 'error');
+            }
+            
+            if (offlineQueue) {
+                try {
+                    const queue = JSON.parse(offlineQueue);
+                    log('storageResults', `Offline queue: ${queue.length} pending`, queue.length > 0 ? 'error' : 'success');
+                } catch (e) {
+                    log('storageResults', 'Error parsing offline queue', 'error');
+                }
+            }
+        }
+        
+        async function testDatabase() {
+            const results = document.getElementById('databaseResults');
+            results.innerHTML = '<h3>Testing Database Connection...</h3>';
+            
+            // Direct Supabase test
+            try {
+                const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+                const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTkzMzcyODQsImV4cCI6MjAzNDkxMzI4NH0.n7SzhpMdPo2JvPL6KW15BY9Y1c-vHVjn217c5zsWlBo';
+                
+                const detroitTime = new Date().toLocaleString("en-US", {timeZone: "America/Detroit"});
+                const businessDate = new Date(detroitTime).toISOString().split('T')[0];
+                
+                log('databaseResults', `Detroit business date: ${businessDate}`, 'info');
+                
+                const response = await fetch(
+                    `${supabaseUrl}/rest/v1/patient_check_ins?business_date=eq.${businessDate}&location=eq.UWM&deleted_at=is.null&select=*`,
+                    {
+                        headers: {
+                            'apikey': supabaseKey,
+                            'Authorization': `Bearer ${supabaseKey}`
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('databaseResults', `✅ Database connected! Found ${data.length} UWM check-ins`, 'success');
+                    
+                    if (data.length > 0) {
+                        results.innerHTML += '<h4>Recent Check-ins:</h4>';
+                        data.forEach(row => {
+                            log('databaseResults', `${row.patient_name} - ${row.service_type} (${new Date(row.created_at).toLocaleTimeString()})`, 'info');
+                        });
+                    }
+                } else {
+                    const error = await response.text();
+                    log('databaseResults', `❌ Database error: ${error}`, 'error');
+                }
+            } catch (error) {
+                log('databaseResults', `❌ Connection failed: ${error.message}`, 'error');
+            }
+        }
+        
+        async function getCurrentData() {
+            const results = document.getElementById('currentData');
+            results.innerHTML = '<h3>Fetching Current Data...</h3>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-list', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ location: 'UWM' })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('currentData', `Found ${data.rows?.length || 0} check-ins`, 'success');
+                    
+                    if (data.rows && data.rows.length > 0) {
+                        results.innerHTML += '<pre>' + JSON.stringify(data.rows, null, 2) + '</pre>';
+                    }
+                } else {
+                    log('currentData', `Error: ${response.status} ${await response.text()}`, 'error');
+                }
+            } catch (error) {
+                log('currentData', `Failed: ${error.message}`, 'error');
+            }
+        }
+        
+        async function testCheckinFlow() {
+            const results = document.getElementById('flowResults');
+            results.innerHTML = '<h3>Testing Complete Flow...</h3>';
+            
+            try {
+                // Step 1: Create test check-in
+                log('flowResults', 'Creating test check-in...', 'info');
+                
+                const testData = {
+                    patient_name: `Test UWM ${new Date().getTime()}`,
+                    phone: '248-555-' + Math.floor(Math.random() * 10000).toString().padStart(4, '0'),
+                    email: 'test@example.com',
+                    service_type: 'Chiropractic',
+                    location: 'UWM',
+                    source: 'diagnostic-test',
+                    device_id: 'test-device',
+                    first_visit: 'NO'
+                };
+                
+                const createResponse = await fetch('/.netlify/functions/checkin-create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(testData)
+                });
+                
+                if (createResponse.ok) {
+                    const result = await createResponse.json();
+                    log('flowResults', `✅ Check-in created! ID: ${result.data?.id}`, 'success');
+                    
+                    // Step 2: Verify it appears in list
+                    setTimeout(async () => {
+                        log('flowResults', 'Verifying in database...', 'info');
+                        
+                        const listResponse = await fetch('/.netlify/functions/checkin-list', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ location: 'UWM' })
+                        });
+                        
+                        if (listResponse.ok) {
+                            const listData = await listResponse.json();
+                            const found = listData.rows?.find(r => r.id === result.data.id);
+                            
+                            if (found) {
+                                log('flowResults', '✅ Verified! Check-in is in database', 'success');
+                                log('flowResults', `Version: ${found.version}, Status: ${found.status}`, 'info');
+                            } else {
+                                log('flowResults', '❌ Check-in not found in database', 'error');
+                            }
+                        }
+                    }, 2000);
+                } else {
+                    const error = await createResponse.text();
+                    log('flowResults', `❌ Create failed: ${error}`, 'error');
+                }
+            } catch (error) {
+                log('flowResults', `❌ Flow test failed: ${error.message}`, 'error');
+            }
+        }
+        
+        // Auto-run basic tests on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkLocalStorage();
+        });
+    </script>
+</body>
+</html>

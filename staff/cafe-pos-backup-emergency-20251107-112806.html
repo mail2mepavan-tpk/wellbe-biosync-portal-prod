@@ -1,0 +1,4145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cafe POS - Be Well</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <!-- Stripe Scripts - Load Early -->
+    <script src="https://js.stripe.com/v3/"></script>
+    <script src="https://js.stripe.com/terminal/v1/"></script>
+    <!-- Star Micronics Thermal Printer Integration - Skip for UWM -->
+    <script>
+        // Only load printer scripts if NOT UWM location
+        const urlParams = new URLSearchParams(window.location.search);
+        const locationParam = urlParams.get('location')?.toUpperCase();
+        const isUWM = locationParam === 'UWM' || window.location.href.includes('uwm') || window.location.href.includes('UWM');
+        
+        // EMERGENCY: Disable ALL printer scripts - they're blocking payment system
+        const EMERGENCY_DISABLE_PRINTERS = true;
+        
+        if (!EMERGENCY_DISABLE_PRINTERS && !isUWM) {
+            // Load printer scripts for Birmingham and Berkley only
+            document.write('<script src="../js/star-webprnt-loader.js?v=20251105-1500-ipad-support"><\/script>');
+            document.write('<script src="../js/star-bluetooth-direct.js?v=20251105-1500-ipad-support"><\/script>');
+            document.write('<script src="../js/star-thermal-printer.js?v=20251105-1500-ipad-support"><\/script>');
+            console.log('🖨️ Printer scripts loaded for location:', locationParam || 'Birmingham/Berkley');
+        } else {
+            console.log('🚨 ALL printer scripts DISABLED - Emergency payment system fix');
+        }
+    </script>
+    <!-- CACHE BUST v20251105-1500 - IPAD SAFARI SUPPORT -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: #f5f5f5;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .pos-container {
+            display: grid;
+            grid-template-columns: 1fr 350px; /* Left panel and smaller right cart */
+            grid-template-rows: 60px 1fr; /* Header and content */
+            height: 100vh;
+            background: white;
+            width: 100vw;
+            overflow: hidden;
+        }
+
+        /* Header */
+        .pos-header {
+            grid-column: 1 / -1;
+            background: #2c3e50;
+            color: white;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 60px;
+        }
+
+        .pos-header h1 {
+            font-size: 1.5rem;
+            font-weight: 500;
+        }
+
+        .location-selector {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+        }
+
+        .location-selector select {
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            border: none;
+            font-size: 1rem;
+        }
+
+        /* Left Panel - Categories & Items */
+        .catalog-section {
+            display: flex;
+            flex-direction: column;
+            height: calc(100vh - 60px);
+            background: #f8f9fa;
+            overflow: hidden;
+            max-width: calc(100vw - 400px);
+        }
+
+        /* Categories */
+        .categories-ribbon {
+            background: white;
+            padding: 1rem;
+            border-bottom: 2px solid #e9ecef;
+            overflow-x: auto;
+            white-space: nowrap;
+        }
+
+        .category-chip {
+            display: inline-block;
+            padding: 0.5rem 1.5rem;
+            margin-right: 0.5rem;
+            background: #e9ecef;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+        .category-chip:hover {
+            background: #dee2e6;
+        }
+
+        .category-chip.active {
+            background: #6B46C1;
+            color: white;
+        }
+
+        /* Search Bar */
+        .search-bar {
+            padding: 1rem;
+            background: white;
+            border-bottom: 1px solid #e9ecef;
+        }
+
+        .search-bar input {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+
+        /* Items Grid - 5 COLUMNS WITH COMPACT ITEMS */
+        .items-grid {
+            flex: 1;
+            overflow-y: auto;
+            overflow-x: hidden !important;
+            padding: 0.75rem;
+            display: grid !important;
+            grid-template-columns: repeat(5, 1fr) !important; /* 5 COLUMNS AS REQUESTED */
+            grid-auto-rows: 150px !important; /* Slightly taller to fit text properly */
+            gap: 0.5rem !important;
+            align-content: start;
+            max-height: calc(100vh - 200px);
+            min-height: 400px;
+            width: 100%;
+            max-width: calc(100vw - 420px) !important;
+            background: #f8f9fa;
+        }
+
+        .item-card {
+            background: white;
+            border-radius: 8px;
+            padding: 0.5rem !important;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 2px solid #e9ecef;
+            display: flex !important;
+            flex-direction: column !important;
+            overflow: hidden !important;
+            width: 100% !important;
+            max-width: none !important;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            height: 150px !important; /* Slightly taller to fit text properly */
+            justify-content: flex-start;
+            align-items: center;
+        }
+
+        .item-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            border-color: #6B46C1;
+        }
+
+        .item-card:active {
+            transform: scale(0.98);
+        }
+
+        .item-card.adding {
+            animation: addToCart 0.3s ease;
+        }
+
+        @keyframes addToCart {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); background: #6B46C1; color: white; }
+            100% { transform: scale(1); }
+        }
+
+        .item-card.sold-out {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .item-card img {
+            width: 80px !important;
+            height: 80px !important;
+            object-fit: cover;
+            border-radius: 6px;
+            margin-bottom: 0.4rem !important;
+            background: #f8f9fa;
+            flex-shrink: 0;
+        }
+
+        .item-text-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            flex: 1;
+            justify-content: flex-start;
+            padding-bottom: 0.25rem;
+        }
+
+        .item-name {
+            font-weight: 600;
+            margin-bottom: 0.2rem !important;
+            font-size: 0.95rem !important;
+            line-height: 1.1 !important;
+            color: #2d3436 !important;
+            text-align: center;
+            overflow: hidden !important;
+            display: -webkit-box !important;
+            -webkit-line-clamp: 1 !important;
+            -webkit-box-orient: vertical !important;
+            word-wrap: break-word;
+            max-width: 100%;
+        }
+
+        .item-price {
+            color: #6B46C1 !important;
+            font-size: 0.95rem !important;
+            font-weight: 700;
+            text-align: center;
+            margin: 0;
+        }
+
+        .sold-out-badge {
+            background: #dc3545;
+            color: white;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            display: inline-block;
+            margin-top: 0.5rem;
+        }
+
+        /* Right Panel - Cart */
+        .cart-section {
+            background: white;
+            border-left: 2px solid #e9ecef;
+            display: flex;
+            flex-direction: column;
+            height: calc(100vh - 60px);
+            width: 350px !important;
+            min-width: 350px !important;
+            max-width: 350px !important;
+            position: sticky !important;
+            top: 0 !important;
+            z-index: 1000 !important;
+        }
+
+        .cart-header {
+            padding: 1.5rem;
+            border-bottom: 2px solid #e9ecef;
+            background: #f8f9fa;
+        }
+
+        .cart-header h2 {
+            font-size: 1.25rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .customer-info {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+
+        .customer-info input {
+            flex: 1;
+            padding: 0.5rem;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+        }
+
+        /* Patient Search Dropdown Styles */
+        .patient-search-container {
+            flex: 1;
+            position: relative;
+        }
+
+        .patient-search-results {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: white;
+            border: 1px solid #dee2e6;
+            border-top: none;
+            border-radius: 0 0 4px 4px;
+            max-height: 200px;
+            overflow-y: auto;
+            z-index: 1000;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            display: none;
+        }
+
+        .patient-search-result {
+            padding: 0.75rem;
+            cursor: pointer;
+            border-bottom: 1px solid #f1f3f4;
+            transition: background-color 0.2s;
+        }
+
+        .patient-search-result:hover {
+            background: #f8f9fa;
+        }
+
+        .patient-search-result:last-child {
+            border-bottom: none;
+        }
+
+        .patient-name {
+            font-weight: 600;
+            color: #333;
+        }
+
+        .patient-phone {
+            font-size: 0.9rem;
+            color: #666;
+            margin-top: 0.25rem;
+        }
+
+        .no-results {
+            padding: 0.75rem;
+            text-align: center;
+            color: #666;
+            font-style: italic;
+        }
+
+        /* Cart Items */
+        .cart-items {
+            flex: 1;
+            overflow-y: auto;
+            padding: 1rem;
+        }
+
+        .cart-item {
+            padding: 1rem;
+            border: 1px solid #e9ecef;
+            border-radius: 8px;
+            margin-bottom: 0.75rem;
+            background: #f8f9fa;
+        }
+
+        .cart-item-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+            margin-bottom: 0.5rem;
+        }
+
+        .cart-item-name {
+            font-weight: 600;
+            flex: 1;
+        }
+
+        .cart-item-price {
+            font-weight: 600;
+            color: #6B46C1;
+        }
+
+        .cart-item-modifiers {
+            font-size: 0.875rem;
+            color: #6c757d;
+            margin-bottom: 0.5rem;
+        }
+
+        .cart-item-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .quantity-controls {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .quantity-btn {
+            width: 30px;
+            height: 30px;
+            border: 1px solid #dee2e6;
+            background: white;
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .quantity-btn:hover {
+            background: #f8f9fa;
+        }
+
+        .remove-item {
+            color: #dc3545;
+            cursor: pointer;
+        }
+
+        /* Cart Footer */
+        .cart-footer {
+            border-top: 2px solid #e9ecef;
+            padding: 1.5rem;
+            background: #f8f9fa;
+        }
+
+        .cart-notes {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            margin-bottom: 1rem;
+            resize: vertical;
+            min-height: 60px;
+        }
+
+        .cart-totals {
+            margin-bottom: 1rem;
+        }
+
+        .total-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+            font-family: 'Courier New', monospace;
+        }
+
+        .total-row.grand-total {
+            font-size: 1.25rem;
+            font-weight: bold;
+            padding-top: 0.5rem;
+            border-top: 2px solid #dee2e6;
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 1rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-primary {
+            background: #6B46C1;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #5936A1;
+        }
+
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+
+        .btn-warning {
+            background: #ffc107;
+            color: #212529;
+        }
+
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* Enhanced Modifiers Modal - Square-Like Experience */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 10000;
+            animation: fadeIn 0.2s ease-out;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        .modal.show {
+            display: flex;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .modal-content {
+            background: white;
+            width: 900px;
+            max-width: 95%;
+            margin: 20px auto;
+            border-radius: 16px;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.4);
+            animation: slideUp 0.3s ease-out;
+        }
+
+        @keyframes slideUp {
+            from { transform: translateY(30px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .modal-header {
+            padding: 2rem 2rem 1rem 2rem;
+            border-bottom: 2px solid #f8f9fa;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 16px 16px 0 0;
+        }
+
+        .modal-header h3 {
+            font-size: 1.8rem;
+            font-weight: 600;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .modal-header .item-info {
+            margin-top: 0.5rem;
+            opacity: 0.9;
+            font-size: 1rem;
+        }
+
+        .modal-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0;
+            background: #fafbfc;
+        }
+
+        .modal-footer {
+            padding: 1.5rem 2rem;
+            border-top: 2px solid #f1f3f4;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: white;
+            border-radius: 0 0 16px 16px;
+        }
+
+        .modal-footer .price-summary {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: #2d3436;
+        }
+
+        .modal-footer .btn-group {
+            display: flex;
+            gap: 1rem;
+        }
+
+        /* Enhanced Step-by-Step Modifier Groups */
+        .modifier-step {
+            background: white;
+            margin: 1rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+
+        .modifier-step.required {
+            border-left: 5px solid #e74c3c;
+        }
+
+        .modifier-step.optional {
+            border-left: 5px solid #27ae60;
+        }
+
+        .modifier-step.completed {
+            border-left: 5px solid #6B46C1;
+            box-shadow: 0 4px 12px rgba(107, 70, 193, 0.15);
+        }
+
+        .step-header {
+            padding: 1.5rem 2rem 1rem 2rem;
+            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+            border-bottom: 1px solid #dee2e6;
+        }
+
+        .step-title {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+        }
+
+        .step-title h4 {
+            margin: 0;
+            font-size: 1.3rem;
+            font-weight: 600;
+            color: #2c3e50;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .step-badge {
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .step-badge.required {
+            background: #fee;
+            color: #c53030;
+        }
+
+        .step-badge.optional {
+            background: #f0fff4;
+            color: #38a169;
+        }
+
+        .step-selection-info {
+            color: #6c757d;
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+
+        .modifier-options-container {
+            padding: 1.5rem 2rem 2rem 2rem;
+            background: white;
+        }
+
+        .modifier-options-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1rem;
+        }
+
+        .modifier-option {
+            display: flex;
+            align-items: center;
+            padding: 1.25rem;
+            border: 2px solid #e9ecef;
+            border-radius: 12px;
+            cursor: pointer;
+            background: white;
+            transition: all 0.3s ease;
+            position: relative;
+            min-height: 80px;
+        }
+
+        .modifier-option:hover {
+            border-color: #667eea;
+            box-shadow: 0 4px 16px rgba(102, 126, 234, 0.15);
+            transform: translateY(-2px);
+        }
+
+        .modifier-option.selected {
+            border-color: #667eea;
+            background: linear-gradient(135deg, #f8f9ff 0%, #f0f2ff 100%);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.2);
+        }
+
+        .modifier-option.disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            background: #f8f9fa;
+        }
+
+        .modifier-option::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: transparent;
+            border-radius: 12px 12px 0 0;
+            transition: background 0.3s ease;
+        }
+
+        .modifier-option.selected::before {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        .modifier-option input {
+            margin-right: 0.75rem;
+            transform: scale(1.2);
+        }
+
+        .modifier-info {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .modifier-name {
+            font-weight: 600;
+            color: #2c3e50;
+            font-size: 1.1rem;
+            margin: 0;
+        }
+
+        .modifier-description {
+            font-size: 0.9rem;
+            color: #6c757d;
+            line-height: 1.4;
+        }
+
+        .modifier-controls {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 0.5rem;
+            gap: 1rem;
+        }
+
+        .modifier-price {
+            color: #667eea;
+            font-weight: 700;
+            font-size: 1.2rem;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            min-width: 80px;
+            text-align: right;
+        }
+
+        .modifier-price.free {
+            color: #27ae60;
+            background: none;
+            -webkit-text-fill-color: #27ae60;
+        }
+
+        .modifier-badges {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.25rem;
+        }
+
+        .modifier-badge {
+            padding: 0.2rem 0.5rem;
+            border-radius: 12px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .modifier-badge.popular {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .modifier-badge.vegan {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .modifier-badge.gluten-free {
+            background: #cce7ff;
+            color: #0056b3;
+        }
+
+        .quantity-control {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: #f8f9fa;
+            border-radius: 6px;
+            padding: 0.25rem;
+        }
+
+        .qty-btn {
+            width: 28px;
+            height: 28px;
+            border: none;
+            background: #6B46C1;
+            color: white;
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+        }
+
+        .qty-btn:hover {
+            background: #553C9A;
+        }
+
+        .qty-btn:disabled {
+            background: #dee2e6;
+            cursor: not-allowed;
+        }
+
+        .qty-display {
+            min-width: 20px;
+            text-align: center;
+            font-weight: 600;
+        }
+
+        .modifier-search {
+            padding: 1rem;
+            border-bottom: 1px solid #e9ecef;
+        }
+
+        .modifier-search input {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+
+        .modifier-search input:focus {
+            outline: none;
+            border-color: #6B46C1;
+            box-shadow: 0 0 0 3px rgba(107, 70, 193, 0.1);
+        }
+
+        /* Loading State */
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 200px;
+            color: #6c757d;
+        }
+
+        .empty-state {
+            text-align: center;
+            color: #6c757d;
+            padding: 3rem;
+        }
+
+        /* Toast Notifications */
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            background: #28a745;
+            color: white;
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+            display: none;
+            z-index: 1001;
+        }
+
+        .toast.error {
+            background: #dc3545;
+        }
+
+        /* Order Options Styles */
+        .order-options {
+            background: white;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .option-group {
+            margin-bottom: 1rem;
+        }
+
+        .option-group:last-child {
+            margin-bottom: 0;
+        }
+
+        .option-group label {
+            display: block;
+            font-weight: 600;
+            color: #495057;
+            margin-bottom: 0.5rem;
+        }
+
+        .option-group select {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            background: white;
+            font-size: 0.9rem;
+        }
+
+        .option-group select:focus {
+            outline: none;
+            border-color: #6B46C1;
+            box-shadow: 0 0 0 2px rgba(107, 70, 193, 0.1);
+        }
+
+        .option-group input[type="time"] {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            background: white;
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+        }
+
+        .option-group input[type="time"]:focus {
+            outline: none;
+            border-color: #6B46C1;
+            box-shadow: 0 0 0 2px rgba(107, 70, 193, 0.1);
+        }
+
+        /* Payment Modal Styles */
+        /* Modal styles already defined above - removed duplicate */
+
+        /* Payment Method Selection Styles */
+        .payment-methods {
+            margin: 1.5rem 0;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 1rem;
+        }
+
+        .payment-method-btn {
+            background: white;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            padding: 1.5rem 1rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .payment-method-btn:hover {
+            border-color: #6B46C1;
+            background: #f8f9fa;
+        }
+
+        .payment-method-btn.active {
+            border-color: #6B46C1;
+            background: #6B46C1;
+            color: white;
+        }
+
+        .payment-method-btn i {
+            font-size: 2rem;
+            margin-bottom: 0.5rem;
+            display: block;
+        }
+
+        .payment-method-btn .method-name {
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        .payment-method-btn .method-desc {
+            font-size: 0.75rem;
+            color: #6c757d;
+            margin-top: 0.25rem;
+        }
+
+        .payment-method-btn.active .method-desc {
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        /* Terminal Status */
+        .terminal-status {
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 6px;
+            padding: 0.75rem 1rem;
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.9rem;
+        }
+
+        .terminal-status.connected {
+            background: #d4edda;
+            border-color: #c3e6cb;
+            color: #155724;
+        }
+
+        .terminal-status.disconnected {
+            background: #f8d7da;
+            border-color: #f5c6cb;
+            color: #721c24;
+        }
+
+        .terminal-status i {
+            font-size: 1.1rem;
+        }
+
+        /* Apple Pay Button */
+        #apple-pay-button {
+            width: 100%;
+            height: 50px;
+            -webkit-appearance: -apple-pay-button;
+            -apple-pay-button-type: plain;
+            -apple-pay-button-style: black;
+            margin: 1rem 0;
+        }
+
+        /* Google Pay Button */
+        #google-pay-button {
+            width: 100%;
+            margin: 1rem 0;
+        }
+
+        .modal-content {
+            background: white;
+            border-radius: 12px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .modal-header {
+            padding: 1.5rem;
+            border-bottom: 1px solid #e9ecef;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .modal-header h3 {
+            margin: 0;
+            color: #2c3e50;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: #6c757d;
+        }
+
+        .modal-body {
+            padding: 1.5rem;
+        }
+
+        .payment-summary {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .payment-form {
+            margin-bottom: 1rem;
+        }
+
+        .stripe-element {
+            background: white;
+            border: 2px solid #e9ecef;
+            border-radius: 6px;
+            padding: 12px;
+            margin-bottom: 1rem;
+        }
+
+        .stripe-element:focus-within {
+            border-color: #6B46C1;
+            box-shadow: 0 0 0 3px rgba(107, 70, 193, 0.1);
+        }
+
+        .error-message {
+            color: #dc3545;
+            font-size: 0.875rem;
+            margin-top: 0.5rem;
+        }
+
+        .modal-footer {
+            padding: 1rem 1.5rem;
+            border-top: 1px solid #e9ecef;
+            display: flex;
+            gap: 1rem;
+            justify-content: flex-end;
+        }
+
+        .price-breakdown {
+            margin-top: 1rem;
+        }
+
+        .price-line {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+        }
+
+        .total-line {
+            border-top: 1px solid #dee2e6;
+            padding-top: 0.5rem;
+            margin-top: 0.5rem;
+            font-size: 1.1rem;
+        }
+
+        /* Simple ADD-ONS and EXTRAS System Styles */
+        .simple-section {
+            margin-bottom: 2rem;
+            border: 1px solid #e0e0e0;
+            border-radius: 12px;
+            padding: 1.5rem;
+            background: #fafafa;
+        }
+
+        .section-header {
+            margin-bottom: 1rem;
+            padding-bottom: 0.75rem;
+            border-bottom: 2px solid #e0e0e0;
+        }
+
+        .section-header h4 {
+            margin: 0 0 0.5rem 0;
+            color: #2c3e50;
+            font-size: 1.2rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .section-header p {
+            margin: 0;
+            color: #666;
+            font-size: 0.9rem;
+        }
+
+        .options-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1rem;
+        }
+
+        .simple-option {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 1rem;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            background: white;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .simple-option:hover {
+            border-color: #4CAF50;
+            background: #f8fff8;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .simple-option input[type="checkbox"]:checked + .option-info .option-name {
+            color: #4CAF50;
+            font-weight: 600;
+        }
+
+        .option-checkbox input[type="checkbox"] {
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
+            accent-color: #4CAF50;
+        }
+
+        .option-info {
+            flex: 1;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .option-name {
+            font-size: 1rem;
+            font-weight: 500;
+            color: #333;
+            transition: all 0.2s ease;
+        }
+
+        .option-price {
+            font-size: 1rem;
+            font-weight: 600;
+            color: #4CAF50;
+            background: #f0f8f0;
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            border: 1px solid #4CAF50;
+        }
+
+        .simple-option input[type="checkbox"]:checked ~ .option-info .option-price {
+            background: #4CAF50;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="pos-container">
+        <!-- Header -->
+        <div class="pos-header">
+            <h1><i class="fas fa-coffee"></i> Cafe POS</h1>
+            <div class="location-selector">
+                <select id="locationSelect">
+                    <option value="">Select Location...</option>
+                    <option value="BIRMINGHAM">Birmingham</option>
+                    <option value="BERKLEY">Berkley</option>
+                    <option value="UWM">UWM Campus</option>
+                </select>
+                <div style="display: flex; gap: 1rem; align-items: center;">
+                    <button onclick="reprintLastReceipt()" style="background: #27ae60; border: none; color: white; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; display: flex; align-items: center; gap: 0.5rem;" title="Reprint last receipt">
+                        <i class="fas fa-print"></i> Reprint
+                    </button>
+                    <a href="/staff/unified-item-manager.html" style="background: #e74c3c; border: none; color: white; padding: 0.5rem 1rem; border-radius: 4px; text-decoration: none; display: flex; align-items: center; gap: 0.5rem;" target="_blank">
+                        <i class="fas fa-cog"></i> Menu Management
+                    </a>
+                    <a href="/secure-staff-portal.html" style="color: white; text-decoration: none;">
+                        <i class="fas fa-arrow-left"></i> Back to Portal
+                    </a>
+                    <button onclick="history.back()" style="background: transparent; border: 1px solid white; color: white; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer;">
+                        <i class="fas fa-undo"></i> Back
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Left Panel - Catalog -->
+        <div class="catalog-section">
+            <!-- Categories -->
+            <div class="categories-ribbon" id="categoriesRibbon">
+                <div class="loading">Loading categories...</div>
+            </div>
+
+            <!-- Search -->
+            <div class="search-bar">
+                <input type="text" id="searchInput" placeholder="Search items...">
+            </div>
+
+            <!-- Items Grid -->
+            <div class="items-grid" id="itemsGrid">
+                <div class="empty-state">
+                    <i class="fas fa-store fa-3x"></i>
+                    <p>Select a location to view items</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Panel - Cart -->
+        <div class="cart-section">
+            <div class="cart-header">
+                <h2>Current Order</h2>
+                <div class="customer-info">
+                    <div class="patient-search-container">
+                        <input type="text" id="customerName" placeholder="Search customer name..." autocomplete="off">
+                        <div id="patientSearchResults" class="patient-search-results"></div>
+                    </div>
+                    <input type="tel" id="customerPhone" placeholder="Phone">
+                </div>
+                
+                <!-- Order Options -->
+                <div class="order-options">
+                    <div class="option-group">
+                        <label>Service Type:</label>
+                        <select id="serviceType">
+                            <option value="for_here">For Here</option>
+                            <option value="pickup">Pickup</option>
+                            <option value="delivery">Delivery</option>
+                        </select>
+                    </div>
+                    
+                    <div class="option-group">
+                        <label>Preparation Time:</label>
+                        <select id="prepTime">
+                            <option value="now">Prepare Now</option>
+                            <option value="15">In 15 minutes</option>
+                            <option value="30">In 30 minutes</option>
+                            <option value="45">In 45 minutes</option>
+                            <option value="60">In 1 hour</option>
+                            <option value="custom">Custom Time</option>
+                        </select>
+                        <input type="time" id="customTime" style="display: none; margin-top: 0.5rem;">
+                    </div>
+                </div>
+            </div>
+
+            <div class="cart-items" id="cartItems">
+                <div class="empty-state">
+                    <i class="fas fa-shopping-cart fa-3x"></i>
+                    <p>Cart is empty</p>
+                </div>
+            </div>
+
+            <div class="cart-footer">
+                <textarea class="cart-notes" id="orderNotes" placeholder="Order notes..."></textarea>
+                
+                <div class="cart-totals">
+                    <div class="total-row">
+                        <span>Subtotal:</span>
+                        <span id="subtotal">$0.00</span>
+                    </div>
+                    <div class="total-row">
+                        <span>Tax:</span>
+                        <span id="tax">$0.00</span>
+                    </div>
+                    <div class="total-row grand-total">
+                        <span>Total:</span>
+                        <span id="total">$0.00</span>
+                    </div>
+                </div>
+
+                <div class="action-buttons">
+                    <button class="btn btn-danger" onclick="clearCart()">
+                        <i class="fas fa-trash"></i> Clear
+                    </button>
+                    <button class="btn btn-primary" onclick="submitOrder()" id="submitBtn" disabled>
+                        <i class="fas fa-paper-plane"></i> Submit Order
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Enhanced Modifiers Modal - Square-Like Experience -->
+    <div id="modifierModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <!-- Header content will be dynamically inserted -->
+            </div>
+            <div class="modal-body" id="modalBody">
+                <!-- Step-by-step modifier options will be inserted here -->
+            </div>
+            <div class="modal-footer">
+                <!-- Footer content will be dynamically inserted -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Price Modal -->
+    <div id="customPriceModal" class="modal">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header">
+                <h3>Custom Price Item</h3>
+                <button class="close-btn" onclick="closeCustomPriceModal()">×</button>
+            </div>
+            <div class="modal-body">
+                <div style="margin-bottom: 1.5rem;">
+                    <label style="display: block; margin-bottom: 0.5rem; font-weight: 600;">Item Description</label>
+                    <input type="text" id="customItemName" placeholder="Enter item description" 
+                           style="width: 100%; padding: 0.75rem; border: 2px solid #e9ecef; border-radius: 6px; font-size: 1rem;">
+                </div>
+                <div style="margin-bottom: 1.5rem;">
+                    <label style="display: block; margin-bottom: 0.5rem; font-weight: 600;">Price</label>
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <span style="font-size: 1.5rem; color: #6B46C1;">$</span>
+                        <input type="number" id="customPrice" placeholder="0.00" step="0.01" min="0" 
+                               style="width: 100%; padding: 0.75rem; border: 2px solid #e9ecef; border-radius: 6px; font-size: 1.25rem; text-align: right;">
+                    </div>
+                </div>
+                <div id="customPriceError" class="error-message" style="display: none; color: #dc3545; margin-top: 0.5rem;"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCustomPriceModal()">Cancel</button>
+                <button class="btn btn-success" onclick="addCustomPriceItem()">
+                    <i class="fas fa-plus"></i> Add to Cart
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast"></div>
+
+    <script>
+        // State Management
+        let catalog = {
+            location: null,
+            categories: [],
+            items: [],
+            itemsByCategory: {}
+        };
+        
+        let cart = {
+            items: [],
+            subtotal: 0,
+            tax: 0,
+            total: 0
+        };
+
+        let selectedCategory = null;
+        let selectedItem = null;
+        let selectedModifiers = {};
+        let modifierQuantities = {};
+        let editingCartIndex = -1; // -1 means not editing, >= 0 means editing that cart index
+        
+        // Simple ADD-ONS and EXTRAS system variables
+        let selectedAddOns = [];
+        let selectedExtras = [];
+
+        // Patient Search Variables
+        let searchTimeout = null;
+        let selectedPatient = null;
+
+        // Patient Search Functions
+        function debounce(func, wait) {
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(searchTimeout);
+                    func(...args);
+                };
+                clearTimeout(searchTimeout);
+                searchTimeout = setTimeout(later, wait);
+            };
+        }
+
+        const debouncedPatientSearch = debounce(searchPatients, 300);
+
+        async function searchPatients() {
+            const input = document.getElementById('customerName');
+            const resultsDiv = document.getElementById('patientSearchResults');
+            const query = input.value.trim();
+
+            if (query.length < 2) {
+                hideSearchResults();
+                return;
+            }
+
+            try {
+                const response = await fetch(`/.netlify/functions/patient-search-pos?q=${encodeURIComponent(query)}`);
+                const data = await response.json();
+
+                if (data.success && data.patients.length > 0) {
+                    displaySearchResults(data.patients);
+                } else {
+                    showNoResults();
+                }
+            } catch (error) {
+                console.error('Patient search failed:', error);
+                hideSearchResults();
+            }
+        }
+
+        function displaySearchResults(patients) {
+            const resultsDiv = document.getElementById('patientSearchResults');
+            
+            resultsDiv.innerHTML = patients.map(patient => `
+                <div class="patient-search-result" onclick="selectPatient('${patient.id}', '${patient.name}', '${patient.phone}')">
+                    <div class="patient-name">${patient.name}</div>
+                    <div class="patient-phone">${patient.phone}</div>
+                </div>
+            `).join('');
+            
+            resultsDiv.style.display = 'block';
+        }
+
+        function showNoResults() {
+            const resultsDiv = document.getElementById('patientSearchResults');
+            resultsDiv.innerHTML = '<div class="no-results">No patients found</div>';
+            resultsDiv.style.display = 'block';
+        }
+
+        function hideSearchResults() {
+            const resultsDiv = document.getElementById('patientSearchResults');
+            resultsDiv.style.display = 'none';
+        }
+
+        function selectPatient(patientId, patientName, patientPhone) {
+            selectedPatient = { id: patientId, name: patientName, phone: patientPhone };
+            
+            // Auto-fill the form fields
+            document.getElementById('customerName').value = patientName;
+            document.getElementById('customerPhone').value = patientPhone;
+            
+            // Hide search results
+            hideSearchResults();
+            
+            console.log('Selected patient:', selectedPatient);
+        }
+
+        // Initialize Patient Search
+        function initializePatientSearch() {
+            const nameInput = document.getElementById('customerName');
+            const resultsDiv = document.getElementById('patientSearchResults');
+
+            // Add event listeners
+            nameInput.addEventListener('input', debouncedPatientSearch);
+            nameInput.addEventListener('focus', debouncedPatientSearch);
+            
+            // Hide results when clicking outside
+            document.addEventListener('click', function(event) {
+                if (!event.target.closest('.patient-search-container')) {
+                    hideSearchResults();
+                }
+            });
+
+            // Clear selected patient when name is manually changed
+            nameInput.addEventListener('input', function() {
+                if (selectedPatient && this.value !== selectedPatient.name) {
+                    selectedPatient = null;
+                    console.log('Patient selection cleared due to name change');
+                }
+            });
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            // Ensure all modals are closed on page load
+            const modals = document.querySelectorAll('.modal');
+            modals.forEach(modal => {
+                modal.classList.remove('show');
+            });
+            
+            // Initialize patient search functionality
+            initializePatientSearch();
+            
+            // Add Enter key support for custom price modal
+            document.getElementById('customItemName').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    document.getElementById('customPrice').focus();
+                }
+            });
+            
+            document.getElementById('customPrice').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    addCustomPriceItem();
+                }
+            });
+            
+            // Clear any existing selections
+            selectedItem = null;
+            selectedModifiers = [];
+            
+            // INITIALIZE 5-COLUMN GRID LAYOUT
+            const itemsGrid = document.getElementById('itemsGrid');
+            if (itemsGrid) {
+                itemsGrid.style.display = 'grid';
+                itemsGrid.style.gridTemplateColumns = 'repeat(5, 1fr)';
+                itemsGrid.style.gridAutoRows = '150px';
+                itemsGrid.style.gap = '0.5rem';
+                console.log('5-COLUMN GRID LAYOUT INITIALIZED');
+            }
+            
+            // Set location from URL or localStorage
+            const urlParams = new URLSearchParams(window.location.search);
+            const savedLocation = urlParams.get('location') || localStorage.getItem('cafeLocation');
+            
+            if (savedLocation) {
+                document.getElementById('locationSelect').value = savedLocation;
+                loadCatalog(savedLocation);
+            }
+
+            // Event listeners
+            document.getElementById('locationSelect').addEventListener('change', function() {
+                const location = this.value;
+                if (location) {
+                    localStorage.setItem('cafeLocation', location);
+                    loadCatalog(location);
+                }
+            });
+
+            document.getElementById('searchInput').addEventListener('input', debounce(handleSearch, 300));
+            
+            // Order options event listeners
+            document.getElementById('prepTime').addEventListener('change', function() {
+                const customTimeInput = document.getElementById('customTime');
+                if (this.value === 'custom') {
+                    customTimeInput.style.display = 'block';
+                    customTimeInput.required = true;
+                } else {
+                    customTimeInput.style.display = 'none';
+                    customTimeInput.required = false;
+                    customTimeInput.value = '';
+                }
+            });
+        });
+
+        // Load catalog from API
+        async function loadCatalog(location) {
+            try {
+                showLoading('categoriesRibbon');
+                showLoading('itemsGrid');
+
+                const response = await fetch(`/.netlify/functions/cafe-catalog?location=${location}`);
+                if (!response.ok) throw new Error('Failed to load catalog');
+
+                const data = await response.json();
+                catalog = {
+                    location: data.location,
+                    categories: data.categories,
+                    items: data.all_items,
+                    itemsByCategory: data.items_by_category
+                };
+
+                renderCategories();
+                if (catalog.categories.length > 0) {
+                    selectCategory(catalog.categories[0].id);
+                }
+            } catch (error) {
+                console.error('Catalog error:', error);
+                showToast('Failed to load catalog', 'error');
+            }
+        }
+
+        // Render categories
+        function renderCategories() {
+            const container = document.getElementById('categoriesRibbon');
+            
+            // Add custom price button first
+            let categoriesHTML = `
+                <span class="category-chip" style="background: #28a745; color: white; border: 2px solid #28a745;" 
+                      onclick="showCustomPriceModal()">
+                    <i class="fas fa-dollar-sign"></i> Custom Price
+                </span>
+            `;
+            
+            // Then add regular categories
+            categoriesHTML += catalog.categories.map(cat => {
+                // Clean up category name - remove IDs and extra text
+                let displayName = cat.name || '';
+                
+                // Remove parentheses with IDs like (7GO7BPLFPS5CPXHY3TA2APNC)
+                displayName = displayName.replace(/\s*\([A-Z0-9]+\)/g, '');
+                
+                // Handle special cases
+                if (displayName.includes('Smoothies')) displayName = 'Smoothies';
+                if (displayName.includes('Hot') && displayName.includes('Cold')) displayName = 'Hot & Cold Drinks';
+                if (displayName.includes('Juices')) displayName = 'Juices';
+                
+                return `
+                    <span class="category-chip ${selectedCategory === cat.id ? 'active' : ''}" 
+                          data-id="${cat.id}" 
+                          onclick="selectCategory('${cat.id}')">
+                        ${displayName}
+                    </span>
+                `;
+            }).join('');
+            
+            container.innerHTML = categoriesHTML;
+        }
+
+        // Select category
+        function selectCategory(categoryId) {
+            selectedCategory = categoryId;
+            document.querySelectorAll('.category-chip').forEach(chip => {
+                chip.classList.toggle('active', chip.dataset.id === categoryId);
+            });
+            
+            const categoryData = catalog.itemsByCategory[categoryId];
+            renderItems(categoryData ? categoryData.items : []);
+        }
+
+        // Render items
+        function renderItems(items) {
+            const container = document.getElementById('itemsGrid');
+            
+            // CONSISTENT 5-COLUMN GRID LAYOUT
+            container.style.display = 'grid';
+            container.style.gridTemplateColumns = 'repeat(5, 1fr)';
+            container.style.gridAutoRows = '150px';
+            container.style.gap = '0.5rem';
+            
+            if (items.length === 0) {
+                container.innerHTML = '<div class="empty-state">No items in this category</div>';
+                return;
+            }
+
+            container.innerHTML = items.map(item => `
+                <div class="item-card ${item.sold_out ? 'sold-out' : ''}" 
+                     onclick="${item.sold_out ? '' : `selectItem('${item.id}')`}">
+                    ${item.image_url ? `<img src="${item.image_url}" alt="${item.name}" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">` : ''}
+                    <div style="width: 80px; height: 80px; background: linear-gradient(135deg, #6B46C1 0%, #553C9A 100%); border-radius: 6px; display: ${item.image_url ? 'none' : 'flex'}; align-items: center; justify-content: center; margin-bottom: 0.4rem; flex-shrink: 0;">
+                        <i class="fas fa-utensils" style="color: white; font-size: 1.7rem; opacity: 0.7;"></i>
+                    </div>
+                    <div class="item-text-content">
+                        <div class="item-name">${item.name}</div>
+                        <div class="item-price">$${(item.price_cents / 100).toFixed(2)}</div>
+                    </div>
+                    ${item.sold_out ? '<span class="sold-out-badge">SOLD OUT</span>' : ''}
+                </div>
+            `).join('');
+            
+            // Ensure grid layout is maintained
+            setTimeout(() => {
+                container.style.display = 'grid';
+                container.style.gridTemplateColumns = 'repeat(5, 1fr)';
+                container.style.gridAutoRows = '150px';
+                container.style.gap = '0.5rem';
+                console.log('5-column grid maintained after render, items:', items.length);
+            }, 50);
+        }
+
+        // Select item with simple ADD-ONS and EXTRAS system
+        async function selectItem(itemId) {
+            selectedItem = catalog.items.find(i => i.id === itemId);
+            if (!selectedItem) {
+                console.log('Item not found:', itemId);
+                return;
+            }
+
+            console.log('Selected item:', selectedItem.name);
+
+            // Load add-ons and extras for this item
+            try {
+                const response = await fetch(`/.netlify/functions/cafe-item-addons?item_id=${itemId}`);
+                if (response.ok) {
+                    const data = await response.json();
+                    selectedItem.add_ons = data.add_ons || [];
+                    selectedItem.extras = data.extras || [];
+                    console.log('Loaded add-ons:', data.add_ons.length, 'extras:', data.extras.length);
+                } else {
+                    console.warn('Failed to load add-ons/extras, using fallback');
+                    selectedItem.add_ons = [];
+                    selectedItem.extras = [];
+                }
+            } catch (error) {
+                console.error('Error loading add-ons/extras:', error);
+                selectedItem.add_ons = [];
+                selectedItem.extras = [];
+            }
+
+            // Debug logging to understand what data we have
+            console.log(`Item "${selectedItem.name}":`, {
+                total_add_ons: selectedItem.add_ons.length,
+                total_extras: selectedItem.extras.length,
+                variations: selectedItem.add_ons.filter(addon => addon.category === 'variation'),
+                has_modifier_groups: selectedItem.modifier_groups && Object.keys(selectedItem.modifier_groups).length > 0,
+                all_add_ons: selectedItem.add_ons,
+                all_extras: selectedItem.extras
+            });
+            
+            // Check if item has modifier groups first (priority), then fallback to simple add-ons/extras
+            if (selectedItem.modifier_groups && Object.keys(selectedItem.modifier_groups).length > 0) {
+                console.log('Showing complex modifier modal for:', selectedItem.name);
+                showModifierModal();
+            } else if ((selectedItem.add_ons && selectedItem.add_ons.length > 0) || 
+                       (selectedItem.extras && selectedItem.extras.length > 0)) {
+                console.log('Showing simple add-ons modal for:', selectedItem.name);
+                showSimpleAddOnsModal();
+            } else {
+                console.log('No modifiers found, adding directly to cart:', selectedItem.name);
+                addToCart(selectedItem);
+            }
+        }
+
+        // Edit cart item function
+        function editCartItem(cartIndex) {
+            const cartItem = cart.items[cartIndex];
+            if (!cartItem) {
+                console.log('Cart item not found:', cartIndex);
+                return;
+            }
+
+            // Find the original item from catalog
+            selectedItem = catalog.items.find(i => i.id === cartItem.id);
+            if (!selectedItem) {
+                console.log('Original item not found in catalog:', cartItem.id);
+                return;
+            }
+
+            // Set up editing mode
+            editingCartIndex = cartIndex;
+            
+            // Pre-populate selected modifiers from cart item
+            selectedModifiers = {};
+            modifierQuantities = {};
+            
+            if (cartItem.modifiers) {
+                cartItem.modifiers.forEach(mod => {
+                    selectedModifiers[mod.id] = mod;
+                    modifierQuantities[mod.id] = mod.quantity || 1;
+                });
+            }
+
+
+            console.log('Editing cart item:', cartItem.name, 'with modifiers:', cartItem.modifiers);
+            showModifierModal();
+            
+            // Pre-populate special instructions after modal is shown
+            setTimeout(() => {
+                const specialInstructionsField = document.getElementById('specialInstructions');
+                if (specialInstructionsField && cartItem.special_instructions) {
+                    specialInstructionsField.value = cartItem.special_instructions;
+                    // Update character counter if it exists
+                    const counter = document.getElementById('instructionsCounter');
+                    if (counter) {
+                        counter.textContent = cartItem.special_instructions.length;
+                    }
+                }
+            }, 100);
+        }
+
+        // Complex Modifier Groups Modal (from Kiosk system)
+        function showModifierModal() {
+            const modal = document.getElementById('modifierModal');
+            const modalHeader = modal.querySelector('.modal-header');
+            const modalBody = document.getElementById('modalBody');
+
+            // Only reset if not editing
+            if (editingCartIndex < 0) {
+                selectedModifiers = {};
+                modifierQuantities = {};
+            }
+
+            modalHeader.innerHTML = `
+                <div>
+                    <h3>
+                        <i class="fas fa-sliders-h"></i>
+                        Customize ${selectedItem.name}
+                    </h3>
+                    <div class="item-info">
+                        Base price: $${(selectedItem.price_cents / 100).toFixed(2)}
+                    </div>
+                </div>
+                <button class="close-btn" onclick="closeModal()" style="background: none; border: none; color: white; font-size: 1.5rem; cursor: pointer;">&times;</button>
+            `;
+
+            // Generate modifier groups HTML
+            let modifiersHTML = `
+                <div style="margin-bottom: 30px;">
+                    <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 20px;">
+                        <div style="width: 80px; height: 80px; background: linear-gradient(45deg, #667eea, #764ba2); border-radius: 15px; display: flex; align-items: center; justify-content: center; color: white; font-size: 2rem;">
+                            <i class="${getItemIcon(selectedItem.category)}"></i>
+                        </div>
+                        <div>
+                            <h3 style="color: #333; margin-bottom: 5px;">${selectedItem.name}</h3>
+                            <p style="color: #666; font-size: 1rem;">Base price: $${(selectedItem.price_cents / 100).toFixed(2)}</p>
+                            <p style="color: #888; font-size: 0.9rem;">${selectedItem.description || ''}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // Debug logging for modifier groups
+            console.log('Modifier groups data:', selectedItem.modifier_groups);
+            console.log('Modifier groups keys:', Object.keys(selectedItem.modifier_groups || {}));
+            
+            // If no modifier groups, create fallback using add-ons
+            if (!selectedItem.modifier_groups || Object.keys(selectedItem.modifier_groups).length === 0) {
+                console.log('No modifier groups found, creating fallback from add-ons');
+                selectedItem.modifier_groups = {};
+                
+                // Create variations group
+                const variations = selectedItem.add_ons?.filter(addon => addon.category === 'variation') || [];
+                if (variations.length > 0) {
+                    selectedItem.modifier_groups['Variations'] = {
+                        id: 'variations',
+                        description: 'Product variations',
+                        max_selections: 1,
+                        is_required: false,
+                        modifiers: variations.map(v => ({
+                            id: v.id,
+                            name: v.name,
+                            description: v.description || '',
+                            price_delta_cents: v.price_cents || 0
+                        }))
+                    };
+                }
+                
+                // Create add-ons group
+                const otherAddOns = selectedItem.add_ons?.filter(addon => addon.category !== 'variation') || [];
+                if (otherAddOns.length > 0) {
+                    selectedItem.modifier_groups['Add-ons'] = {
+                        id: 'addons',
+                        description: 'Additional options',
+                        max_selections: 10,
+                        is_required: false,
+                        modifiers: otherAddOns.map(a => ({
+                            id: a.id,
+                            name: a.name,
+                            description: a.description || '',
+                            price_delta_cents: a.price_cents || 0
+                        }))
+                    };
+                }
+                
+                // Create extras group
+                if (selectedItem.extras && selectedItem.extras.length > 0) {
+                    selectedItem.modifier_groups['Extras'] = {
+                        id: 'extras',
+                        description: 'Extra options',
+                        max_selections: 10,
+                        is_required: false,
+                        modifiers: selectedItem.extras.map(e => ({
+                            id: e.id,
+                            name: e.name,
+                            description: e.description || '',
+                            price_delta_cents: e.price_cents || 0
+                        }))
+                    };
+                }
+            } else {
+                // Map price_cents to price_delta_cents for existing modifier groups
+                Object.values(selectedItem.modifier_groups).forEach(group => {
+                    if (group.modifiers && Array.isArray(group.modifiers)) {
+                        group.modifiers = group.modifiers.map(mod => ({
+                            ...mod,
+                            price_delta_cents: mod.price_delta_cents !== undefined ? mod.price_delta_cents : (mod.price_cents || 0)
+                        }));
+                    }
+                });
+            }
+
+            Object.entries(selectedItem.modifier_groups).forEach(([groupName, groupData]) => {
+                // The group data now contains the group info and the modifiers array
+                const hasRequired = groupData.is_required || false;
+                const maxSelections = groupData.max_selections || 1;
+                const modifiers = groupData.modifiers || [];
+                
+                modifiersHTML += `
+                    <div style="margin-bottom: 30px; padding: 25px; background: #f8f9fa; border-radius: 15px;">
+                        <h4 style="color: #333; margin-bottom: 15px; font-size: 1.2rem;">
+                            ${groupName} 
+                            ${hasRequired ? '<span style="color: #e74c3c;">*</span>' : ''}
+                            ${maxSelections > 1 ? `<span id="selection_count_${groupName.replace(/\s+/g, '_')}" style="color: #666; font-size: 0.9rem;">(Choose up to ${maxSelections})</span>` : ''}
+                            ${groupData.description ? `<div style="color: #666; font-size: 0.85rem; margin-top: 5px;">${groupData.description}</div>` : ''}
+                        </h4>
+                        <div style="display: grid; gap: 12px;">
+                `;
+
+                modifiers.forEach(modifier => {
+                    const optionId = `${groupName}_${modifier.id}`;
+                    const isMultiple = maxSelections > 1;
+                    
+                    modifiersHTML += `
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border-radius: 10px; border: 2px solid #eee; cursor: pointer; transition: all 0.2s ease;" 
+                             onclick="toggleModifier('${groupName}', '${modifier.id}', ${modifier.price_delta_cents || 0}, ${maxSelections})">
+                            <div style="display: flex; align-items: center; gap: 15px;">
+                                <div style="width: 24px; height: 24px; border: 2px solid #ddd; border-radius: ${isMultiple ? '4px' : '50%'}; display: flex; align-items: center; justify-content: center; background: white;" 
+                                     id="check_${optionId}">
+                                    <i class="fas fa-check" style="color: #667eea; font-size: 12px; display: none;" id="checkmark_${optionId}"></i>
+                                </div>
+                                <div>
+                                    <div style="font-weight: 600; color: #333;">${modifier.name}</div>
+                                </div>
+                            </div>
+                            <div style="font-weight: bold; color: #667eea;">
+                                ${(modifier.price_delta_cents || 0) === 0 ? 'Free' : 
+                                  (modifier.price_delta_cents > 0 ? '+$' : '-$') + (Math.abs(modifier.price_delta_cents) / 100).toFixed(2)}
+                            </div>
+                        </div>
+                    `;
+                });
+
+                modifiersHTML += `
+                        </div>
+                    </div>
+                `;
+            });
+
+            // Add special instructions section
+            modifiersHTML += `
+                <div style="margin-bottom: 25px; padding: 20px; background: #f8f9fa; border-radius: 12px; border-left: 4px solid #667eea;">
+                    <h4 style="color: #333; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
+                        <i class="fas fa-sticky-note"></i> Special Instructions
+                    </h4>
+                    <textarea 
+                        id="specialInstructions" 
+                        placeholder="Any special requests? (e.g., extra hot, on the side, allergies, etc.)"
+                        style="width: 100%; min-height: 80px; padding: 12px; border: 2px solid #e9ecef; border-radius: 8px; font-size: 0.95rem; font-family: inherit; resize: vertical; background: white;"
+                        maxlength="200"
+                    ></textarea>
+                    <div style="text-align: right; margin-top: 8px; font-size: 0.8rem; color: #666;">
+                        <span id="instructionsCounter">0</span>/200 characters
+                    </div>
+                </div>
+            `;
+
+            // Add current price and action buttons
+            modifiersHTML += `
+                <div style="border-top: 2px solid #eee; padding-top: 20px; margin-top: 30px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                        <div style="font-size: 1.3rem; font-weight: bold; color: #333;">
+                            Current Price: $<span id="currentPrice">${(selectedItem.price_cents / 100).toFixed(2)}</span>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 15px;">
+                        <button onclick="closeModal()" style="flex: 1; padding: 15px; background: #6c757d; color: white; border: none; border-radius: 10px; font-size: 1.1rem; cursor: pointer;">
+                            Cancel
+                        </button>
+                        <button onclick="addCurrentItemToCart()" style="flex: 2; padding: 15px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 10px; font-size: 1.1rem; cursor: pointer;" id="addToCartBtn">
+                            Add to Cart
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            modalBody.innerHTML = modifiersHTML;
+            modal.classList.add('show');
+            
+            // Pre-select modifiers and update UI when editing
+            if (editingCartIndex >= 0) {
+                Object.entries(selectedModifiers).forEach(([optionId, modifier]) => {
+                    const checkDiv = document.getElementById(`check_${optionId}`);
+                    const checkmark = document.getElementById(`checkmark_${optionId}`);
+                    if (checkDiv && checkmark) {
+                        checkDiv.style.borderColor = '#667eea';
+                        checkDiv.style.background = '#667eea';
+                        checkmark.style.display = 'block';
+                    }
+                });
+                
+                // Update selection counts for all groups
+                Object.entries(selectedItem.modifier_groups).forEach(([groupName, groupData]) => {
+                    const maxSelections = groupData.max_selections || 1;
+                    if (maxSelections > 1) {
+                        updateSelectionCount(groupName, maxSelections);
+                    }
+                });
+            }
+            
+            validateModifiers();
+            
+            // Set up special instructions character counter
+            const instructionsTextarea = document.getElementById('specialInstructions');
+            const instructionsCounter = document.getElementById('instructionsCounter');
+            
+            instructionsTextarea.addEventListener('input', function() {
+                const length = this.value.length;
+                instructionsCounter.textContent = length;
+                
+                if (length > 180) {
+                    instructionsCounter.style.color = '#dc2626';
+                } else if (length > 150) {
+                    instructionsCounter.style.color = '#f59e0b';
+                } else {
+                    instructionsCounter.style.color = '#666';
+                }
+            });
+        }
+
+
+
+        function validateModifiers() {
+            const addButton = document.getElementById('addToCartBtn');
+            let isValid = true;
+
+            // Check for required modifiers
+            Object.entries(selectedItem.modifier_groups).forEach(([groupName, groupData]) => {
+                const hasRequired = groupData.is_required || false;
+                if (hasRequired) {
+                    // Check if any modifiers from this group are selected
+                    const groupSelections = Object.keys(selectedModifiers).filter(key => 
+                        selectedModifiers[key] && selectedModifiers[key].groupName === groupName
+                    );
+                    if (groupSelections.length === 0) {
+                        isValid = false;
+                    }
+                }
+            });
+
+            if (isValid) {
+                addButton.style.opacity = '1';
+                addButton.disabled = false;
+                addButton.textContent = 'Add to Cart';
+            } else {
+                addButton.style.opacity = '0.6';
+                addButton.disabled = true;
+                addButton.textContent = 'Please select required options';
+            }
+        }
+
+        function addCurrentItemToCart() {
+            if (!selectedItem) return;
+
+            const specialInstructions = document.getElementById('specialInstructions')?.value || '';
+            
+            // Calculate total price
+            let totalPrice = selectedItem.price_cents || 0;
+            const modifiersList = [];
+            
+            // Convert the new modifier format to cart format
+            Object.entries(selectedModifiers).forEach(([key, modifier]) => {
+                totalPrice += (modifier.price || 0);
+                
+                // Find the modifier name from the item's modifier groups
+                let modifierName = modifier.modifierId; // Default to ID
+                if (selectedItem.modifier_groups && selectedItem.modifier_groups[modifier.groupName]) {
+                    // New structure: modifier_groups[groupName] has a modifiers array
+                    const groupData = selectedItem.modifier_groups[modifier.groupName];
+                    if (groupData && groupData.modifiers) {
+                        const modifierData = groupData.modifiers.find(m => m.id === modifier.modifierId);
+                        modifierName = modifierData ? modifierData.name : modifier.modifierId;
+                    }
+                }
+                
+                modifiersList.push({
+                    id: modifier.modifierId,
+                    name: modifierName,
+                    price_cents: modifier.price || 0,
+                    group: modifier.groupName
+                });
+            });
+            
+            const cartItem = {
+                id: selectedItem.id,
+                name: selectedItem.name,
+                price_cents: selectedItem.price_cents,
+                quantity: 1,
+                modifiers: modifiersList,
+                modifier_groups: selectedItem.modifier_groups || {}, // Include for cart display
+                special_instructions: specialInstructions,
+                totalPrice: totalPrice
+            };
+
+            // Check if we're editing or adding new
+            const isEditing = editingCartIndex >= 0;
+            if (isEditing) {
+                cart.items[editingCartIndex] = cartItem;
+            } else {
+                cart.items.push(cartItem);
+            }
+            
+            updateCart();
+            closeModal();
+            
+            // Show success message
+            const itemName = selectedItem && selectedItem.name ? selectedItem.name : 'Item';
+            const message = isEditing ? 'Item updated!' : `${itemName} added to cart!`;
+            if (typeof showToast === 'function') {
+                showToast(message);
+            }
+            
+            // Reset editing mode after showing message
+            editingCartIndex = -1;
+        }
+
+        function getItemIcon(category) {
+            const icons = {
+                'beverages': 'fas fa-coffee',
+                'food': 'fas fa-hamburger',
+                'snacks': 'fas fa-cookie-bite',
+                'supplements': 'fas fa-pills'
+            };
+            return icons[category] || 'fas fa-utensils';
+        }
+
+        // Simple ADD-ONS and EXTRAS modal
+        function showSimpleAddOnsModal() {
+            // Reset selections if not editing
+            if (editingCartIndex === -1) {
+                selectedAddOns = [];
+                selectedExtras = [];
+            }
+            
+            const modal = document.getElementById('modifierModal');
+            
+            // Simple header
+            const modalHeader = modal.querySelector('.modal-header');
+            modalHeader.innerHTML = `
+                <div>
+                    <h3>
+                        <i class="fas fa-${editingCartIndex >= 0 ? 'edit' : 'plus'}"></i> 
+                        ${editingCartIndex >= 0 ? 'Edit' : 'Customize'} ${selectedItem.name}
+                    </h3>
+                    <div class="item-info">
+                        Base price: $${(selectedItem.price_cents / 100).toFixed(2)}
+                    </div>
+                </div>
+                <button class="close-btn" onclick="closeModal()" style="background: none; border: none; color: white; font-size: 1.5rem; cursor: pointer;">&times;</button>
+            `;
+            
+            const modalBody = document.getElementById('modalBody');
+            
+            let variationsHTML = '';
+            let addOnsHTML = '';
+            let extrasHTML = '';
+            
+            // VARIATIONS Section (same as Kiosk)
+            if (selectedItem.add_ons && selectedItem.add_ons.length > 0) {
+                const variations = selectedItem.add_ons.filter(addon => addon.category === 'variation');
+                const otherAddOns = selectedItem.add_ons.filter(addon => addon.category !== 'variation');
+                
+                if (variations.length > 0) {
+                    variationsHTML = `
+                        <div class="simple-section">
+                            <div class="section-header">
+                                <h4><i class="fas fa-layer-group"></i> Variations</h4>
+                                <p>Choose one option (different versions of this item)</p>
+                            </div>
+                            <div class="options-grid">
+                                ${variations.map(variation => `
+                                    <div class="simple-option" onclick="toggleAddOn('${variation.id}')">
+                                        <div class="option-checkbox">
+                                            <input type="checkbox" id="addon_${variation.id}" ${selectedAddOns.includes(variation.id) ? 'checked' : ''}>
+                                        </div>
+                                        <div class="option-info">
+                                            <div class="option-name">${variation.name}</div>
+                                            <div class="option-price">
+                                                ${variation.price_cents === 0 ? 'FREE' : '+$' + (variation.price_cents / 100).toFixed(2)}
+                                            </div>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                }
+                
+                // ADD-ONS Section (non-variation add-ons only)
+                if (otherAddOns.length > 0) {
+                    addOnsHTML = `
+                        <div class="simple-section">
+                            <div class="section-header">
+                                <h4><i class="fas fa-plus-circle"></i> Add-ons</h4>
+                                <p>Optional add-ons to modify your item</p>
+                            </div>
+                            <div class="options-grid">
+                                ${otherAddOns.map(addon => `
+                                    <div class="simple-option" onclick="toggleAddOn('${addon.id}')">
+                                        <div class="option-checkbox">
+                                            <input type="checkbox" id="addon_${addon.id}" ${selectedAddOns.includes(addon.id) ? 'checked' : ''}>
+                                        </div>
+                                        <div class="option-info">
+                                            <div class="option-name">${addon.name}</div>
+                                            <div class="option-price">
+                                                ${addon.price_cents === 0 ? 'FREE' : '+$' + (addon.price_cents / 100).toFixed(2)}
+                                            </div>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                }
+            }
+            
+            // EXTRAS Section
+            if (selectedItem.extras && selectedItem.extras.length > 0) {
+                extrasHTML = `
+                    <div class="simple-section">
+                        <div class="section-header">
+                            <h4><i class="fas fa-utensils"></i> Add to Order</h4>
+                            <p>Additional items (separate line items)</p>
+                        </div>
+                        <div class="options-grid">
+                            ${selectedItem.extras.map(extra => `
+                                <div class="simple-option" onclick="toggleExtra('${extra.id}')">
+                                    <div class="option-checkbox">
+                                        <input type="checkbox" id="extra_${extra.id}" ${selectedExtras.includes(extra.id) ? 'checked' : ''}>
+                                    </div>
+                                    <div class="option-info">
+                                        <div class="option-name">${extra.name}</div>
+                                        <div class="option-price">+$${(extra.price_cents / 100).toFixed(2)}</div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            modalBody.innerHTML = variationsHTML + addOnsHTML + extrasHTML;
+            
+            // Simple footer with price summary
+            const modalFooter = modal.querySelector('.modal-footer');
+            modalFooter.innerHTML = `
+                <div class="price-summary">
+                    <div id="currentTotal">Total: $${calculateCurrentTotal().toFixed(2)}</div>
+                </div>
+                <div class="btn-group">
+                    <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button class="btn btn-primary" onclick="addItemWithAddOns()" id="addToCartBtn">
+                        <i class="fas fa-${editingCartIndex >= 0 ? 'save' : 'plus'}"></i> 
+                        ${editingCartIndex >= 0 ? 'Update Item' : 'Add to Cart'} - $${calculateCurrentTotal().toFixed(2)}
+                    </button>
+                </div>
+            `;
+            
+            modal.classList.add('show');
+        }
+        
+        // Simple ADD-ONS and EXTRAS system functions
+        function toggleAddOn(addOnId) {
+            const checkbox = document.getElementById(`addon_${addOnId}`);
+            if (selectedAddOns.includes(addOnId)) {
+                selectedAddOns = selectedAddOns.filter(id => id !== addOnId);
+                checkbox.checked = false;
+            } else {
+                selectedAddOns.push(addOnId);
+                checkbox.checked = true;
+            }
+            updateSimpleTotal();
+        }
+        
+        function toggleExtra(extraId) {
+            const checkbox = document.getElementById(`extra_${extraId}`);
+            if (selectedExtras.includes(extraId)) {
+                selectedExtras = selectedExtras.filter(id => id !== extraId);
+                checkbox.checked = false;
+            } else {
+                selectedExtras.push(extraId);
+                checkbox.checked = true;
+            }
+            updateSimpleTotal();
+        }
+        
+        function calculateCurrentTotal() {
+            let total = selectedItem.price_cents / 100;
+            
+            // Add add-ons
+            selectedAddOns.forEach(addOnId => {
+                const addOn = selectedItem.add_ons.find(a => a.id === addOnId);
+                if (addOn) {
+                    total += addOn.price_cents / 100;
+                }
+            });
+            
+            // Add extras
+            selectedExtras.forEach(extraId => {
+                const extra = selectedItem.extras.find(e => e.id === extraId);
+                if (extra) {
+                    total += extra.price_cents / 100;
+                }
+            });
+            
+            return total;
+        }
+        
+        function updateSimpleTotal() {
+            const totalElement = document.getElementById('currentTotal');
+            const buttonElement = document.getElementById('addToCartBtn');
+            const total = calculateCurrentTotal();
+            
+            if (totalElement) {
+                totalElement.textContent = `Total: $${total.toFixed(2)}`;
+            }
+            if (buttonElement) {
+                const buttonText = editingCartIndex >= 0 ? 'Update Item' : 'Add to Cart';
+                buttonElement.innerHTML = `
+                    <i class="fas fa-${editingCartIndex >= 0 ? 'save' : 'plus'}"></i> 
+                    ${buttonText} - $${total.toFixed(2)}
+                `;
+            }
+        }
+        
+        function addItemWithAddOns() {
+            if (!selectedItem) return;
+            
+            // Calculate total price
+            let totalPrice = selectedItem.price_cents || 0;
+            const modifiersList = [];
+            
+            // Add selected add-ons as modifiers
+            selectedAddOns.forEach(addOnId => {
+                const addOn = selectedItem.add_ons.find(a => a.id === addOnId);
+                if (addOn) {
+                    totalPrice += addOn.price_cents;
+                    modifiersList.push({
+                        id: addOn.id,
+                        name: addOn.name,
+                        price_cents: addOn.price_cents,
+                        group: addOn.category || 'add-ons'
+                    });
+                }
+            });
+            
+            // Add selected extras as modifiers
+            selectedExtras.forEach(extraId => {
+                const extra = selectedItem.extras.find(e => e.id === extraId);
+                if (extra) {
+                    totalPrice += extra.price_cents;
+                    modifiersList.push({
+                        id: extra.id,
+                        name: extra.name,
+                        price_cents: extra.price_cents,
+                        group: 'extras'
+                    });
+                }
+            });
+            
+            // Create cart item with consistent structure
+            const cartItem = {
+                id: selectedItem.id,
+                name: selectedItem.name,
+                price_cents: selectedItem.price_cents,
+                quantity: 1,
+                modifiers: modifiersList,
+                modifier_groups: selectedItem.modifier_groups || {},
+                special_instructions: '',
+                totalPrice: totalPrice
+            };
+            
+            if (editingCartIndex >= 0) {
+                // Update existing cart item
+                cart.items[editingCartIndex] = cartItem;
+                editingCartIndex = -1;
+                showToast(`${selectedItem.name} updated in cart`);
+            } else {
+                // Add new item to cart
+                cart.items.push(cartItem);
+                showToast(`${selectedItem.name} added to cart!`);
+            }
+            
+            updateCart();
+            closeModal();
+        }
+        
+        // Enhanced modifier selection with validation
+        function selectModifier(modId, groupName, maxSelections) {
+            const option = document.querySelector(`[data-modifier-id="${modId}"]`);
+            const step = document.querySelector(`[data-group="${groupName.toLowerCase()}"]`);
+            const groupModifiers = Object.keys(selectedModifiers).filter(id => 
+                selectedModifiers[id] === groupName
+            );
+            
+            if (option.classList.contains('selected')) {
+                // Deselect
+                option.classList.remove('selected');
+                delete selectedModifiers[modId];
+                delete modifierQuantities[modId];
+            } else {
+                // Check max selections for single-choice groups
+                if (maxSelections === 1 && groupModifiers.length > 0) {
+                    // Deselect previous selection
+                    groupModifiers.forEach(id => {
+                        document.querySelector(`[data-modifier-id="${id}"]`).classList.remove('selected');
+                        delete selectedModifiers[id];
+                        delete modifierQuantities[id];
+                    });
+                }
+                
+                // Select new option
+                option.classList.add('selected');
+                selectedModifiers[modId] = groupName;
+                modifierQuantities[modId] = 1;
+            }
+            
+            updateStepCompletion();
+            updatePricingSummary();
+        }
+
+        // Update step completion status
+        function updateStepCompletion() {
+            document.querySelectorAll('.modifier-step').forEach(step => {
+                const groupName = step.dataset.group;
+                const minSelections = parseInt(step.dataset.min);
+                const selectedCount = Object.keys(selectedModifiers).filter(id => 
+                    selectedModifiers[id].toLowerCase() === groupName
+                ).length;
+                
+                // Update selection count
+                const countElement = step.querySelector('.selected-count');
+                if (countElement) {
+                    countElement.textContent = `(${selectedCount} selected)`;
+                }
+                
+                // Update step visual state
+                step.classList.toggle('completed', selectedCount >= minSelections);
+                
+                if (selectedCount >= minSelections) {
+                    step.style.borderLeft = '5px solid #6B46C1';
+                } else if (minSelections > 0) {
+                    step.style.borderLeft = '5px solid #e74c3c';
+                } else {
+                    step.style.borderLeft = '5px solid #27ae60';
+                }
+            });
+            
+            // Check if all required steps are completed
+            const allRequiredCompleted = Array.from(document.querySelectorAll('.modifier-step.required')).every(step => 
+                step.classList.contains('completed')
+            );
+            
+            // Enable/disable add to cart button
+            const addBtn = document.getElementById('addToCartBtn');
+            if (addBtn) {
+                addBtn.disabled = !allRequiredCompleted;
+                addBtn.style.opacity = allRequiredCompleted ? '1' : '0.5';
+            }
+        }
+
+        // Update pricing summary in real-time
+        function updatePricingSummary() {
+            const totalCents = Object.keys(selectedModifiers).reduce((sum, modId) => {
+                const modifier = Object.values(selectedItem.modifier_groups || {})
+                    .flat()
+                    .find(m => m.id === modId);
+                const quantity = modifierQuantities[modId] || 1;
+                return sum + ((modifier ? modifier.price_delta_cents : 0) * quantity);
+            }, 0);
+            
+            const finalPrice = (selectedItem.price_cents + totalCents) / 100;
+            
+            // Update total display
+            const totalElement = document.getElementById('currentTotal');
+            if (totalElement) {
+                totalElement.innerHTML = `
+                    <div style="font-size: 0.9rem; color: #6c757d;">Base: $${(selectedItem.price_cents / 100).toFixed(2)}</div>
+                    <div style="font-size: 0.9rem; color: #6c757d;">Add-ons: ${totalCents > 0 ? '+' : ''}$${(totalCents / 100).toFixed(2)}</div>
+                    <div style="font-size: 1.2rem; font-weight: bold; color: #2c3e50;">Total: $${finalPrice.toFixed(2)}</div>
+                `;
+            }
+            
+            // Update add to cart button
+            const addBtn = document.getElementById('addToCartBtn');
+            if (addBtn) {
+                addBtn.innerHTML = `<i class="fas fa-plus"></i> Add to Cart - $${finalPrice.toFixed(2)}`;
+            }
+        }
+
+        // Get icon for modifier group
+        function getGroupIcon(groupName) {
+            const group = groupName.toLowerCase();
+            if (group.includes('fruit') || group.includes('berry')) return 'apple-alt';
+            if (group.includes('vegetable') || group.includes('green')) return 'leaf';
+            if (group.includes('protein')) return 'dumbbell';
+            if (group.includes('superfood') || group.includes('seed')) return 'seedling';
+            if (group.includes('base') || group.includes('liquid')) return 'tint';
+            if (group.includes('sweetener')) return 'candy-cane';
+            if (group.includes('size')) return 'expand-arrows-alt';
+            if (group.includes('milk')) return 'tint';
+            if (group.includes('temperature')) return 'thermometer-half';
+            if (group.includes('extra') || group.includes('shot')) return 'plus';
+            return 'plus-circle';
+        }
+        
+        // Filter modifiers based on search
+        function filterModifiers() {
+            const searchTerm = document.getElementById('modifierSearch').value.toLowerCase();
+            const modifierOptions = document.querySelectorAll('.modifier-option');
+            
+            modifierOptions.forEach(option => {
+                const searchText = option.dataset.search;
+                const shouldShow = searchText.includes(searchTerm);
+                option.style.display = shouldShow ? 'flex' : 'none';
+            });
+            
+            // Hide empty groups
+            const groups = document.querySelectorAll('.modifier-group');
+            groups.forEach(group => {
+                const visibleOptions = group.querySelectorAll('.modifier-option[style="display: flex"], .modifier-option:not([style*="display: none"])');
+                group.style.display = visibleOptions.length > 0 ? 'block' : 'none';
+            });
+        }
+
+        // Close modal
+        function closeModal() {
+            document.getElementById('modifierModal').classList.remove('show');
+            selectedItem = null;
+            selectedModifiers = {};
+            modifierQuantities = {};
+            editingCartIndex = -1; // Reset editing mode
+        }
+
+        // Toggle modifier selection
+        function toggleModifier(groupName, modifierId, priceDelta, maxSelections) {
+            const optionId = `${groupName}_${modifierId}`;
+            const checkDiv = document.getElementById(`check_${optionId}`);
+            const checkmark = document.getElementById(`checkmark_${optionId}`);
+            
+            if (!checkDiv || !checkmark) {
+                console.error('Modifier elements not found:', optionId);
+                return;
+            }
+            
+            // Check if already selected
+            const isSelected = selectedModifiers[optionId];
+            
+            if (isSelected) {
+                // Deselect
+                delete selectedModifiers[optionId];
+                checkDiv.style.borderColor = '#ddd';
+                checkDiv.style.background = 'white';
+                checkmark.style.display = 'none';
+            } else {
+                // Count current selections in this group
+                const currentGroupSelections = Object.keys(selectedModifiers).filter(key => 
+                    key.startsWith(groupName + '_')
+                ).length;
+                
+                // If we've reached max selections, need to deselect something first
+                if (currentGroupSelections >= maxSelections && maxSelections > 0) {
+                    if (maxSelections === 1) {
+                        // For single select, deselect the other option
+                        Object.keys(selectedModifiers).forEach(key => {
+                            if (key.startsWith(groupName + '_')) {
+                                const otherCheckDiv = document.getElementById(`check_${key}`);
+                                const otherCheckmark = document.getElementById(`checkmark_${key}`);
+                                if (otherCheckDiv && otherCheckmark) {
+                                    otherCheckDiv.style.borderColor = '#ddd';
+                                    otherCheckDiv.style.background = 'white';
+                                    otherCheckmark.style.display = 'none';
+                                }
+                                delete selectedModifiers[key];
+                            }
+                        });
+                    } else {
+                        // For multiple select, show toast notification
+                        console.log(`Maximum ${maxSelections} selections allowed for ${groupName}`);
+                        showToast(`Maximum ${maxSelections} selections allowed for ${groupName}`, 'warning');
+                        return;
+                    }
+                }
+                
+                // Select this option
+                selectedModifiers[optionId] = {
+                    groupName: groupName,
+                    modifierId: modifierId,
+                    price: priceDelta
+                };
+                checkDiv.style.borderColor = '#667eea';
+                checkDiv.style.background = '#667eea';
+                checkmark.style.display = 'block';
+            }
+            
+            updateCurrentPrice();
+            validateModifiers();
+            
+            // Update selection count display
+            if (maxSelections > 1) {
+                updateSelectionCount(groupName, maxSelections);
+            }
+        }
+        
+        // Update selection count display for a modifier group
+        function updateSelectionCount(groupName, maxSelections) {
+            const countElement = document.getElementById(`selection_count_${groupName.replace(/\s+/g, '_')}`);
+            if (countElement) {
+                const currentCount = Object.keys(selectedModifiers).filter(key => 
+                    key.startsWith(groupName + '_')
+                ).length;
+                
+                countElement.textContent = `(${currentCount} of ${maxSelections} selected)`;
+                countElement.style.color = currentCount === maxSelections ? '#27ae60' : '#666';
+            }
+        }
+        
+        // Adjust modifier quantity
+        function adjustModifierQuantity(modId, delta) {
+            if (!selectedModifiers[modId]) return;
+            
+            const currentQty = modifierQuantities[modId] || 1;
+            const newQty = Math.max(1, currentQty + delta);
+            
+            modifierQuantities[modId] = newQty;
+            document.getElementById(`qty_display_${modId}`).textContent = newQty;
+            
+            // Update minus button state
+            const minusBtn = document.querySelector(`#qty_${modId} .qty-btn:first-child`);
+            minusBtn.disabled = newQty <= 1;
+            
+            updateModifierTotal();
+        }
+        
+        // Update current price based on selections
+        function updateCurrentPrice() {
+            if (!selectedItem) return;
+            
+            let totalPrice = selectedItem.price_cents || 0;
+            
+            // Add modifier prices
+            Object.values(selectedModifiers).forEach(modifier => {
+                totalPrice += (modifier.price || 0);
+            });
+            
+            // Update the price display
+            const priceDisplay = document.getElementById('currentPrice');
+            if (priceDisplay) {
+                priceDisplay.textContent = `$${(totalPrice / 100).toFixed(2)}`;
+            }
+            
+            // Update the add to cart button
+            const addButton = document.querySelector('.modal-footer .btn-primary');
+            if (addButton) {
+                addButton.innerHTML = `<i class="fas fa-plus"></i> Add to Cart - $${(totalPrice / 100).toFixed(2)}`;
+            }
+        }
+
+        // Add item with modifiers
+        function addItemWithModifiers() {
+            if (selectedItem) {
+                // Convert new modifier format to legacy format for cart compatibility
+                const modifierArray = Object.keys(selectedModifiers).map(modId => ({
+                    id: modId,
+                    quantity: modifierQuantities[modId] || 1,
+                    group: selectedModifiers[modId]
+                }));
+                
+                addToCart(selectedItem, modifierArray);
+                closeModal();
+            }
+        }
+
+        // Add item to cart
+        function addToCart(item, modifiers = []) {
+            // Check if we're editing an existing cart item
+            if (editingCartIndex >= 0) {
+                // Update the existing cart item
+                cart.items[editingCartIndex] = {
+                    ...item,
+                    modifiers: modifiers,
+                    modifier_groups: item.modifier_groups || {}, // Include modifier groups for display
+                    quantity: cart.items[editingCartIndex].quantity, // Keep existing quantity
+                    cartId: cart.items[editingCartIndex].cartId // Keep existing cart ID
+                };
+                
+                updateCart();
+                showToast(`${item.name} updated in cart`);
+                editingCartIndex = -1; // Reset editing mode
+                return;
+            }
+
+            // Add visual feedback for new items
+            const itemCards = document.querySelectorAll('.item-card');
+            itemCards.forEach(card => {
+                if (card.textContent.includes(item.name)) {
+                    card.classList.add('adding');
+                    setTimeout(() => card.classList.remove('adding'), 300);
+                }
+            });
+
+            const existingIndex = cart.items.findIndex(i => 
+                i.id === item.id && 
+                JSON.stringify(i.modifiers) === JSON.stringify(modifiers)
+            );
+
+            if (existingIndex > -1) {
+                cart.items[existingIndex].quantity++;
+            } else {
+                cart.items.push({
+                    ...item,
+                    modifiers: modifiers,
+                    modifier_groups: item.modifier_groups || {}, // Include modifier groups for display
+                    quantity: 1,
+                    cartId: Date.now() // Unique ID for cart management
+                });
+            }
+
+            updateCart();
+            showToast(`${item.name} added to cart`);
+        }
+
+        // Update quantity
+        function updateQuantity(cartId, delta) {
+            const item = cart.items.find(i => i.cartId === cartId);
+            if (item) {
+                item.quantity += delta;
+                if (item.quantity <= 0) {
+                    removeFromCart(cartId);
+                } else {
+                    updateCart();
+                }
+            }
+        }
+
+        // Remove from cart
+        function removeFromCart(cartId) {
+            cart.items = cart.items.filter(i => i.cartId !== cartId);
+            updateCart();
+        }
+
+        // Reset form after successful submission (no confirmation)
+        function resetFormAfterSubmission() {
+            cart.items = [];
+            
+            // Reset order options
+            document.getElementById('serviceType').value = 'for_here';
+            document.getElementById('prepTime').value = 'now';
+            document.getElementById('customTime').style.display = 'none';
+            document.getElementById('customTime').value = '';
+            document.getElementById('customTime').required = false;
+            
+            // Clear customer info and notes
+            document.getElementById('customerName').value = '';
+            document.getElementById('customerPhone').value = '';
+            document.getElementById('orderNotes').value = '';
+            
+            updateCart();
+        }
+
+        // Clear cart
+        function clearCart() {
+            if (cart.items.length > 0 && confirm('Clear all items from cart?')) {
+                cart.items = [];
+                
+                // Reset order options
+                document.getElementById('serviceType').value = 'for_here';
+                document.getElementById('prepTime').value = 'now';
+                document.getElementById('customTime').style.display = 'none';
+                document.getElementById('customTime').value = '';
+                document.getElementById('customTime').required = false;
+                
+                // Clear customer info and notes
+                document.getElementById('customerName').value = '';
+                document.getElementById('customerPhone').value = '';
+                document.getElementById('orderNotes').value = '';
+                
+                updateCart();
+            }
+        }
+
+        // Update cart display and totals
+        function updateCart() {
+            const container = document.getElementById('cartItems');
+            
+            if (cart.items.length === 0) {
+                container.innerHTML = '<div class="empty-state"><i class="fas fa-shopping-cart fa-3x"></i><p>Cart is empty</p></div>';
+                cart.subtotal = 0;
+                cart.tax = 0;
+                cart.total = 0;
+            } else {
+                container.innerHTML = cart.items.map((item, index) => {
+                    const modifiersCost = item.modifiers.reduce((sum, modifier) => {
+                        // Modifiers are already objects with price_cents from addCurrentItemToCart
+                        const price = modifier.price_cents || 0;
+                        const quantity = modifier.quantity || 1;
+                        return sum + (price * quantity);
+                    }, 0);
+                    
+                    const itemTotal = (item.price_cents + modifiersCost) * item.quantity;
+                    
+                    return `
+                        <div class="cart-item" onclick="editCartItem(${index})" style="cursor: pointer;">
+                            <div class="cart-item-header">
+                                <div class="cart-item-name">
+                                    ${item.name}
+                                    <small style="color: #666; display: block; font-size: 0.8rem;">
+                                        <i class="fas fa-edit"></i> Click to edit
+                                    </small>
+                                </div>
+                                <div class="cart-item-price">$${(itemTotal / 100).toFixed(2)}</div>
+                            </div>
+                            ${item.modifiers.length > 0 ? `
+                                <div class="cart-item-modifiers">
+                                    ${item.modifiers.map(modifier => {
+                                        // Modifiers are already objects with name and price from addCurrentItemToCart
+                                        const modName = modifier.name || 'Unknown';
+                                        const quantity = modifier.quantity || 1;
+                                        return `+ ${modName}${quantity > 1 ? ` (×${quantity})` : ''}`;
+                                    }).filter(Boolean).join(', ')}
+                                </div>
+                            ` : ''}
+                            ${item.special_instructions ? `
+                                <div class="cart-item-special-instructions" style="background: #fff3cd; color: #856404; padding: 0.5rem; border-radius: 4px; font-size: 0.9rem; margin: 0.5rem 0; border-left: 3px solid #ffc107;">
+                                    <i class="fas fa-sticky-note"></i> <strong>Special Instructions:</strong> ${item.special_instructions}
+                                </div>
+                            ` : ''}
+                            <div class="cart-item-controls">
+                                <div class="quantity-controls">
+                                    <button class="quantity-btn" onclick="updateQuantity(${item.cartId}, -1)">
+                                        <i class="fas fa-minus"></i>
+                                    </button>
+                                    <span>${item.quantity}</span>
+                                    <button class="quantity-btn" onclick="updateQuantity(${item.cartId}, 1)">
+                                        <i class="fas fa-plus"></i>
+                                    </button>
+                                </div>
+                                <span class="remove-item" onclick="removeFromCart(${item.cartId})">
+                                    <i class="fas fa-trash"></i>
+                                </span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                // Calculate totals
+                cart.subtotal = cart.items.reduce((sum, item) => {
+                    const modifiersCost = item.modifiers.reduce((modSum, modifier) => {
+                        // Modifiers are already objects with price_cents
+                        const price = modifier.price_cents || 0;
+                        const quantity = modifier.quantity || 1;
+                        return modSum + (price * quantity);
+                    }, 0);
+                    return sum + ((item.price_cents + modifiersCost) * item.quantity);
+                }, 0);
+                
+                cart.tax = Math.round(cart.subtotal * 0.08); // 8% tax
+                cart.total = cart.subtotal + cart.tax;
+            }
+
+            // Update totals display
+            document.getElementById('subtotal').textContent = `$${(cart.subtotal / 100).toFixed(2)}`;
+            document.getElementById('tax').textContent = `$${(cart.tax / 100).toFixed(2)}`;
+            document.getElementById('total').textContent = `$${(cart.total / 100).toFixed(2)}`;
+            
+            // Enable/disable submit button
+            document.getElementById('submitBtn').disabled = cart.items.length === 0;
+        }
+
+        // Initialize Stripe with live key (wait for Stripe to load)
+        let stripe = null;
+        
+        // Wait for Stripe to be available
+        function initializeStripe() {
+            if (typeof Stripe !== 'undefined') {
+                // Using the main shop Stripe account
+                stripe = Stripe('pk_live_51JFk2OLeFHoi9neBTLR6uDHCFKQhj8izByCvifayl1SJuTkrnpMOvukln7e1ZVP36EPBwAq2FVUxuEJuLbod9JMM00EOkZEkO5');
+                console.log('Stripe initialized successfully');
+                
+                // Initialize Stripe Terminal
+                initializeTerminal();
+                
+                // Initialize Payment Request (for Apple Pay/Google Pay)
+                initializePaymentRequest();
+                
+                // Load bulletproof payment handler
+                const script = document.createElement('script');
+                script.src = '/cafe-payment-bulletproof.js';
+                script.onload = () => console.log('Bulletproof payment system loaded');
+                document.head.appendChild(script);
+            } else {
+                console.warn('Stripe not loaded yet, retrying...');
+                setTimeout(initializeStripe, 100);
+            }
+        }
+        
+        // Initialize when DOM is ready
+        document.addEventListener('DOMContentLoaded', initializeStripe);
+
+        // Submit order function - now handles payment first
+        async function submitOrder() {
+            if (cart.items.length === 0) {
+                showToast('Cart is empty', 'error');
+                return;
+            }
+
+            const customerName = document.getElementById('customerName').value;
+            const customerPhone = document.getElementById('customerPhone').value;
+
+            if (!customerName.trim()) {
+                showToast('Customer name is required', 'error');
+                return;
+            }
+
+            const submitBtn = document.getElementById('submitBtn');
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating Order...';
+
+            try {
+                // Get order options
+                const serviceType = document.getElementById('serviceType').value;
+                const prepTime = document.getElementById('prepTime').value;
+                const customTime = document.getElementById('customTime').value;
+                
+                // Validate custom time if selected
+                if (prepTime === 'custom' && !customTime) {
+                    showToast('Please select a custom preparation time', 'error');
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Order';
+                    return;
+                }
+                
+                // Calculate preparation time
+                let preparationTime = 'now';
+                let prepTimeDisplay = 'Prepare Now';
+                
+                if (prepTime === 'custom' && customTime) {
+                    preparationTime = customTime;
+                    const timeObj = new Date(`1970-01-01T${customTime}:00`);
+                    prepTimeDisplay = `Prepare at ${timeObj.toLocaleTimeString('en-US', { 
+                        hour: 'numeric', 
+                        minute: '2-digit',
+                        hour12: true 
+                    })}`;
+                } else if (prepTime !== 'now') {
+                    const minutes = parseInt(prepTime);
+                    const prepDateTime = new Date(Date.now() + minutes * 60000);
+                    preparationTime = prepDateTime.toISOString();
+                    prepTimeDisplay = `Prepare in ${minutes} minutes`;
+                }
+
+                // First create the order
+                const orderData = {
+                    location: document.getElementById('locationSelect').value,
+                    items: cart.items.map(item => ({
+                        item_id: item.id,
+                        quantity: item.quantity,
+                        modifiers: item.modifiers || []
+                    })),
+                    customer: {
+                        name: customerName,
+                        phone: customerPhone
+                    },
+                    notes: document.getElementById('orderNotes').value,
+                    service_type: serviceType,
+                    preparation_time: preparationTime,
+                    prep_time_display: prepTimeDisplay,
+                    channel: 'pos' // POS channel for proper tracking
+                };
+
+                const response = await fetch('/.netlify/functions/cafe-pos-order-create', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(orderData)
+                });
+
+                const result = await response.json();
+
+                if (!response.ok || !result.success) {
+                    throw new Error(result.error || 'Failed to create order');
+                }
+
+                // Order created successfully, now process payment
+                await processOrderPayment(result.order);
+
+            } catch (error) {
+                console.error('Submit order error:', error);
+                showToast(`Error: ${error.message}`, 'error');
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Order';
+            }
+        }
+
+        // Process payment for the order
+        async function processOrderPayment(order) {
+            const submitBtn = document.getElementById('submitBtn');
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Setting up payment...';
+
+            try {
+                // Create payment intent
+                const paymentResponse = await fetch('/.netlify/functions/cafe-pos-payment-intent', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        order_id: order.id,
+                        amount_cents: order.total_cents,
+                        customer_name: order.customer_name,
+                        metadata: {
+                            order_number: order.order_number,
+                            location_name: order.location.name || '',
+                            location_code: order.location.code || ''
+                        }
+                    })
+                });
+
+                const paymentResult = await paymentResponse.json();
+
+                if (!paymentResponse.ok || !paymentResult.success) {
+                    console.error('Payment intent creation error:', paymentResult);
+                    throw new Error(paymentResult.error || 'Failed to create payment intent');
+                }
+
+                // Validate payment object structure
+                if (!paymentResult.payment || !paymentResult.payment.client_secret) {
+                    console.error('Invalid payment response structure:', paymentResult);
+                    throw new Error('Invalid payment response - missing client secret');
+                }
+
+                // Show payment modal with the payment intent
+                showPaymentModal(order, paymentResult.payment);
+
+            } catch (error) {
+                console.error('Payment setup error:', error);
+                showToast(`Payment Setup Error: ${error.message}`, 'error');
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Order';
+            }
+        }
+        
+        // Notify kitchen of new order
+        async function notifyKitchen(order) {
+            try {
+                const response = await fetch('/.netlify/functions/cafe-kitchen-notify', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        order_id: order.id,
+                        order_number: order.order_number,
+                        status: 'placed'
+                    })
+                });
+                
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.error || 'Kitchen notification failed');
+                }
+                
+                console.log('Kitchen notified successfully');
+            } catch (error) {
+                console.log('Kitchen notification failed:', error);
+                // Don't show error to user - payment already succeeded
+            }
+        }
+
+        // Payment Modal Functions
+        let currentOrder = null;
+        let cardElement = null;
+        let elementsInstance = null;
+        let terminal = null;
+        let terminalConnectionToken = null;
+        let selectedPaymentMethod = null;
+        let paymentRequest = null;
+        let currentPayment = null;
+
+        function showPaymentModal(order, payment) {
+            currentOrder = order;
+            currentPayment = payment;
+            
+            // Check if payment object is valid
+            if (!payment || !payment.client_secret) {
+                showToast('Invalid payment data received. Please try again.', 'error');
+                console.error('Invalid payment object:', payment);
+                return;
+            }
+            
+            // Check if Stripe is loaded
+            if (!stripe) {
+                showToast('Payment system not ready. Please refresh and try again.', 'error');
+                return;
+            }
+            
+            // Update payment summary
+            const summaryHTML = `
+                <h4>Order Summary</h4>
+                <p><strong>Order #:</strong> ${order.order_number}</p>
+                <p><strong>Customer:</strong> ${order.customer_name || 'Walk-in'}</p>
+                <div class="price-breakdown">
+                    <div class="price-line">
+                        <span>Subtotal:</span>
+                        <span>$${(order.subtotal_cents / 100).toFixed(2)}</span>
+                    </div>
+                    <div class="price-line">
+                        <span>Tax:</span>
+                        <span>$${(order.tax_cents / 100).toFixed(2)}</span>
+                    </div>
+                    <div class="price-line total-line">
+                        <span><strong>Total:</strong></span>
+                        <span><strong>$${(order.total_cents / 100).toFixed(2)}</strong></span>
+                    </div>
+                </div>
+            `;
+            document.getElementById('paymentSummary').innerHTML = summaryHTML;
+
+            // Reset payment method selection
+            selectedPaymentMethod = null;
+            document.querySelectorAll('.payment-method-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            
+            // Hide all payment containers
+            document.getElementById('terminal-status-container').style.display = 'none';
+            document.getElementById('manual-card-container').style.display = 'none';
+            document.getElementById('apple-pay-container').style.display = 'none';
+            document.getElementById('google-pay-container').style.display = 'none';
+            document.getElementById('paymentSubmitBtn').style.display = 'none';
+            
+            // Check payment method availability
+            checkPaymentMethodAvailability();
+            
+            // Show modal
+            document.getElementById('paymentModal').style.display = 'flex';
+        }
+
+        function closePaymentModal() {
+            document.getElementById('paymentModal').style.display = 'none';
+            
+            // Clean up payment elements
+            if (cardElement) {
+                cardElement.destroy();
+                cardElement = null;
+            }
+            if (elementsInstance) {
+                elementsInstance = null;
+            }
+            
+            // Disconnect terminal if connected
+            if (terminal) {
+                terminal.disconnectReader();
+            }
+            
+            // Reset state
+            currentOrder = null;
+            currentPayment = null;
+            selectedPaymentMethod = null;
+            
+            // Reset submit button
+            const submitBtn = document.getElementById('submitBtn');
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Order';
+        }
+
+        async function submitPayment(clientSecret) {
+            const paymentBtn = document.getElementById('paymentSubmitBtn');
+            paymentBtn.disabled = true;
+            paymentBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
+
+            try {
+                // Create fresh elements for payment confirmation
+                const elements = stripe.elements({
+                    clientSecret: clientSecret
+                });
+
+                const {error, paymentIntent} = await stripe.confirmPayment({
+                    elements: elements,
+                    redirect: 'if_required',
+                    confirmParams: {
+                        return_url: window.location.href,
+                        receipt_email: currentOrder.customer_email || `${currentOrder.customer_name}@example.com`
+                    }
+                });
+
+                if (error) {
+                    console.error('Stripe error:', error);
+                    throw new Error(error.message || 'Payment processing failed');
+                }
+
+                if (paymentIntent && paymentIntent.status === 'succeeded') {
+                    // Payment successful! Update order status
+                    await updateOrderPaymentStatus(currentOrder.id, paymentIntent.id);
+                    
+                    // Send to kitchen
+                    await sendToKitchen(currentOrder);
+                    
+                    // Print thermal receipt (non-blocking)
+                    await printReceiptIfAvailable(currentOrder, paymentIntent);
+                    
+                    showToast('Payment successful! Order sent to kitchen.', 'success');
+                    cart.items = [];
+                    updateCart();
+                    document.getElementById('customerName').value = '';
+                    document.getElementById('customerPhone').value = '';
+                    document.getElementById('orderNotes').value = '';
+                    closePaymentModal();
+                    showOrderStatus(currentOrder);
+                } else {
+                    const status = paymentIntent ? paymentIntent.status : 'unknown';
+                    throw new Error(`Payment ${status}. Please try again or contact support.`);
+                }
+
+            } catch (error) {
+                console.error('Payment error:', error);
+                const errorMessage = error.message || 'Payment processing failed. Please try again.';
+                document.getElementById('card-errors').textContent = errorMessage;
+                showToast(`Payment failed: ${errorMessage}`, 'error');
+            } finally {
+                paymentBtn.disabled = false;
+                paymentBtn.innerHTML = '<i class="fas fa-credit-card"></i> Pay Now';
+            }
+        }
+
+        // Initialize Stripe Elements (DUPLICATE - REMOVED)
+        // This duplicate function was causing the issue - stripe variable wasn't being set properly
+
+        // Initialize Stripe Terminal
+        async function initializeTerminal() {
+            if (!window.StripeTerminal) {
+                console.log('Stripe Terminal SDK not loaded yet');
+                return;
+            }
+            
+            terminal = StripeTerminal.create({
+                onFetchConnectionToken: fetchConnectionToken,
+                onUnexpectedReaderDisconnect: unexpectedDisconnect,
+            });
+            
+            console.log('✅ Stripe Terminal initialized');
+        }
+
+        // Fetch connection token for Terminal
+        async function fetchConnectionToken() {
+            try {
+                const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                const data = await response.json();
+                return data.secret;
+            } catch (error) {
+                console.error('Error fetching connection token:', error);
+                throw error;
+            }
+        }
+
+        function unexpectedDisconnect() {
+            console.log('Reader disconnected unexpectedly');
+            updateTerminalStatus('disconnected', 'Terminal disconnected');
+        }
+
+        // Initialize Payment Request for Apple Pay/Google Pay
+        function initializePaymentRequest() {
+            if (!stripe) return;
+            
+            paymentRequest = stripe.paymentRequest({
+                country: 'US',
+                currency: 'usd',
+                total: {
+                    label: 'Be Well Cafe',
+                    amount: 0,
+                },
+                requestPayerName: true,
+                requestPayerEmail: true,
+            });
+
+            // Check if Apple Pay or Google Pay is available
+            paymentRequest.canMakePayment().then(function(result) {
+                if (result) {
+                    if (result.applePay) {
+                        document.getElementById('apple-pay-method').style.display = 'block';
+                    }
+                    if (result.googlePay) {
+                        document.getElementById('google-pay-method').style.display = 'block';
+                    }
+                }
+            });
+        }
+
+        // Check payment method availability
+        async function checkPaymentMethodAvailability() {
+            // Check terminal connection
+            if (terminal) {
+                try {
+                    const config = await terminal.getConnectionStatus();
+                    if (config.status === 'connected') {
+                        updateTerminalStatus('connected', 'Terminal ready');
+                    }
+                } catch (error) {
+                    console.log('Terminal not connected');
+                }
+            }
+        }
+
+        // Select payment method
+        function selectPaymentMethod(method) {
+            selectedPaymentMethod = method;
+            
+            // Update UI
+            document.querySelectorAll('.payment-method-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelector(`[data-method="${method}"]`).classList.add('active');
+            
+            // Hide all payment containers
+            document.getElementById('terminal-status-container').style.display = 'none';
+            document.getElementById('manual-card-container').style.display = 'none';
+            document.getElementById('apple-pay-container').style.display = 'none';
+            document.getElementById('google-pay-container').style.display = 'none';
+            document.getElementById('paymentSubmitBtn').style.display = 'none';
+            
+            // Show relevant container and setup
+            switch(method) {
+                case 'terminal':
+                    setupTerminalPayment();
+                    break;
+                case 'manual':
+                    setupManualCardPayment();
+                    break;
+                case 'apple-pay':
+                    setupApplePayPayment();
+                    break;
+                case 'google-pay':
+                    setupGooglePayPayment();
+                    break;
+            }
+        }
+
+        // Setup Terminal payment
+        async function setupTerminalPayment() {
+            document.getElementById('terminal-status-container').style.display = 'block';
+            
+            if (!terminal) {
+                updateTerminalStatus('disconnected', 'Terminal not initialized');
+                return;
+            }
+            
+            try {
+                // Discover readers
+                updateTerminalStatus('connecting', 'Discovering card readers...');
+                // Map internal location codes to Stripe Location IDs
+                // You'll need to get these from your Stripe Dashboard > Terminal > Locations
+                const stripeLocationMap = {
+                    'BIRMINGHAM': 'tml_GPj1XgZmFrO9Yn',
+                    'BERKELEY': 'tml_GPj1tQJXTDoUNt',
+                    'BERKLEY': 'tml_GPj1tQJXTDoUNt',  // Handle both spellings
+                    'UWM': 'tml_GPj17AJ781btoy'
+                };
+                
+                const stripeLocationId = stripeLocationMap[currentOrder.location.code] || null;
+                
+                if (!stripeLocationId || stripeLocationId.includes('YOUR_')) {
+                    updateTerminalStatus('disconnected', 'Stripe Location not configured. Please set up locations in Stripe Dashboard.');
+                    showToast('Terminal not configured for this location. Please use manual card entry.', 'warning');
+                    return;
+                }
+                
+                const discoverResult = await terminal.discoverReaders({
+                    simulated: false, // Set to true for testing with simulated readers
+                    location: stripeLocationId
+                });
+                
+                if (discoverResult.discoveredReaders.length === 0) {
+                    updateTerminalStatus('disconnected', 'No card readers found');
+                    return;
+                }
+                
+                // Connect to the first reader
+                const reader = discoverResult.discoveredReaders[0];
+                updateTerminalStatus('connecting', `Connecting to ${reader.label}...`);
+                
+                const connectResult = await terminal.connectReader(reader);
+                updateTerminalStatus('connected', `Connected to ${connectResult.reader.label}`);
+                
+                // Collect payment method
+                const result = await terminal.collectPaymentMethod(currentPayment.client_secret);
+                
+                if (result.error) {
+                    throw result.error;
+                }
+                
+                // Process payment
+                updateTerminalStatus('processing', 'Processing payment...');
+                const processResult = await terminal.processPayment(result.paymentIntent);
+                
+                if (processResult.error) {
+                    throw processResult.error;
+                }
+                
+                // Payment successful
+                await handlePaymentSuccess(processResult.paymentIntent);
+                
+            } catch (error) {
+                console.error('Terminal payment error:', error);
+                updateTerminalStatus('error', error.message);
+                showToast(`Terminal Error: ${error.message}`, 'error');
+            }
+        }
+
+        // Setup manual card payment
+        function setupManualCardPayment() {
+            document.getElementById('manual-card-container').style.display = 'block';
+            document.getElementById('paymentSubmitBtn').style.display = 'inline-flex';
+            
+            try {
+                // Initialize Stripe Elements
+                elementsInstance = stripe.elements({
+                    clientSecret: currentPayment.client_secret
+                });
+
+                // Destroy existing element if any
+                if (cardElement) {
+                    cardElement.destroy();
+                    cardElement = null;
+                }
+
+                cardElement = elementsInstance.create('payment', {
+                    layout: 'tabs'
+                });
+                
+                cardElement.mount('#card-element');
+
+                cardElement.on('change', ({error}) => {
+                    const displayError = document.getElementById('card-errors');
+                    if (error) {
+                        displayError.textContent = error.message;
+                    } else {
+                        displayError.textContent = '';
+                    }
+                });
+
+                // Set up payment submit handler
+                document.getElementById('paymentSubmitBtn').onclick = () => submitManualPayment(currentPayment.client_secret);
+                
+            } catch (error) {
+                console.error('Error setting up manual payment:', error);
+                showToast('Error setting up payment form. Please try again.', 'error');
+            }
+        }
+
+        // Setup Apple Pay payment
+        function setupApplePayPayment() {
+            document.getElementById('apple-pay-container').style.display = 'block';
+            
+            // Update payment request with current order amount
+            paymentRequest.update({
+                total: {
+                    label: `Be Well Cafe - Order #${currentOrder.order_number}`,
+                    amount: currentOrder.total_cents,
+                },
+            });
+            
+            // Create Apple Pay button
+            const elements = stripe.elements();
+            const prButton = elements.create('paymentRequestButton', {
+                paymentRequest: paymentRequest,
+                style: {
+                    paymentRequestButton: {
+                        type: 'default',
+                        theme: 'dark',
+                        height: '50px'
+                    },
+                },
+            });
+            
+            prButton.mount('#apple-pay-button');
+            
+            // Handle payment
+            paymentRequest.on('paymentmethod', async (ev) => {
+                try {
+                    const {error} = await stripe.confirmCardPayment(
+                        currentPayment.client_secret,
+                        {
+                            payment_method: ev.paymentMethod.id,
+                        },
+                        {handleActions: false}
+                    );
+                    
+                    if (error) {
+                        ev.complete('fail');
+                        showToast(`Payment failed: ${error.message}`, 'error');
+                    } else {
+                        ev.complete('success');
+                        const paymentIntent = await stripe.retrievePaymentIntent(currentPayment.client_secret);
+                        await handlePaymentSuccess(paymentIntent.paymentIntent);
+                    }
+                } catch (error) {
+                    ev.complete('fail');
+                    showToast(`Payment error: ${error.message}`, 'error');
+                }
+            });
+        }
+
+        // Setup Google Pay payment
+        function setupGooglePayPayment() {
+            document.getElementById('google-pay-container').style.display = 'block';
+            
+            // Update payment request with current order amount
+            paymentRequest.update({
+                total: {
+                    label: `Be Well Cafe - Order #${currentOrder.order_number}`,
+                    amount: currentOrder.total_cents,
+                },
+            });
+            
+            // Create Google Pay button
+            const elements = stripe.elements();
+            const prButton = elements.create('paymentRequestButton', {
+                paymentRequest: paymentRequest,
+            });
+            
+            prButton.mount('#google-pay-button');
+            
+            // Handle payment (same as Apple Pay)
+            paymentRequest.on('paymentmethod', async (ev) => {
+                try {
+                    const {error} = await stripe.confirmCardPayment(
+                        currentPayment.client_secret,
+                        {
+                            payment_method: ev.paymentMethod.id,
+                        },
+                        {handleActions: false}
+                    );
+                    
+                    if (error) {
+                        ev.complete('fail');
+                        showToast(`Payment failed: ${error.message}`, 'error');
+                    } else {
+                        ev.complete('success');
+                        const paymentIntent = await stripe.retrievePaymentIntent(currentPayment.client_secret);
+                        await handlePaymentSuccess(paymentIntent.paymentIntent);
+                    }
+                } catch (error) {
+                    ev.complete('fail');
+                    showToast(`Payment error: ${error.message}`, 'error');
+                }
+            });
+        }
+
+        // Update terminal status
+        function updateTerminalStatus(status, message) {
+            const statusEl = document.getElementById('terminal-status');
+            const statusClass = {
+                'connected': 'connected',
+                'connecting': 'disconnected',
+                'disconnected': 'disconnected',
+                'processing': 'connected',
+                'error': 'disconnected'
+            }[status] || 'disconnected';
+            
+            statusEl.className = `terminal-status ${statusClass}`;
+            statusEl.innerHTML = `
+                <i class="fas fa-circle"></i>
+                <span>${message}</span>
+            `;
+        }
+
+        // Submit manual payment
+        async function submitManualPayment(clientSecret) {
+            const paymentBtn = document.getElementById('paymentSubmitBtn');
+            paymentBtn.disabled = true;
+            paymentBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
+
+            try {
+                if (!clientSecret) {
+                    throw new Error('Missing payment client secret');
+                }
+
+                if (!elementsInstance || !cardElement) {
+                    throw new Error('Payment form not initialized');
+                }
+
+                // Submit the elements first
+                const {error: submitError} = await elementsInstance.submit();
+                if (submitError) {
+                    throw new Error(submitError.message);
+                }
+
+                // Then confirm the payment
+                const {error, paymentIntent} = await stripe.confirmPayment({
+                    elements: elementsInstance,
+                    confirmParams: {
+                        return_url: window.location.href,
+                    },
+                    redirect: 'if_required'
+                });
+
+                if (error) {
+                    throw new Error(error.message);
+                }
+
+                await handlePaymentSuccess(paymentIntent);
+
+            } catch (error) {
+                console.error('Payment error:', error);
+                document.getElementById('card-errors').textContent = error.message;
+                showToast(`Payment failed: ${error.message}`, 'error');
+            } finally {
+                paymentBtn.disabled = false;
+                paymentBtn.innerHTML = '<i class="fas fa-credit-card"></i> Pay Now';
+            }
+        }
+
+        // Handle successful payment
+        async function handlePaymentSuccess(paymentIntent) {
+            if (paymentIntent.status === 'succeeded') {
+                if (!currentOrder) {
+                    console.error('No current order found after payment success');
+                    showToast('Payment successful but order details unavailable. Order has been sent to kitchen.', 'warning');
+                    resetFormAfterSubmission();
+                    closePaymentModal();
+                    return;
+                }
+                
+                // Update order status
+                await updateOrderPaymentStatus(currentOrder.id, paymentIntent.id);
+                
+                // Send to kitchen
+                await notifyKitchen(currentOrder);
+                
+                // Print thermal receipt (non-blocking)
+                await printReceiptIfAvailable(currentOrder, paymentIntent);
+                
+                showToast('Payment successful! Order sent to kitchen.', 'success');
+                
+                // Reset everything
+                resetFormAfterSubmission();
+                closePaymentModal();
+                
+                // Show order status
+                showOrderStatus(currentOrder);
+            } else {
+                throw new Error(`Payment ${paymentIntent.status}. Please try again.`);
+            }
+        }
+
+        // Update order payment status
+        async function updateOrderPaymentStatus(orderId, paymentIntentId) {
+            try {
+                const response = await fetch('/.netlify/functions/cafe-pos-order-update', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        order_id: orderId,
+                        payment_intent_id: paymentIntentId,
+                        status: 'placed',
+                        payment_status: 'paid',
+                        paid_at: new Date().toISOString()
+                    })
+                });
+                
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    console.error('Failed to update order status:', errorData);
+                    // Don't throw here, let the payment succeed even if update fails
+                    showToast('Payment successful but order update failed. Please refresh.', 'warning');
+                }
+            } catch (error) {
+                console.error('Error updating order status:', error);
+                // Don't throw here, let the payment succeed even if update fails
+                showToast('Payment successful but order update failed. Please refresh.', 'warning');
+            }
+        }
+
+        // Send order to kitchen display system
+        async function sendToKitchen(order) {
+            try {
+                const response = await fetch('/.netlify/functions/cafe-kitchen-notify', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        order_id: order.id,
+                        order_number: order.order_number,
+                        status: 'placed'
+                    })
+                });
+
+                if (!response.ok) {
+                    console.warn('Failed to notify kitchen, but payment succeeded');
+                }
+            } catch (error) {
+                console.warn('Kitchen notification failed:', error);
+            }
+        }
+
+        // Show order status modal
+        function showOrderStatus(order) {
+            if (!order) {
+                console.error('No order data provided to showOrderStatus');
+                showToast('Order completed but unable to display details', 'warning');
+                return;
+            }
+            
+            const modal = document.createElement('div');
+            modal.className = 'modal';
+            modal.classList.add('show');
+            modal.innerHTML = `
+                <div class="modal-content" style="width: 400px;">
+                    <div class="modal-header">
+                        <h3><i class="fas fa-check-circle" style="color: #27ae60;"></i> Order Complete</h3>
+                        <button class="close-btn" onclick="this.closest('.modal').remove()">&times;</button>
+                    </div>
+                    <div class="modal-body" style="text-align: center;">
+                        <p><strong>Order #${order.order_number || order.id || 'N/A'}</strong></p>
+                        <p>Payment: $${((order.total_cents || order.total || 0) / 100).toFixed(2)} ✓</p>
+                        <p style="color: #27ae60; margin-top: 1rem;">
+                            <i class="fas fa-utensils"></i> Order sent to kitchen!
+                        </p>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" onclick="this.closest('.modal').remove()">Close</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        // Thermal printer integration function
+        async function printReceiptIfAvailable(order, paymentIntent) {
+            try {
+                // Check if thermal printer service is available
+                if (!window.thermalPrinter) {
+                    console.log('🖨️ Thermal printer service not available');
+                    return { success: false, reason: 'service_not_available' };
+                }
+
+                // Prepare order data for printing
+                const orderData = {
+                    id: order.id || order.order_number,
+                    customer_name: order.customer_name || 'Staff Order',
+                    items: order.items || [],
+                    subtotal: order.subtotal_cents ? (order.subtotal_cents / 100) : order.subtotal,
+                    tax: order.tax_cents ? (order.tax_cents / 100) : order.tax,
+                    total: order.total_cents ? (order.total_cents / 100) : order.total
+                };
+
+                // Prepare payment data
+                const paymentData = {
+                    payment_intent_id: paymentIntent?.id,
+                    payment_status: paymentIntent?.status || 'succeeded',
+                    payment_method: paymentIntent?.payment_method?.type || 'card'
+                };
+
+                console.log('🖨️ Attempting to print receipt for order:', orderData.id);
+
+                // Attempt to print receipt
+                const printResult = await window.thermalPrinter.printOrderReceipt(orderData, paymentData);
+
+                if (printResult.success) {
+                    console.log('✅ Receipt printed successfully');
+                    // Optionally show a small success indicator
+                    showToast('Receipt printed', 'success', 2000);
+                } else if (printResult.reason === 'printer_not_available') {
+                    // Silent failure - don't disrupt the order flow
+                    console.log('🖨️ Thermal printer not available, continuing without receipt');
+                } else {
+                    // Log error but don't block order completion
+                    console.warn('⚠️ Receipt printing failed:', printResult.error);
+                    // Optional: Show non-intrusive warning
+                    showToast('Order completed - receipt printing unavailable', 'warning', 3000);
+                }
+
+                return printResult;
+
+            } catch (error) {
+                console.error('❌ Thermal printer error:', error);
+                // Don't let printer errors affect order processing
+                return { success: false, error: error.message };
+            }
+        }
+
+        // Manual reprint function for staff use
+        async function reprintLastReceipt() {
+            if (!currentOrder) {
+                showToast('No order available to reprint', 'warning');
+                return;
+            }
+
+            if (!window.thermalPrinter) {
+                showToast('Thermal printer service not available', 'error');
+                return;
+            }
+
+            try {
+                showToast('Reprinting receipt...', 'info');
+                const result = await window.thermalPrinter.reprintReceipt(currentOrder);
+                
+                if (result.success) {
+                    showToast('Receipt reprinted successfully', 'success');
+                } else {
+                    showToast(`Reprint failed: ${result.error || 'Unknown error'}`, 'error');
+                }
+            } catch (error) {
+                console.error('Reprint error:', error);
+                showToast('Reprint failed: ' + error.message, 'error');
+            }
+        }
+
+        // Update order status
+        async function updateOrderStatus(orderId, status, modalElement) {
+            try {
+                const response = await fetch('/.netlify/functions/cafe-pos-order-status', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ order_id: orderId, status })
+                });
+
+                if (!response.ok) throw new Error('Failed to update status');
+
+                showToast(`Order status updated to ${status.replace('_', ' ')}`);
+                if (modalElement) modalElement.remove();
+
+            } catch (error) {
+                console.error('Status update error:', error);
+                showToast('Failed to update status', 'error');
+            }
+        }
+
+        // Process payment
+        async function processPayment(orderId, totalCents, modalElement) {
+            try {
+                const response = await fetch('/.netlify/functions/cafe-pos-pay', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        order_id: orderId, 
+                        amount_cents: totalCents 
+                    })
+                });
+
+                if (!response.ok) throw new Error('Payment failed');
+
+                const result = await response.json();
+                showToast('Payment processed successfully!');
+                
+                // Update status to placed
+                await updateOrderStatus(orderId, 'placed');
+                
+                if (modalElement) modalElement.remove();
+
+            } catch (error) {
+                console.error('Payment error:', error);
+                showToast('Payment failed', 'error');
+            }
+        }
+
+        // Search handling with fallback
+        async function handleSearch() {
+            const query = document.getElementById('searchInput').value.trim();
+            const location = document.getElementById('locationSelect').value;
+            
+            if (!query || !location) {
+                // Reset to category view
+                if (selectedCategory) {
+                    selectCategory(selectedCategory);
+                } else if (catalog && catalog.items) {
+                    // Show all items if no category selected
+                    renderItems(catalog.items);
+                }
+                return;
+            }
+
+            // Try API search first
+            try {
+                const response = await fetch(`/.netlify/functions/cafe-search?q=${encodeURIComponent(query)}&location=${location}`);
+                if (response.ok) {
+                    const data = await response.json();
+                    renderItems(data.results);
+                    return;
+                }
+            } catch (error) {
+                console.log('API search failed, using local search:', error);
+            }
+
+            // Fallback to local search
+            if (catalog && catalog.items) {
+                const searchTerm = query.toLowerCase();
+                const filteredItems = catalog.items.filter(item => 
+                    item.name.toLowerCase().includes(searchTerm) ||
+                    (item.description && item.description.toLowerCase().includes(searchTerm)) ||
+                    (item.category && item.category.toLowerCase().includes(searchTerm))
+                );
+                renderItems(filteredItems);
+            }
+        }
+
+        // Custom Price Modal Functions
+        function showCustomPriceModal() {
+            document.getElementById('customPriceModal').classList.add('show');
+            document.getElementById('customItemName').value = '';
+            document.getElementById('customPrice').value = '';
+            document.getElementById('customPriceError').style.display = 'none';
+            
+            // Focus on item name input
+            setTimeout(() => {
+                document.getElementById('customItemName').focus();
+            }, 100);
+        }
+
+        function closeCustomPriceModal() {
+            document.getElementById('customPriceModal').classList.remove('show');
+            document.getElementById('customItemName').value = '';
+            document.getElementById('customPrice').value = '';
+            document.getElementById('customPriceError').style.display = 'none';
+        }
+
+        function addCustomPriceItem() {
+            const itemName = document.getElementById('customItemName').value.trim();
+            const priceValue = parseFloat(document.getElementById('customPrice').value);
+            const errorDiv = document.getElementById('customPriceError');
+
+            // Validation
+            if (!itemName) {
+                errorDiv.textContent = 'Please enter an item description';
+                errorDiv.style.display = 'block';
+                return;
+            }
+
+            if (isNaN(priceValue) || priceValue < 0) {
+                errorDiv.textContent = 'Please enter a valid price';
+                errorDiv.style.display = 'block';
+                return;
+            }
+
+            // Create custom item object
+            const customItem = {
+                id: 'custom_' + Date.now(),
+                name: itemName,
+                price_cents: Math.round(priceValue * 100),
+                category: 'custom',
+                is_custom: true,
+                image_url: null
+            };
+
+            // Add to cart
+            addToCart(customItem, []);
+            
+            // Close modal
+            closeCustomPriceModal();
+            
+            // Show success message
+            showToast(`Custom item "${itemName}" added to cart`);
+        }
+
+        // Utility functions
+        function showLoading(elementId) {
+            document.getElementById(elementId).innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin fa-2x"></i></div>';
+        }
+
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            toast.className = `toast ${type}`;
+            toast.textContent = message;
+            toast.style.display = 'block';
+            
+            setTimeout(() => {
+                toast.style.display = 'none';
+            }, 3000);
+        }
+
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        // Close modal on outside click
+        window.onclick = function(event) {
+            const modal = document.getElementById('modifierModal');
+            if (event.target === modal) {
+                closeModal();
+            }
+        }
+
+        // Wait for Stripe to load before initializing
+        function waitForStripe() {
+            if (window.Stripe && window.StripeTerminal) {
+                console.log('✅ Stripe libraries loaded successfully');
+                // Call the original initializeStripe function that properly sets the stripe variable
+                initializeStripe();
+            } else {
+                console.log('⏳ Waiting for Stripe libraries...');
+                setTimeout(waitForStripe, 100);
+            }
+        }
+
+        // Initialize when page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('🚀 Page loaded, waiting for Stripe...');
+            waitForStripe();
+        });
+
+        // Also try when window loads (backup)
+        window.addEventListener('load', function() {
+            console.log('🔄 Window loaded, checking Stripe again...');
+            waitForStripe();
+        });
+    </script>
+
+    <!-- Payment Modal -->
+    <div id="paymentModal" class="modal" style="display: none;">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header">
+                <h3><i class="fas fa-credit-card"></i> Process Payment</h3>
+                <button class="close-btn" onclick="closePaymentModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="paymentSummary" class="payment-summary">
+                    <!-- Order summary will be inserted here -->
+                </div>
+                <div class="payment-form">
+                    <!-- Payment Method Selection -->
+                    <h4 style="margin-bottom: 1rem;">Select Payment Method</h4>
+                    <div class="payment-methods">
+                        <div class="payment-method-btn" onclick="selectPaymentMethod('terminal')" data-method="terminal">
+                            <i class="fas fa-credit-card"></i>
+                            <div class="method-name">Card Reader</div>
+                            <div class="method-desc">Tap, insert or swipe</div>
+                        </div>
+                        <div class="payment-method-btn" onclick="selectPaymentMethod('manual')" data-method="manual">
+                            <i class="fas fa-keyboard"></i>
+                            <div class="method-name">Manual Entry</div>
+                            <div class="method-desc">Type card info</div>
+                        </div>
+                        <div class="payment-method-btn" onclick="selectPaymentMethod('apple-pay')" data-method="apple-pay" id="apple-pay-method" style="display: none;">
+                            <i class="fab fa-apple-pay"></i>
+                            <div class="method-name">Apple Pay</div>
+                            <div class="method-desc">Quick & secure</div>
+                        </div>
+                        <div class="payment-method-btn" onclick="selectPaymentMethod('google-pay')" data-method="google-pay" id="google-pay-method" style="display: none;">
+                            <i class="fab fa-google-pay"></i>
+                            <div class="method-name">Google Pay</div>
+                            <div class="method-desc">Quick & secure</div>
+                        </div>
+                    </div>
+
+                    <!-- Terminal Status (shown when terminal is selected) -->
+                    <div id="terminal-status-container" style="display: none;">
+                        <div id="terminal-status" class="terminal-status disconnected">
+                            <i class="fas fa-circle"></i>
+                            <span>Connecting to terminal...</span>
+                        </div>
+                        <div id="terminal-instructions" style="text-align: center; padding: 2rem; color: #6c757d;">
+                            <i class="fas fa-credit-card" style="font-size: 3rem; margin-bottom: 1rem; display: block;"></i>
+                            <p>Please follow the instructions on the card reader</p>
+                        </div>
+                    </div>
+
+                    <!-- Manual Card Entry (shown when manual is selected) -->
+                    <div id="manual-card-container" style="display: none;">
+                        <div id="card-element" class="stripe-element">
+                            <!-- Stripe Elements will create form elements here -->
+                        </div>
+                        <div id="card-errors" role="alert" class="error-message"></div>
+                    </div>
+
+                    <!-- Apple Pay Button (shown when Apple Pay is selected) -->
+                    <div id="apple-pay-container" style="display: none;">
+                        <div id="apple-pay-button"></div>
+                    </div>
+
+                    <!-- Google Pay Button (shown when Google Pay is selected) -->
+                    <div id="google-pay-container" style="display: none;">
+                        <div id="google-pay-button"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closePaymentModal()">Cancel</button>
+                <button id="paymentSubmitBtn" class="btn btn-primary" style="display: none;">
+                    <i class="fas fa-credit-card"></i> Pay Now
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Stripe scripts moved to head for proper loading order -->
+</body>
+</html>

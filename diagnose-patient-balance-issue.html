@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Patient Balance Issue</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        h2 { color: #3E5B3D; }
+        .code {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            overflow-x: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            padding: 8px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+        th { background: #f8f9fa; }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Patient Balance Diagnostic</h1>
+    
+    <div class="section">
+        <h2>1. Checking appointments with balance_due > 0</h2>
+        <div id="appointments"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Checking if patient IDs exist in master_patients</h2>
+        <div id="patients"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Checking for orphaned appointments</h2>
+        <div id="orphaned"></div>
+    </div>
+    
+    <div class="section">
+        <h2>4. Sample patient records</h2>
+        <div id="samples"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        async function diagnose() {
+            // 1. Check appointments with balances
+            const appointmentsDiv = document.getElementById('appointments');
+            try {
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('id, patient_id, balance_due, updated_at, location')
+                    .gt('balance_due', 0)
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                if (appointments && appointments.length > 0) {
+                    let html = `<p class="success">✅ Found ${appointments.length} appointments with balance_due > 0</p>`;
+                    html += '<table><tr><th>ID</th><th>Patient ID</th><th>Balance</th><th>Location</th></tr>';
+                    
+                    const patientIds = [];
+                    appointments.forEach(apt => {
+                        html += `<tr><td>${apt.id}</td><td>${apt.patient_id || 'NULL'}</td><td>$${apt.balance_due}</td><td>${apt.location || 'N/A'}</td></tr>`;
+                        if (apt.patient_id) patientIds.push(apt.patient_id);
+                    });
+                    html += '</table>';
+                    
+                    // Store patient IDs for next check
+                    window.patientIds = [...new Set(patientIds)];
+                    
+                    appointmentsDiv.innerHTML = html;
+                } else {
+                    appointmentsDiv.innerHTML = '<p class="warning">⚠️ No appointments found with balance_due > 0</p>';
+                }
+            } catch (error) {
+                appointmentsDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+            
+            // 2. Check if patient IDs exist
+            const patientsDiv = document.getElementById('patients');
+            if (window.patientIds && window.patientIds.length > 0) {
+                try {
+                    const { data: patients, error } = await supabase
+                        .from('master_patients')
+                        .select('id, patient_name, phone, email')
+                        .in('id', window.patientIds);
+                    
+                    if (error) throw error;
+                    
+                    let html = '<h3>Patient IDs from appointments:</h3>';
+                    html += `<p>Looking for IDs: ${window.patientIds.join(', ')}</p>`;
+                    
+                    if (patients && patients.length > 0) {
+                        html += `<p class="success">✅ Found ${patients.length} patients in master_patients</p>`;
+                        html += '<table><tr><th>ID</th><th>Name</th><th>Phone</th><th>Email</th></tr>';
+                        patients.forEach(p => {
+                            html += `<tr><td>${p.id}</td><td>${p.patient_name}</td><td>${p.phone || '-'}</td><td>${p.email || '-'}</td></tr>`;
+                        });
+                        html += '</table>';
+                    } else {
+                        html += '<p class="error">❌ No matching patients found in master_patients!</p>';
+                        html += '<p>This means appointments have patient_ids that don\'t exist in master_patients table.</p>';
+                    }
+                    
+                    patientsDiv.innerHTML = html;
+                } catch (error) {
+                    patientsDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+                }
+            } else {
+                patientsDiv.innerHTML = '<p>No patient IDs to check</p>';
+            }
+            
+            // 3. Check for orphaned appointments
+            const orphanedDiv = document.getElementById('orphaned');
+            try {
+                // Get appointments with patient_id that might be orphaned
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('id, patient_id, balance_due')
+                    .gt('balance_due', 0)
+                    .not('patient_id', 'is', null);
+                
+                if (error) throw error;
+                
+                if (appointments && appointments.length > 0) {
+                    // Check which patient_ids don't exist in master_patients
+                    const uniquePatientIds = [...new Set(appointments.map(a => a.patient_id))];
+                    
+                    const { data: existingPatients, error: patError } = await supabase
+                        .from('master_patients')
+                        .select('id')
+                        .in('id', uniquePatientIds);
+                    
+                    if (patError) throw patError;
+                    
+                    const existingIds = new Set((existingPatients || []).map(p => p.id));
+                    const orphanedIds = uniquePatientIds.filter(id => !existingIds.has(id));
+                    
+                    if (orphanedIds.length > 0) {
+                        orphanedDiv.innerHTML = `<p class="error">❌ Found ${orphanedIds.length} orphaned patient IDs in appointments:</p><div class="code">${orphanedIds.join('<br>')}</div>`;
+                    } else {
+                        orphanedDiv.innerHTML = '<p class="success">✅ All appointment patient_ids exist in master_patients</p>';
+                    }
+                } else {
+                    orphanedDiv.innerHTML = '<p>No appointments with balances to check</p>';
+                }
+            } catch (error) {
+                orphanedDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+            
+            // 4. Show sample patients
+            const samplesDiv = document.getElementById('samples');
+            try {
+                const { data: samples, error } = await supabase
+                    .from('master_patients')
+                    .select('id, patient_name, created_at')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                if (samples && samples.length > 0) {
+                    let html = '<h3>5 Most Recent Patients:</h3>';
+                    html += '<table><tr><th>ID</th><th>Name</th><th>Created</th></tr>';
+                    samples.forEach(s => {
+                        html += `<tr><td>${s.id}</td><td>${s.patient_name}</td><td>${new Date(s.created_at).toLocaleString()}</td></tr>`;
+                    });
+                    html += '</table>';
+                    samplesDiv.innerHTML = html;
+                } else {
+                    samplesDiv.innerHTML = '<p class="warning">⚠️ No patients found in master_patients</p>';
+                }
+            } catch (error) {
+                samplesDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+        
+        // Run diagnosis on load
+        diagnose();
+    </script>
+</body>
+</html>

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Test Client Appointment - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .btn {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn:hover { background: #5835b0; }
+        .results {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+        pre {
+            background: #333;
+            color: #fff;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .highlight { background: #ffffcc; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Test Client Appointment</h1>
+        
+        <p>This tool will find and analyze the specific "Test Client" appointment to see why provider info is missing.</p>
+        
+        <button class="btn" onclick="debugTestClientAppointment()">Find Test Client Appointment</button>
+        <button class="btn" onclick="checkAllPendingApprovals()">Check All Pending Approvals</button>
+        <button class="btn" onclick="fixProviderForAppointment()">Fix Provider Data</button>
+        
+        <div id="results" class="results"></div>
+    </div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function debugTestClientAppointment() {
+            const container = document.getElementById('results');
+            container.innerHTML = '<h2>🔍 Finding Test Client Appointment...</h2>';
+            
+            try {
+                // Find Test Client appointment
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .ilike('patient_name', '%test%client%')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                let html = `<h3>Test Client Appointments Found: ${appointments.length}</h3>`;
+                
+                if (appointments.length === 0) {
+                    html += '<p class="error">No Test Client appointments found!</p>';
+                    
+                    // Try broader search
+                    const { data: allPending } = await supabase
+                        .from('appointments')
+                        .select('*')
+                        .eq('status', 'pending_approval')
+                        .order('created_at', { ascending: false });
+                    
+                    html += `<h3>All Pending Approval Appointments: ${allPending.length}</h3>`;
+                    allPending.forEach(apt => {
+                        html += `<div style="margin: 10px 0; padding: 10px; border: 1px solid #ddd; border-radius: 4px;">
+                            <strong>Patient:</strong> ${apt.patient_name}<br>
+                            <strong>Service:</strong> ${apt.service_name}<br>
+                            <strong>Provider ID:</strong> ${apt.provider_id || 'NULL'}<br>
+                            <strong>Provider Name:</strong> ${apt.provider_name || 'NULL'}<br>
+                            <strong>Provider:</strong> ${apt.provider || 'NULL'}
+                        </div>`;
+                    });
+                } else {
+                    // Show Test Client appointment details
+                    appointments.forEach((apt, index) => {
+                        html += `<div style="margin: 15px 0; padding: 15px; border: 2px solid #6B46C1; border-radius: 8px;">
+                            <h4>Appointment ${index + 1}</h4>
+                            <p><strong>ID:</strong> ${apt.id}</p>
+                            <p><strong>Patient Name:</strong> <span class="highlight">${apt.patient_name}</span></p>
+                            <p><strong>Service:</strong> <span class="highlight">${apt.service_name}</span></p>
+                            <p><strong>Date/Time:</strong> ${apt.start_time}</p>
+                            <p><strong>Location:</strong> ${apt.location}</p>
+                            <p><strong>Status:</strong> ${apt.status}</p>
+                            
+                            <h5>Provider Information Analysis:</h5>
+                            <p><strong>provider_id:</strong> ${apt.provider_id || '<span class="error">NULL</span>'}</p>
+                            <p><strong>provider_name:</strong> ${apt.provider_name || '<span class="error">NULL</span>'}</p>
+                            <p><strong>provider:</strong> ${apt.provider || '<span class="error">NULL</span>'}</p>
+                            
+                            <h5>Raw Database Record:</h5>
+                            <pre>${JSON.stringify(apt, null, 2)}</pre>
+                        </div>`;
+                    });
+                }
+                
+                // Now check staff_members table
+                html += '<h3>Staff Members Available:</h3>';
+                const { data: staff } = await supabase
+                    .from('staff_members')
+                    .select('*')
+                    .eq('is_active', true)
+                    .order('first_name');
+                
+                if (staff && staff.length > 0) {
+                    html += '<table style="width: 100%; border-collapse: collapse; margin: 10px 0;">';
+                    html += '<tr style="background: #f0f0f0;"><th>ID</th><th>Name</th><th>Role</th><th>Location</th></tr>';
+                    staff.forEach(s => {
+                        html += `<tr style="border: 1px solid #ddd;">
+                            <td style="padding: 8px; font-family: monospace; font-size: 0.8em;">${s.id}</td>
+                            <td style="padding: 8px;"><strong>${s.first_name} ${s.last_name}</strong></td>
+                            <td style="padding: 8px;">${s.role}</td>
+                            <td style="padding: 8px;">${s.location}</td>
+                        </tr>`;
+                    });
+                    html += '</table>';
+                } else {
+                    html += '<p class="error">No active staff members found!</p>';
+                }
+                
+                container.innerHTML = html;
+                
+            } catch (err) {
+                container.innerHTML = `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+        
+        async function checkAllPendingApprovals() {
+            const container = document.getElementById('results');
+            container.innerHTML = '<h2>📋 Checking All Pending Approval Appointments...</h2>';
+            
+            try {
+                // Get exactly what the approval queue gets
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .eq('status', 'pending_approval')
+                    .order('created_at', { ascending: true });
+                
+                if (error) throw error;
+                
+                // Get all staff members 
+                const { data: allStaff } = await supabase
+                    .from('staff_members')
+                    .select('id, first_name, last_name, role');
+                
+                let html = `<h3>Found ${appointments.length} appointments pending approval</h3>`;
+                
+                // Show what the enhancement logic would do
+                appointments.forEach((apt, index) => {
+                    let enhancedApt = { ...apt };
+                    
+                    // Try to find provider by ID first
+                    if (apt.provider_id && allStaff) {
+                        const provider = allStaff.find(staff => staff.id === apt.provider_id);
+                        if (provider) {
+                            enhancedApt.provider_name = `${provider.first_name} ${provider.last_name}`;
+                        }
+                    }
+                    
+                    // If no provider_name yet, try to match by existing provider field
+                    if (!enhancedApt.provider_name && apt.provider && allStaff) {
+                        const provider = allStaff.find(staff => 
+                            `${staff.first_name} ${staff.last_name}` === apt.provider ||
+                            staff.first_name === apt.provider ||
+                            staff.last_name === apt.provider
+                        );
+                        if (provider) {
+                            enhancedApt.provider_name = `${provider.first_name} ${provider.last_name}`;
+                        }
+                    }
+                    
+                    const isTestClient = apt.patient_name && apt.patient_name.toLowerCase().includes('test');
+                    
+                    html += `<div style="margin: 15px 0; padding: 15px; border: ${isTestClient ? '3px solid #ff6b6b' : '1px solid #ddd'}; border-radius: 8px; background: ${isTestClient ? '#fff5f5' : 'white'};">
+                        <h4>${isTestClient ? '🔥 TEST CLIENT APPOINTMENT' : 'Appointment ' + (index + 1)}</h4>
+                        <p><strong>Patient:</strong> ${apt.patient_name}</p>
+                        <p><strong>Service:</strong> ${apt.service_name}</p>
+                        <p><strong>Original Provider Data:</strong></p>
+                        <ul>
+                            <li>provider_id: ${apt.provider_id || 'NULL'}</li>
+                            <li>provider_name: ${apt.provider_name || 'NULL'}</li>
+                            <li>provider: ${apt.provider || 'NULL'}</li>
+                        </ul>
+                        <p><strong>After Enhancement Logic:</strong></p>
+                        <ul>
+                            <li>provider_name: <span class="${enhancedApt.provider_name ? 'success' : 'error'}">${enhancedApt.provider_name || 'STILL NULL'}</span></li>
+                        </ul>
+                        ${isTestClient ? '<p class="error"><strong>This is the appointment showing in the approval queue!</strong></p>' : ''}
+                    </div>`;
+                });
+                
+                container.innerHTML = html;
+                
+            } catch (err) {
+                container.innerHTML = `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+        
+        async function fixProviderForAppointment() {
+            const container = document.getElementById('results');
+            container.innerHTML = '<h2>🔧 Fixing Provider Data...</h2>';
+            
+            try {
+                // Find the Test Client appointment
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .ilike('patient_name', '%test%client%')
+                    .eq('status', 'pending_approval')
+                    .order('created_at', { ascending: false })
+                    .limit(1);
+                
+                if (error) throw error;
+                
+                if (appointments.length === 0) {
+                    container.innerHTML = '<p class="error">No Test Client appointment found to fix!</p>';
+                    return;
+                }
+                
+                const apt = appointments[0];
+                
+                // Get a practitioner to assign (Rachel Moss if available, otherwise first practitioner)
+                const { data: practitioners } = await supabase
+                    .from('staff_members')
+                    .select('*')
+                    .eq('is_active', true)
+                    .or('role.eq.Practitioner,role.eq.Practitioner/Therapist')
+                    .order('first_name');
+                
+                if (!practitioners || practitioners.length === 0) {
+                    container.innerHTML = '<p class="error">No practitioners found to assign!</p>';
+                    return;
+                }
+                
+                // Prefer Rachel Moss if available
+                let selectedProvider = practitioners.find(p => 
+                    p.first_name === 'Rachel' && p.last_name === 'Moss'
+                ) || practitioners[0];
+                
+                // Update the appointment with provider information
+                const { data: updated, error: updateError } = await supabase
+                    .from('appointments')
+                    .update({
+                        provider_id: selectedProvider.id,
+                        provider_name: `${selectedProvider.first_name} ${selectedProvider.last_name}`,
+                        provider: `${selectedProvider.first_name} ${selectedProvider.last_name}`
+                    })
+                    .eq('id', apt.id)
+                    .select();
+                
+                if (updateError) throw updateError;
+                
+                container.innerHTML = `
+                    <h3 class="success">✅ Successfully Fixed Provider Data!</h3>
+                    <div style="background: #e8f5e8; padding: 15px; border-radius: 8px; margin: 15px 0;">
+                        <p><strong>Appointment ID:</strong> ${apt.id}</p>
+                        <p><strong>Patient:</strong> ${apt.patient_name}</p>
+                        <p><strong>Service:</strong> ${apt.service_name}</p>
+                        <p><strong>Assigned Provider:</strong> ${selectedProvider.first_name} ${selectedProvider.last_name}</p>
+                        <p><strong>Provider Role:</strong> ${selectedProvider.role}</p>
+                    </div>
+                    <p class="success">Now refresh the Appointment Approval Queue to see the provider information!</p>
+                    <pre>${JSON.stringify(updated[0], null, 2)}</pre>
+                `;
+                
+            } catch (err) {
+                container.innerHTML = `<p class="error">Error: ${err.message}</p>`;
+            }
+        }
+        
+        // Run initial check on load
+        window.onload = () => {
+            debugTestClientAppointment();
+        };
+    </script>
+</body>
+</html>

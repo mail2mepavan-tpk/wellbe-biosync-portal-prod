@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BioSync Storage Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <h1>BioSync Storage Test</h1>
+    
+    <h2>1. Test Supabase Connection</h2>
+    <button onclick="testConnection()">Test Connection</button>
+    <div id="connectionResult"></div>
+    
+    <h2>2. Check Storage Buckets</h2>
+    <button onclick="checkBuckets()">Check Buckets</button>
+    <div id="bucketsResult"></div>
+    
+    <h2>3. Check Uploaded Files Table</h2>
+    <button onclick="checkUploadedFiles()">Check Files</button>
+    <div id="filesResult"></div>
+    
+    <h2>4. Create Storage Bucket</h2>
+    <button onclick="createBucket()">Create biosync-uploads Bucket</button>
+    <div id="createResult"></div>
+    
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://bzgmafimxvhzbkyziwxy.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ6Z21hZmlteHZoemJreXppd3h5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDc1ODgzNDQsImV4cCI6MjAyMzE2NDM0NH0.Ob0wMIwWJfKehJV1R0v9zcL3Kv7r9SbeEW9yQmqGCyc';
+        const supabase = supabase.createClient(supabaseUrl, supabaseKey);
+        
+        async function testConnection() {
+            const result = document.getElementById('connectionResult');
+            try {
+                const { data, error } = await supabase
+                    .from('biosync_reports')
+                    .select('count')
+                    .limit(1);
+                
+                if (error) throw error;
+                result.innerHTML = '<p style="color: green;">✅ Connection successful!</p>';
+            } catch (error) {
+                result.innerHTML = `<p style="color: red;">❌ Connection failed: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkBuckets() {
+            const result = document.getElementById('bucketsResult');
+            try {
+                const { data: buckets, error } = await supabase.storage.listBuckets();
+                
+                if (error) throw error;
+                
+                if (buckets && buckets.length > 0) {
+                    result.innerHTML = '<h3>Available Buckets:</h3><ul>' + 
+                        buckets.map(b => `<li>${b.name} (${b.public ? 'public' : 'private'})</li>`).join('') + 
+                        '</ul>';
+                    
+                    // Check if biosync-uploads exists
+                    const hasBiosyncBucket = buckets.some(b => b.name === 'biosync-uploads');
+                    if (!hasBiosyncBucket) {
+                        result.innerHTML += '<p style="color: red;">❌ biosync-uploads bucket does NOT exist!</p>';
+                    } else {
+                        result.innerHTML += '<p style="color: green;">✅ biosync-uploads bucket exists!</p>';
+                    }
+                } else {
+                    result.innerHTML = '<p>No storage buckets found</p>';
+                }
+            } catch (error) {
+                result.innerHTML = `<p style="color: red;">❌ Error checking buckets: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkUploadedFiles() {
+            const result = document.getElementById('filesResult');
+            try {
+                const { data: files, error } = await supabase
+                    .from('biosync_uploaded_files')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                if (files && files.length > 0) {
+                    result.innerHTML = '<h3>Recent Uploaded Files:</h3><pre>' + 
+                        JSON.stringify(files, null, 2) + '</pre>';
+                } else {
+                    result.innerHTML = '<p>No uploaded files found in database</p>';
+                }
+            } catch (error) {
+                result.innerHTML = `<p style="color: red;">❌ Error checking files: ${error.message}</p>`;
+            }
+        }
+        
+        async function createBucket() {
+            const result = document.getElementById('createResult');
+            try {
+                const { data, error } = await supabase.storage.createBucket('biosync-uploads', {
+                    public: true,
+                    fileSizeLimit: 10485760, // 10MB
+                    allowedMimeTypes: ['application/pdf', 'image/jpeg', 'image/png', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+                });
+                
+                if (error) throw error;
+                
+                result.innerHTML = '<p style="color: green;">✅ Bucket created successfully!</p>';
+            } catch (error) {
+                if (error.message.includes('already exists')) {
+                    result.innerHTML = '<p style="color: orange;">⚠️ Bucket already exists</p>';
+                } else {
+                    result.innerHTML = `<p style="color: red;">❌ Error creating bucket: ${error.message}</p>`;
+                }
+            }
+        }
+    </script>
+</body>
+</html>

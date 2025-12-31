@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Email System</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 4px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        .result {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f5f5f5;
+            border-radius: 4px;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        input {
+            padding: 8px;
+            margin: 5px;
+            width: 300px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <h1>BioSync Email System Test</h1>
+    
+    <div class="section">
+        <h2>1. Test Email Confirmation</h2>
+        <p>This simulates what happens after form submission</p>
+        <input type="email" id="testEmail" placeholder="Enter email address" value="test@example.com">
+        <br>
+        <button onclick="testEmailConfirmation()">Send Test Email</button>
+        <div id="emailResult" class="result"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Check Email Queue</h2>
+        <p>See pending emails in the database</p>
+        <button onclick="checkEmailQueue()">Check Queue</button>
+        <div id="queueResult" class="result"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Check Verifications</h2>
+        <p>See email verification records</p>
+        <button onclick="checkVerifications()">Check Verifications</button>
+        <div id="verificationResult" class="result"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://bzgmafimxvhzbkyziwxy.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ6Z21hZmlteHZoemJreXppd3h5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDc1ODgzNDQsImV4cCI6MjAyMzE2NDM0NH0.Ob0wMIwWJfKehJV1R0v9zcL3Kv7r9SbeEW9yQmqGCyc';
+        const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
+        
+        async function testEmailConfirmation() {
+            const email = document.getElementById('testEmail').value;
+            const result = document.getElementById('emailResult');
+            
+            if (!email) {
+                result.innerHTML = '<p class="error">Please enter an email address</p>';
+                return;
+            }
+            
+            result.innerHTML = '<p>Sending confirmation email...</p>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-send-confirmation-email', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        email: email,
+                        name: 'Test User',
+                        submissionId: 'test-' + Date.now()
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok && data.success) {
+                    result.innerHTML = `
+                        <p class="success">✅ Email confirmation created!</p>
+                        <p>Verification token: ${data.verificationToken}</p>
+                        <p>Test the verification link:</p>
+                        <a href="/verify-email?token=${encodeURIComponent(data.verificationToken)}" target="_blank" rel="noopener noreferrer">
+                            Click here to verify email
+                        </a>
+                    `;
+                } else {
+                    result.innerHTML = `<p class="error">❌ Error: ${data.error || 'Unknown error'}</p>`;
+                }
+            } catch (error) {
+                result.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkEmailQueue() {
+            const result = document.getElementById('queueResult');
+            
+            try {
+                const { data, error } = await supabaseClient
+                    .from('biosync_email_queue')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    let html = '<h3>Recent Email Queue:</h3>';
+                    data.forEach(email => {
+                        html += `
+                            <div style="margin: 10px 0; padding: 10px; background: white; border: 1px solid #ddd;">
+                                <strong>To:</strong> ${email.recipient}<br>
+                                <strong>Subject:</strong> ${email.subject}<br>
+                                <strong>Status:</strong> ${email.status}<br>
+                                <strong>Created:</strong> ${new Date(email.created_at).toLocaleString()}<br>
+                                ${email.verification_token ? `<strong>Token:</strong> ${email.verification_token.substring(0, 20)}...` : ''}
+                            </div>
+                        `;
+                    });
+                    result.innerHTML = html;
+                } else {
+                    result.innerHTML = '<p>No emails in queue</p>';
+                }
+            } catch (error) {
+                result.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkVerifications() {
+            const result = document.getElementById('verificationResult');
+            
+            try {
+                const { data, error } = await supabaseClient
+                    .from('biosync_email_verifications')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    let html = '<h3>Recent Verifications:</h3>';
+                    data.forEach(ver => {
+                        html += `
+                            <div style="margin: 10px 0; padding: 10px; background: white; border: 1px solid #ddd;">
+                                <strong>Email:</strong> ${ver.email}<br>
+                                <strong>Verified:</strong> ${ver.verified ? '✅ Yes' : '❌ No'}<br>
+                                <strong>Created:</strong> ${new Date(ver.created_at).toLocaleString()}<br>
+                                ${ver.verified_at ? `<strong>Verified at:</strong> ${new Date(ver.verified_at).toLocaleString()}` : ''}
+                            </div>
+                        `;
+                    });
+                    result.innerHTML = html;
+                } else {
+                    result.innerHTML = '<p>No verification records found</p>';
+                }
+            } catch (error) {
+                result.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

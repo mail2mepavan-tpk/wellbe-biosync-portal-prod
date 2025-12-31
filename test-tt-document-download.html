@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test TT Document Download</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/config.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+        .section {
+            background: #f5f5f5;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+        .document {
+            background: white;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        .success {
+            color: green;
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .error {
+            color: red;
+            background: #ffebee;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .log {
+            background: #263238;
+            color: #aed581;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 400px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test TT Document Download</h1>
+    
+    <div class="section">
+        <h2>Test Specific Patient</h2>
+        <input type="text" id="patientId" placeholder="Enter Patient ID" style="width: 400px; padding: 8px;">
+        <button onclick="testPatientDocuments()">Test Patient Documents</button>
+        <button onclick="testSpecificDocument()">Test Specific Document</button>
+    </div>
+    
+    <div class="section">
+        <h2>Direct File Test</h2>
+        <input type="text" id="fileName" placeholder="Enter file name (e.g., patient_id/filename.pdf)" style="width: 400px; padding: 8px;">
+        <button onclick="testDirectDownload()">Test Direct Download</button>
+        <button onclick="listBucketFiles()">List Bucket Files</button>
+    </div>
+    
+    <div id="results"></div>
+    
+    <div class="section">
+        <h2>Console Log</h2>
+        <div id="log" class="log"></div>
+    </div>
+
+    <script>
+        const supabase = createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+        const logDiv = document.getElementById('log');
+        
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = type === 'error' ? '❌' : type === 'success' ? '✅' : 'ℹ️';
+            logDiv.innerHTML += `[${timestamp}] ${prefix} ${message}\n`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(message);
+        }
+        
+        async function testPatientDocuments() {
+            const patientId = document.getElementById('patientId').value || '4ca11c2a-bf56-429d-bc74-0a4e9a9877ff';
+            const resultsDiv = document.getElementById('results');
+            
+            log(`Testing documents for patient: ${patientId}`);
+            resultsDiv.innerHTML = '<p>Loading...</p>';
+            
+            try {
+                // Get documents from database
+                const { data: documents, error } = await supabase
+                    .from('tt_documents')
+                    .select('*')
+                    .eq('patient_id', patientId)
+                    .eq('is_active', true);
+                
+                if (error) {
+                    log(`Database error: ${error.message}`, 'error');
+                    resultsDiv.innerHTML = `<div class="error">Database error: ${error.message}</div>`;
+                    return;
+                }
+                
+                log(`Found ${documents?.length || 0} documents in database`, 'success');
+                
+                let html = `<h3>Documents for Patient ${patientId}</h3>`;
+                
+                if (!documents || documents.length === 0) {
+                    html += '<div class="error">No documents found</div>';
+                } else {
+                    for (const doc of documents) {
+                        html += `<div class="document">
+                            <h4>${doc.file_name}</h4>
+                            <p><strong>ID:</strong> ${doc.id}</p>
+                            <p><strong>Type:</strong> ${doc.upload_type || 'General'}</p>
+                            <p><strong>URL:</strong> <code>${doc.file_url}</code></p>
+                            <p><strong>Uploaded:</strong> ${new Date(doc.uploaded_at).toLocaleString()}</p>
+                            <button onclick="testDownloadDocument('${doc.id}', '${doc.file_url}', '${doc.file_name}')">Test Download</button>
+                        </div>`;
+                    }
+                }
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                log(`Error: ${error.message}`, 'error');
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        async function testDownloadDocument(docId, fileUrl, fileName) {
+            log(`\n=== Testing download for: ${fileName} ===`);
+            log(`Document ID: ${docId}`);
+            log(`File URL: ${fileUrl}`);
+            
+            try {
+                // Extract file path from URL
+                let filePath = fileUrl;
+                
+                // Method 1: If it's a full Supabase URL
+                if (filePath.includes('supabase.co')) {
+                    log('Detected full Supabase URL');
+                    
+                    if (filePath.includes('/storage/v1/object/public/')) {
+                        const parts = filePath.split('/storage/v1/object/public/tt-documents/');
+                        filePath = parts[1] || filePath;
+                        log(`Extracted path after public: ${filePath}`);
+                    }
+                }
+                
+                // Method 2: Direct fetch from public URL
+                if (fileUrl.startsWith('http')) {
+                    log('Attempting direct HTTP fetch...');
+                    const response = await fetch(fileUrl);
+                    log(`HTTP Response: ${response.status} ${response.statusText}`);
+                    
+                    if (response.ok) {
+                        const blob = await response.blob();
+                        log(`Downloaded via HTTP: ${blob.size} bytes, type: ${blob.type}`, 'success');
+                        
+                        // Try to display if it's an image
+                        if (blob.type.startsWith('image/')) {
+                            const url = URL.createObjectURL(blob);
+                            document.getElementById('results').innerHTML += 
+                                `<div class="success">Image downloaded successfully!<br><img src="${url}" style="max-width: 300px; margin-top: 10px;"></div>`;
+                        } else {
+                            document.getElementById('results').innerHTML += 
+                                `<div class="success">File downloaded successfully! Size: ${blob.size} bytes</div>`;
+                        }
+                        return;
+                    }
+                }
+                
+                // Method 3: Supabase storage download
+                log('Attempting Supabase storage download...');
+                log(`Using path: ${filePath}`);
+                
+                const { data, error } = await supabase.storage
+                    .from('tt-documents')
+                    .download(filePath);
+                
+                if (error) {
+                    log(`Supabase download error: ${error.message}`, 'error');
+                    
+                    // Try alternative paths
+                    const altPaths = [
+                        filePath,
+                        filePath.replace('tt-documents/', ''),
+                        fileName,
+                        `${docId}/${fileName}`,
+                        `uploads/${fileName}`
+                    ];
+                    
+                    log('Trying alternative paths...');
+                    for (const path of altPaths) {
+                        log(`Trying: ${path}`);
+                        const { data: altData, error: altError } = await supabase.storage
+                            .from('tt-documents')
+                            .download(path);
+                        
+                        if (!altError && altData) {
+                            log(`Success with path: ${path}`, 'success');
+                            log(`Downloaded: ${altData.size} bytes`, 'success');
+                            return;
+                        }
+                    }
+                } else if (data) {
+                    log(`Supabase download successful: ${data.size} bytes`, 'success');
+                    document.getElementById('results').innerHTML += 
+                        `<div class="success">Downloaded via Supabase: ${data.size} bytes</div>`;
+                }
+                
+            } catch (error) {
+                log(`Exception: ${error.message}`, 'error');
+            }
+        }
+        
+        async function testDirectDownload() {
+            const fileName = document.getElementById('fileName').value;
+            if (!fileName) {
+                alert('Please enter a file name');
+                return;
+            }
+            
+            log(`\n=== Direct download test for: ${fileName} ===`);
+            
+            try {
+                const { data, error } = await supabase.storage
+                    .from('tt-documents')
+                    .download(fileName);
+                
+                if (error) {
+                    log(`Error: ${error.message}`, 'error');
+                } else {
+                    log(`Success! Downloaded ${data.size} bytes`, 'success');
+                    
+                    // If it's a text file, show content
+                    if (fileName.endsWith('.txt') || fileName.endsWith('.json')) {
+                        const text = await data.text();
+                        log(`File content:\n${text.substring(0, 500)}...`);
+                    }
+                }
+            } catch (error) {
+                log(`Exception: ${error.message}`, 'error');
+            }
+        }
+        
+        async function listBucketFiles() {
+            log('\n=== Listing bucket files ===');
+            
+            try {
+                const { data, error } = await supabase.storage
+                    .from('tt-documents')
+                    .list('', {
+                        limit: 100,
+                        offset: 0
+                    });
+                
+                if (error) {
+                    log(`List error: ${error.message}`, 'error');
+                } else {
+                    log(`Found ${data?.length || 0} items in bucket`, 'success');
+                    
+                    if (data && data.length > 0) {
+                        let html = '<h3>Files in tt-documents bucket:</h3>';
+                        data.forEach(item => {
+                            log(`- ${item.name} (${item.metadata?.size || 'N/A'} bytes)`);
+                            html += `<div class="document">
+                                <strong>${item.name}</strong> - 
+                                ${item.metadata?.size || 'N/A'} bytes
+                                <button onclick="testDirectDownloadPath('${item.name}')">Download</button>
+                            </div>`;
+                        });
+                        document.getElementById('results').innerHTML = html;
+                    }
+                }
+            } catch (error) {
+                log(`Exception: ${error.message}`, 'error');
+            }
+        }
+        
+        async function testDirectDownloadPath(path) {
+            log(`\n=== Testing direct path: ${path} ===`);
+            
+            try {
+                const { data, error } = await supabase.storage
+                    .from('tt-documents')
+                    .download(path);
+                
+                if (error) {
+                    log(`Error: ${error.message}`, 'error');
+                } else {
+                    log(`Success! Downloaded ${data.size} bytes`, 'success');
+                }
+            } catch (error) {
+                log(`Exception: ${error.message}`, 'error');
+            }
+        }
+        
+        async function testSpecificDocument() {
+            // Test the specific blood work document
+            const testUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co/storage/v1/object/public/tt-documents/4ca11c2a-bf56-429d-bc74-0a4e9a9877ff/66e37577-1725-48ea-b22f-02f9c5e690d6.pdf';
+            log('\n=== Testing specific blood work document ===');
+            log(`URL: ${testUrl}`);
+            
+            await testDownloadDocument('test', testUrl, 'Silvio Cozzetto Blood Lab 05-28-2025.pdf');
+        }
+        
+        // Auto-load if patient ID is in URL
+        const urlParams = new URLSearchParams(window.location.search);
+        const patientIdParam = urlParams.get('patient_id');
+        if (patientIdParam) {
+            document.getElementById('patientId').value = patientIdParam;
+            testPatientDocuments();
+        }
+    </script>
+</body>
+</html>

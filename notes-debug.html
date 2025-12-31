@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Notes Debug</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 10px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .note {
+            background: #fffacd;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Notes Debug - Finding Your Notes</h1>
+    <div id="results"></div>
+
+    <script>
+        async function debugNotes() {
+            const results = document.getElementById('results');
+            
+            // Main database configuration
+            const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+            const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+            
+            const { createClient } = window.supabase;
+            const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+            
+            results.innerHTML = '<div class="section"><h2>Testing Main Database Connection...</h2></div>';
+            
+            // Test 1: Get ALL notes without any filters
+            try {
+                const { data: allNotes, error } = await supabase
+                    .from('notes')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                if (error) {
+                    results.innerHTML += `<div class="error">Error: ${error.message}</div>`;
+                } else {
+                    results.innerHTML += `<div class="success">✓ Found ${allNotes.length} total notes in database</div>`;
+                    
+                    // Group by user_id
+                    const userGroups = {};
+                    allNotes.forEach(note => {
+                        const userId = note.user_id || 'no-user-id';
+                        if (!userGroups[userId]) userGroups[userId] = [];
+                        userGroups[userId].push(note);
+                    });
+                    
+                    results.innerHTML += '<div class="section"><h3>Notes by User:</h3>';
+                    for (const [userId, notes] of Object.entries(userGroups)) {
+                        results.innerHTML += `<h4>User: ${userId} (${notes.length} notes)</h4>`;
+                        notes.forEach(note => {
+                            results.innerHTML += `<div class="note">
+                                <strong>ID:</strong> ${note.id}<br>
+                                <strong>Title:</strong> ${note.title || 'No title'}<br>
+                                <strong>Content:</strong> ${(note.content || '').substring(0, 100)}...<br>
+                                <strong>is_deleted:</strong> ${note.is_deleted}<br>
+                                <strong>Created:</strong> ${note.created_at}
+                            </div>`;
+                        });
+                    }
+                    results.innerHTML += '</div>';
+                }
+            } catch (error) {
+                results.innerHTML += `<div class="error">Exception: ${error.message}</div>`;
+            }
+            
+            // Test 2: Test specific queries
+            results.innerHTML += '<div class="section"><h3>Testing Specific Queries:</h3></div>';
+            
+            const queries = [
+                { user_id: 'admin', is_deleted: false },
+                { user_id: 'admin', is_deleted: null },
+                { user_id: 'admin' },
+                { user_id: 'test-user' },
+                { user_id: 'default-user' }
+            ];
+            
+            for (const query of queries) {
+                try {
+                    let q = supabase.from('notes').select('*');
+                    
+                    if (query.user_id) q = q.eq('user_id', query.user_id);
+                    if (query.is_deleted !== undefined) q = q.eq('is_deleted', query.is_deleted);
+                    
+                    const { data, error } = await q;
+                    
+                    results.innerHTML += `<div>Query: ${JSON.stringify(query)} = `;
+                    if (error) {
+                        results.innerHTML += `<span class="error">Error: ${error.message}</span></div>`;
+                    } else {
+                        results.innerHTML += `<span class="success">${data.length} notes found</span></div>`;
+                    }
+                } catch (e) {
+                    results.innerHTML += `<div class="error">Exception: ${e.message}</div>`;
+                }
+            }
+            
+            // Test 3: Check table schema
+            results.innerHTML += '<div class="section"><h3>Checking Table Schema:</h3></div>';
+            
+            try {
+                // Get one note to see its structure
+                const { data: sample } = await supabase
+                    .from('notes')
+                    .select('*')
+                    .limit(1);
+                
+                if (sample && sample.length > 0) {
+                    results.innerHTML += '<pre>' + JSON.stringify(sample[0], null, 2) + '</pre>';
+                }
+            } catch (e) {
+                results.innerHTML += `<div class="error">Could not get sample: ${e.message}</div>`;
+            }
+        }
+        
+        debugNotes();
+    </script>
+</body>
+</html>

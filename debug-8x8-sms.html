@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>8x8 SMS Debug Tool</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 2rem; }
+        .container { max-width: 800px; margin: 0 auto; }
+        button { background: #007bff; color: white; padding: 0.75rem 1.5rem; border: none; border-radius: 4px; cursor: pointer; margin: 0.5rem; }
+        button:hover { background: #0056b3; }
+        .result { margin-top: 1rem; padding: 1rem; border-radius: 4px; }
+        .success { background: #d4edda; border: 1px solid #c3e6cb; color: #155724; }
+        .error { background: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; }
+        .info { background: #d1ecf1; border: 1px solid #bee5eb; color: #0c5460; }
+        .warning { background: #fff3cd; border: 1px solid #ffeaa7; color: #856404; }
+        pre { background: #f8f9fa; padding: 1rem; border-radius: 4px; overflow-x: auto; font-size: 0.9rem; }
+        .highlight { background: #ffeb3b; padding: 0.2rem; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 8x8 SMS Debug Tool</h1>
+        <p>This tool will help diagnose why SMS messages aren't being delivered.</p>
+        
+        <div class="form-group">
+            <button onclick="checkAPIConfig()">1. Check API Configuration</button>
+            <button onclick="checkSenderNumber()">2. Verify Sender Number</button>
+            <button onclick="testSimpleSMS()">3. Test Basic SMS</button>
+            <button onclick="checkAccountStatus()">4. Check Account Status</button>
+            <button onclick="testCPaaS()" style="background: #28a745;">🚀 5. Test CPaaS Direct</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        async function checkAPIConfig() {
+            showResult('info', 'Checking API Configuration...', 'Loading...');
+            
+            try {
+                const response = await fetch('/.netlify/functions/test-8x8-api');
+                const data = await response.json();
+                
+                if (response.ok) {
+                    let analysis = '';
+                    
+                    // Analyze the configuration
+                    if (data.configuration) {
+                        const config = data.configuration;
+                        analysis += `<strong>Analysis:</strong><br>`;
+                        analysis += `• API Key: ${config.apiKeyPreview}<br>`;
+                        analysis += `• Sender: ${config.senderNumber}<br>`;
+                        analysis += `• Subaccount: ${config.subaccount}<br>`;
+                        
+                        if (data.diagnosis) {
+                            const diag = data.diagnosis;
+                            if (!diag.keysMatch) {
+                                analysis += `<br><span class="highlight">⚠️ API Key Mismatch Detected!</span><br>`;
+                                analysis += `Expected: ${diag.expectedKey}<br>`;
+                                analysis += `Current: ${config.fullApiKey}<br>`;
+                                analysis += `<strong>This might be why SMS isn't working.</strong><br>`;
+                            } else {
+                                analysis += `<br>✅ API Key matches expected value<br>`;
+                            }
+                        }
+                    }
+                    
+                    showResult('success', 'API Configuration Results', analysis + '<br><br><pre>' + JSON.stringify(data, null, 2) + '</pre>');
+                } else {
+                    showResult('error', 'Configuration Check Failed', JSON.stringify(data, null, 2));
+                }
+            } catch (error) {
+                showResult('error', 'Configuration Check Error', error.message);
+            }
+        }
+        
+        async function checkSenderNumber() {
+            showResult('info', 'Checking Sender Number Validity...', 'Analyzing...');
+            
+            const senderNumber = '+12487926570';
+            let analysis = '';
+            
+            analysis += `<strong>Sender Number Analysis:</strong><br>`;
+            analysis += `• Number: ${senderNumber}<br>`;
+            analysis += `• Format: ${senderNumber.startsWith('+1') ? '✅ Correct US format' : '❌ Invalid format'}<br>`;
+            analysis += `• Length: ${senderNumber.length} characters ${senderNumber.length === 12 ? '✅' : '❌'}<br>`;
+            
+            // Check if this is actually your Be Well number
+            analysis += `<br><strong>Questions to verify:</strong><br>`;
+            analysis += `• Is +12487926570 really your Be Well number?<br>`;
+            analysis += `• Is this number registered with 8x8 for SMS sending?<br>`;
+            analysis += `• Does 8x8 require sender number verification?<br>`;
+            
+            showResult('info', 'Sender Number Analysis', analysis);
+        }
+        
+        async function testSimpleSMS() {
+            showResult('info', 'Testing Basic SMS with Debug Info...', 'Sending...');
+            
+            try {
+                const response = await fetch('/.netlify/functions/sms-send', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        to: '2487222005',  // Your number
+                        message: 'DEBUG TEST: ' + new Date().toLocaleTimeString(),
+                        patient_id: 'debug-test-' + Date.now()
+                    })
+                });
+                
+                const data = await response.json();
+                
+                let analysis = '';
+                if (data.data && data.data.api_response) {
+                    const apiResp = data.data.api_response;
+                    analysis += `<strong>8x8 API Response Analysis:</strong><br>`;
+                    analysis += `• Status: ${apiResp.status?.code || 'Unknown'}<br>`;
+                    analysis += `• Description: ${apiResp.status?.description || 'No description'}<br>`;
+                    analysis += `• Destination: ${apiResp.destination}<br>`;
+                    analysis += `• Encoding: ${apiResp.encoding}<br>`;
+                    analysis += `• Message ID: ${apiResp.umid}<br>`;
+                    
+                    if (apiResp.status?.code === 'QUEUED') {
+                        analysis += `<br><span class="highlight">🤔 Message is QUEUED but not delivered</span><br>`;
+                        analysis += `<strong>Possible issues:</strong><br>`;
+                        analysis += `• Sender number not verified with 8x8<br>`;
+                        analysis += `• Account doesn't have SMS sending permissions<br>`;
+                        analysis += `• Wrong API endpoint or credentials<br>`;
+                        analysis += `• Destination number blocked or invalid<br>`;
+                    }
+                }
+                
+                if (response.ok && data.success) {
+                    showResult('warning', '⚠️ SMS Queued but Check Phone', analysis + '<br><br><pre>' + JSON.stringify(data, null, 2) + '</pre>');
+                } else {
+                    showResult('error', '❌ SMS Send Failed', analysis + '<br><br><pre>' + JSON.stringify(data, null, 2) + '</pre>');
+                }
+            } catch (error) {
+                showResult('error', 'SMS Test Error', error.message);
+            }
+        }
+        
+        async function checkAccountStatus() {
+            showResult('info', 'Account Status Recommendations', `
+                <strong>Steps to verify your 8x8 account:</strong><br><br>
+                
+                1. <strong>Login to 8x8 Admin Portal</strong><br>
+                   • Go to your 8x8 dashboard<br>
+                   • Check if SMS is enabled for your account<br><br>
+                
+                2. <strong>Verify Sender Number</strong><br>
+                   • Confirm +12487926570 is your actual number<br>
+                   • Check if it's registered for SMS sending<br>
+                   • Some carriers require sender verification<br><br>
+                
+                3. <strong>Check Account Permissions</strong><br>
+                   • Verify your 8x8 plan includes SMS<br>
+                   • Check if there are spending limits<br>
+                   • Confirm API access is enabled<br><br>
+                
+                4. <strong>Contact 8x8 Support</strong><br>
+                   • Show them the "QUEUED" status<br>
+                   • Ask why messages aren't being delivered<br>
+                   • Verify subaccount: BeWellLifeStyleCenters_7rR87_hq<br><br>
+                
+                5. <strong>Test with Different Number</strong><br>
+                   • Try sending to a different phone number<br>
+                   • Test if the issue is recipient-specific<br>
+            `);
+        }
+        
+        async function testCPaaS() {
+            showResult('info', 'Testing CPaaS Direct Endpoints...', 'Testing multiple CPaaS formats...');
+            
+            try {
+                const response = await fetch('/.netlify/functions/test-cpaas-direct', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    let analysis = '';
+                    
+                    if (data.results) {
+                        analysis += `<strong>CPaaS Endpoint Test Results:</strong><br><br>`;
+                        
+                        data.results.forEach((result, index) => {
+                            const icon = result.status === 'SUCCESS' ? '✅' : '❌';
+                            analysis += `${icon} <strong>${result.endpoint}</strong><br>`;
+                            analysis += `&nbsp;&nbsp;Status: ${result.statusCode}<br>`;
+                            
+                            if (result.status === 'SUCCESS') {
+                                analysis += `&nbsp;&nbsp;🎉 <span class="highlight">This endpoint works!</span><br>`;
+                                if (result.data) {
+                                    analysis += `&nbsp;&nbsp;Response: ${JSON.stringify(result.data)}<br>`;
+                                }
+                            } else {
+                                analysis += `&nbsp;&nbsp;Error: ${result.error || 'Unknown error'}<br>`;
+                            }
+                            analysis += `<br>`;
+                        });
+                        
+                        if (data.recommendation) {
+                            analysis += `<br><strong>Recommendation:</strong> ${data.recommendation}<br>`;
+                        }
+                    }
+                    
+                    const resultType = data.results?.some(r => r.status === 'SUCCESS') ? 'success' : 'warning';
+                    showResult(resultType, 'CPaaS Endpoint Test Results', analysis + '<br><pre>' + JSON.stringify(data, null, 2) + '</pre>');
+                } else {
+                    showResult('error', 'CPaaS Test Failed', JSON.stringify(data, null, 2));
+                }
+            } catch (error) {
+                showResult('error', 'CPaaS Test Error', error.message);
+            }
+        }
+        
+        function showResult(type, title, content = '') {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = `
+                <div class="result ${type}">
+                    <h3>${title}</h3>
+                    ${content}
+                    <small><br>Test performed at: ${new Date().toLocaleString()}</small>
+                </div>
+            `;
+        }
+    </script>
+</body>
+</html>

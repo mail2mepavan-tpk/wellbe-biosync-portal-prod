@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Reliable Sync System</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/reliable-sync-system.js"></script>
+    <style>
+        body { 
+            font-family: Arial; 
+            padding: 20px; 
+            max-width: 1200px; 
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button { 
+            padding: 10px 20px; 
+            margin: 5px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover { background: #45a049; }
+        .danger { background: #f44336; }
+        .danger:hover { background: #d32f2f; }
+        .info { background: #2196F3; }
+        .info:hover { background: #1976D2; }
+        #output { 
+            background: #f0f0f0; 
+            padding: 15px; 
+            margin: 15px 0;
+            border-radius: 4px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .status {
+            display: inline-block;
+            padding: 5px 10px;
+            border-radius: 4px;
+            margin: 5px;
+        }
+        .online { background: #4CAF50; color: white; }
+        .offline { background: #f44336; color: white; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th { background: #f4f4f4; }
+        .highlight { background: #fff3cd; }
+    </style>
+</head>
+<body>
+    <h1>🧪 Test Reliable Sync System</h1>
+    
+    <div class="section">
+        <h2>System Status</h2>
+        <p>Location: <strong id="location">Loading...</strong></p>
+        <p>Connection: <span id="connectionStatus" class="status">Checking...</span></p>
+        <p>Last Sync: <span id="lastSync">Never</span></p>
+    </div>
+    
+    <div class="section">
+        <h2>Test Operations</h2>
+        <button onclick="addTestPatient()">➕ Add Test Patient</button>
+        <button onclick="showCurrentPatients()">👥 Show Current Patients</button>
+        <button class="info" onclick="compareLocalVsCloud()">🔍 Compare Local vs Cloud</button>
+        <button class="danger" onclick="simulateOffline()">📵 Simulate Offline</button>
+        <button onclick="simulateOnline()">📶 Go Back Online</button>
+    </div>
+    
+    <div class="section">
+        <h2>Output</h2>
+        <div id="output">Ready for testing...</div>
+    </div>
+    
+    <div class="section">
+        <h2>Current Patients</h2>
+        <div id="patientsTable"></div>
+    </div>
+    
+    <script>
+        const output = document.getElementById('output');
+        let testCounter = 1;
+        
+        function log(msg, type = '') {
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = type === 'error' ? '❌ ' : type === 'success' ? '✅ ' : '📝 ';
+            output.textContent += `[${timestamp}] ${prefix}${msg}\n`;
+            output.scrollTop = output.scrollHeight;
+        }
+        
+        function updateConnectionStatus() {
+            const status = document.getElementById('connectionStatus');
+            if (navigator.onLine) {
+                status.textContent = 'Online';
+                status.className = 'status online';
+            } else {
+                status.textContent = 'Offline';
+                status.className = 'status offline';
+            }
+        }
+        
+        // Monitor sync events
+        window.addEventListener('patientsUpdated', (e) => {
+            log(`Sync event received for ${e.detail.location}`, 'success');
+            document.getElementById('lastSync').textContent = new Date().toLocaleTimeString();
+            showCurrentPatients();
+        });
+        
+        async function addTestPatient() {
+            const name = `TEST PATIENT ${testCounter++}`;
+            const patient = {
+                name: name,
+                phone: '555-0100',
+                firstVisit: Math.random() > 0.5 ? 'YES' : 'NO',
+                reason: 'Chiropractic',
+                comment: 'Added by sync test'
+            };
+            
+            log(`Adding patient: ${name}`);
+            
+            try {
+                await window.reliableSync.addPatient(patient);
+                log(`Patient ${name} added successfully`, 'success');
+            } catch (err) {
+                log(`Failed to add patient: ${err.message}`, 'error');
+            }
+        }
+        
+        async function showCurrentPatients() {
+            const patients = window.reliableSync.getFromLocalStorage();
+            const tableDiv = document.getElementById('patientsTable');
+            
+            if (patients.length === 0) {
+                tableDiv.innerHTML = '<p>No patients found</p>';
+                return;
+            }
+            
+            let html = `
+                <table>
+                    <tr>
+                        <th>Time</th>
+                        <th>Name</th>
+                        <th>Phone</th>
+                        <th>First Visit</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+            `;
+            
+            patients.forEach(p => {
+                const isTest = p.name.includes('TEST PATIENT');
+                html += `
+                    <tr class="${isTest ? 'highlight' : ''}">
+                        <td>${p.timeIn}</td>
+                        <td>${p.name}</td>
+                        <td>${p.phone}</td>
+                        <td style="color: ${p.firstVisit === 'YES' ? '#00ff00' : 'inherit'}">${p.firstVisit}</td>
+                        <td>${p.status}</td>
+                        <td>
+                            <button onclick="testDelete('${p.id}')" class="danger" style="padding: 5px 10px;">Delete</button>
+                        </td>
+                    </tr>
+                `;
+            });
+            
+            html += '</table>';
+            tableDiv.innerHTML = html;
+            
+            log(`Showing ${patients.length} patients from local storage`);
+        }
+        
+        async function testDelete(patientId) {
+            log(`Testing delete for patient ID: ${patientId}`);
+            await window.reliableSync.deletePatient(patientId);
+        }
+        
+        async function compareLocalVsCloud() {
+            log('Comparing local storage vs cloud...');
+            
+            try {
+                // Get local data
+                const localPatients = window.reliableSync.getFromLocalStorage();
+                log(`Local: ${localPatients.length} patients`);
+                
+                // Get cloud data
+                const today = new Date().toISOString().split('T')[0];
+                const { data: cloudPatients, error } = await window.reliableSync.supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', window.reliableSync.location)
+                    .eq('date_in', today)
+                    .is('deleted_at', null);
+                    
+                if (error) throw error;
+                
+                log(`Cloud: ${cloudPatients.length} patients`);
+                
+                // Find differences
+                const localIds = new Set(localPatients.map(p => p.id));
+                const cloudIds = new Set(cloudPatients.map(p => p.id));
+                
+                const onlyLocal = [...localIds].filter(id => !cloudIds.has(id));
+                const onlyCloud = [...cloudIds].filter(id => !localIds.has(id));
+                
+                if (onlyLocal.length > 0) {
+                    log(`Only in local: ${onlyLocal.join(', ')}`, 'error');
+                }
+                if (onlyCloud.length > 0) {
+                    log(`Only in cloud: ${onlyCloud.join(', ')}`, 'error');
+                }
+                if (onlyLocal.length === 0 && onlyCloud.length === 0) {
+                    log('✅ Local and cloud are in sync!', 'success');
+                }
+                
+            } catch (err) {
+                log(`Comparison error: ${err.message}`, 'error');
+            }
+        }
+        
+        function simulateOffline() {
+            // This doesn't actually disconnect the network, just simulates it
+            window.reliableSync.handleOffline();
+            updateConnectionStatus();
+            log('Simulated offline mode - operations will be queued');
+        }
+        
+        function simulateOnline() {
+            window.reliableSync.handleOnline();
+            updateConnectionStatus();
+            log('Back online - processing pending operations...');
+        }
+        
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', async () => {
+            // Wait for reliable sync to initialize
+            setTimeout(() => {
+                document.getElementById('location').textContent = window.reliableSync.location;
+                updateConnectionStatus();
+                showCurrentPatients();
+                log('Test page ready!', 'success');
+            }, 1000);
+        });
+        
+        // Update connection status
+        setInterval(updateConnectionStatus, 1000);
+    </script>
+</body>
+</html>

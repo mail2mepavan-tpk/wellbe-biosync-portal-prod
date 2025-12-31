@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug BioSync Issue</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f6fa;
+            padding: 2rem;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        .section {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        h1, h2, h3 {
+            color: #6B46C1;
+        }
+        
+        .test-results {
+            background: #f4f4f4;
+            padding: 1rem;
+            border-radius: 6px;
+            margin-top: 1rem;
+            font-family: monospace;
+            white-space: pre-wrap;
+        }
+        
+        .error { color: #dc3545; }
+        .success { color: #28a745; }
+        .warning { color: #ffc107; }
+        
+        .btn {
+            padding: 0.75rem 1.5rem;
+            background: #6B46C1;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            margin-right: 1rem;
+            margin-bottom: 1rem;
+        }
+        
+        .btn:hover {
+            background: #5936A1;
+        }
+        
+        .form-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 1rem;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        
+        .form-row:hover {
+            background: #f8f9fa;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        th, td {
+            text-align: left;
+            padding: 0.75rem;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Debug BioSync Issue</h1>
+    
+    <div class="section">
+        <h2>1️⃣ Test Unified Forms Handler</h2>
+        <p>This will call the unified forms handler to see what BioSync forms it returns:</p>
+        <button class="btn" onclick="testUnifiedHandler()">Test Unified Handler</button>
+        <div id="unifiedResults" class="test-results"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2️⃣ Check BioSync Reports Table</h2>
+        <p>This will directly query the biosync_reports table:</p>
+        <button class="btn" onclick="checkBiosyncReports()">Check BioSync Reports</button>
+        <div id="biosyncResults" class="test-results"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3️⃣ Test Specific Patient</h2>
+        <p>Enter a patient email to test their BioSync forms:</p>
+        <input type="email" id="patientEmail" placeholder="patient@example.com" style="padding: 0.5rem; margin-right: 1rem;">
+        <button class="btn" onclick="testPatientForms()">Test Patient Forms</button>
+        <div id="patientResults" class="test-results"></div>
+    </div>
+    
+    <div class="section">
+        <h2>4️⃣ BioSync Forms Comparison</h2>
+        <p>Compare forms from unified handler vs direct table query:</p>
+        <div id="comparisonResults"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function testUnifiedHandler() {
+            const resultsDiv = document.getElementById('unifiedResults');
+            resultsDiv.textContent = 'Testing unified handler...\n\n';
+            
+            try {
+                const response = await fetch('/.netlify/functions/patient-forms-list-unified', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        form_type: 'biosync',
+                        limit: 10
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const result = await response.json();
+                
+                resultsDiv.innerHTML = `<span class="success">✅ Unified handler returned ${result.forms?.length || 0} BioSync forms</span>\n\n`;
+                
+                if (result.forms && result.forms.length > 0) {
+                    resultsDiv.innerHTML += '<strong>BioSync Forms from Unified Handler:</strong>\n';
+                    result.forms.forEach((form, idx) => {
+                        resultsDiv.innerHTML += `\n${idx + 1}. ${form.patient_name || 'Unknown'}
+   ID: ${form.id}
+   Type: ${form.form_type}
+   Source Table: ${form.source_table}
+   Submitted: ${new Date(form.submitted_at).toLocaleString()}
+   View URL: /staff/view-biosync-report.html?id=${form.id}\n`;
+                    });
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<span class="error">❌ Error: ${error.message}</span>`;
+            }
+        }
+        
+        async function checkBiosyncReports() {
+            const resultsDiv = document.getElementById('biosyncResults');
+            resultsDiv.textContent = 'Checking biosync_reports table...\n\n';
+            
+            try {
+                const { data, error, count } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*', { count: 'exact' })
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                resultsDiv.innerHTML = `<span class="success">✅ Direct query returned ${count} total BioSync reports</span>\n\n`;
+                
+                if (data && data.length > 0) {
+                    resultsDiv.innerHTML += '<strong>BioSync Reports (Direct Query):</strong>\n';
+                    data.forEach((report, idx) => {
+                        resultsDiv.innerHTML += `\n${idx + 1}. ${report.patient_name || 'Unknown'}
+   ID: ${report.id}
+   Patient ID: ${report.patient_id}
+   Status: ${report.report_status}
+   Created: ${new Date(report.created_at).toLocaleString()}
+   Has HTML: ${report.report_html ? 'Yes' : 'No'}
+   Has URL: ${report.report_url ? 'Yes' : 'No'}\n`;
+                    });
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<span class="error">❌ Error: ${error.message}</span>`;
+            }
+        }
+        
+        async function testPatientForms() {
+            const email = document.getElementById('patientEmail').value;
+            const resultsDiv = document.getElementById('patientResults');
+            
+            if (!email) {
+                resultsDiv.innerHTML = '<span class="warning">Please enter a patient email</span>';
+                return;
+            }
+            
+            resultsDiv.textContent = `Testing forms for ${email}...\n\n`;
+            
+            try {
+                // First, find the patient
+                const { data: patientData, error: patientError } = await supabaseClient
+                    .from('master_patients')
+                    .select('id, first_name, last_name')
+                    .eq('email', email.toLowerCase())
+                    .single();
+                
+                if (patientError || !patientData) {
+                    resultsDiv.innerHTML += `<span class="warning">⚠️ Patient not found in master_patients table</span>\n`;
+                } else {
+                    resultsDiv.innerHTML += `<span class="success">✅ Found patient: ${patientData.first_name} ${patientData.last_name} (ID: ${patientData.id})</span>\n\n`;
+                    
+                    // Test unified handler for this patient
+                    const response = await fetch('/.netlify/functions/patient-forms-list-unified', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            patient_id: patientData.id,
+                            limit: 50
+                        })
+                    });
+                    
+                    const result = await response.json();
+                    
+                    if (result.forms && result.forms.length > 0) {
+                        resultsDiv.innerHTML += `<strong>Forms found via unified handler: ${result.forms.length}</strong>\n`;
+                        
+                        // Group by form type
+                        const formsByType = {};
+                        result.forms.forEach(form => {
+                            if (!formsByType[form.form_type]) {
+                                formsByType[form.form_type] = [];
+                            }
+                            formsByType[form.form_type].push(form);
+                        });
+                        
+                        Object.entries(formsByType).forEach(([type, forms]) => {
+                            resultsDiv.innerHTML += `\n${type}: ${forms.length} form(s)\n`;
+                            forms.forEach(form => {
+                                resultsDiv.innerHTML += `  - ${form.form_name} (${new Date(form.submitted_at).toLocaleDateString()}) [${form.source_table}]\n`;
+                            });
+                        });
+                    } else {
+                        resultsDiv.innerHTML += '<span class="warning">No forms found for this patient</span>\n';
+                    }
+                }
+                
+                // Also check biosync_reports directly
+                const { data: biosyncData, error: biosyncError } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*')
+                    .or(`patient_email.eq.${email.toLowerCase()},email.eq.${email.toLowerCase()}`);
+                
+                if (biosyncData && biosyncData.length > 0) {
+                    resultsDiv.innerHTML += `\n<strong>Direct BioSync reports for this email: ${biosyncData.length}</strong>\n`;
+                    biosyncData.forEach(report => {
+                        resultsDiv.innerHTML += `  - ${report.patient_name} (${new Date(report.created_at).toLocaleDateString()}) ID: ${report.id}\n`;
+                    });
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML += `<span class="error">❌ Error: ${error.message}</span>`;
+            }
+        }
+        
+        // Auto-run comparison on load
+        async function runComparison() {
+            const comparisonDiv = document.getElementById('comparisonResults');
+            
+            try {
+                // Get forms from unified handler
+                const unifiedResponse = await fetch('/.netlify/functions/patient-forms-list-unified', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ form_type: 'biosync', limit: 100 })
+                });
+                const unifiedResult = await unifiedResponse.json();
+                
+                // Get forms directly from biosync_reports
+                const { data: directData } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(100);
+                
+                let html = '<table><thead><tr><th>Patient Name</th><th>Unified Handler</th><th>Direct Query</th><th>Match?</th></tr></thead><tbody>';
+                
+                // Create a map of direct data by ID
+                const directMap = {};
+                directData?.forEach(report => {
+                    directMap[report.id] = report;
+                });
+                
+                // Check each unified form
+                unifiedResult.forms?.forEach(form => {
+                    const directMatch = directMap[form.id];
+                    const matchStatus = directMatch ? '✅ Yes' : '❌ No';
+                    
+                    html += `<tr>
+                        <td>${form.patient_name}</td>
+                        <td>ID: ${form.id}<br>Type: ${form.form_type}</td>
+                        <td>${directMatch ? `ID: ${directMatch.id}<br>Status: ${directMatch.report_status}` : 'Not found'}</td>
+                        <td>${matchStatus}</td>
+                    </tr>`;
+                });
+                
+                html += '</tbody></table>';
+                
+                comparisonDiv.innerHTML = html;
+                
+                // Show thank you emails that were sent
+                const thankYouEmails = unifiedResult.forms?.filter(f => f.email && f.form_type === 'biosync');
+                if (thankYouEmails?.length > 0) {
+                    comparisonDiv.innerHTML += `<div style="margin-top: 2rem; padding: 1rem; background: #e8f4fd; border-radius: 6px;">
+                        <h3>📧 Thank You Emails Sent</h3>
+                        <p>These patients should have received thank you emails:</p>
+                        <ul>
+                            ${thankYouEmails.map(f => `<li>${f.patient_name} (${f.email})</li>`).join('')}
+                        </ul>
+                    </div>`;
+                }
+                
+            } catch (error) {
+                comparisonDiv.innerHTML = `<div class="error">Error running comparison: ${error.message}</div>`;
+            }
+        }
+        
+        // Run comparison on page load
+        document.addEventListener('DOMContentLoaded', () => {
+            runComparison();
+        });
+    </script>
+</body>
+</html>

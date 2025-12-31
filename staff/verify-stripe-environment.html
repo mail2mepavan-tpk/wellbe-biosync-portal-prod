@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Stripe Environment - Be Well</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+
+        .test-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+        }
+
+        .test-section h2 {
+            margin-top: 0;
+            color: #667eea;
+        }
+
+        pre {
+            background: #2d3748;
+            color: #e2e8f0;
+            padding: 15px;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-size: 14px;
+            white-space: pre-wrap;
+        }
+
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+
+        button:hover {
+            background: #5a67d8;
+        }
+
+        .status {
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+
+        .status.loading {
+            background: #e0e7ff;
+            color: #4c51bf;
+        }
+
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .status.warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+
+        .mode-test {
+            color: #dc3545;
+            font-weight: bold;
+        }
+
+        .mode-live {
+            color: #28a745;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1><i class="fas fa-microscope"></i> Stripe Environment Verification</h1>
+
+        <div class="test-section">
+            <h2>1. Create Test Payment Intent</h2>
+            <button onclick="createTestPaymentIntent()">Create Payment Intent ($1.00)</button>
+            <div id="pi-status" class="status loading" style="display: none;">Testing...</div>
+            <div id="pi-result"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>2. Frontend Key Test</h2>
+            <button onclick="testFrontendKey()">Test Frontend Key</button>
+            <div id="frontend-status" class="status loading" style="display: none;">Testing...</div>
+            <div id="frontend-result"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>3. Backend Configuration Check</h2>
+            <button onclick="checkBackendConfig()">Check Backend Config</button>
+            <div id="backend-status" class="status loading" style="display: none;">Testing...</div>
+            <pre id="backend-result" style="display: none;"></pre>
+        </div>
+
+        <div class="test-section">
+            <h2>4. Analysis & Recommendations</h2>
+            <div id="analysis"></div>
+        </div>
+    </div>
+
+    <script src="https://js.stripe.com/v3/"></script>
+    <script>
+        let testPaymentIntent = null;
+
+        async function createTestPaymentIntent() {
+            const statusEl = document.getElementById('pi-status');
+            const resultEl = document.getElementById('pi-result');
+            
+            statusEl.style.display = 'block';
+            statusEl.className = 'status loading';
+            statusEl.textContent = 'Creating payment intent...';
+            resultEl.innerHTML = '';
+
+            try {
+                const response = await fetch('/.netlify/functions/cafe-pos-payment-intent', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        order_id: 'env-test-' + Date.now(),
+                        amount_cents: 100,
+                        customer_name: 'Environment Test',
+                        metadata: { 
+                            test: true,
+                            purpose: 'environment_verification'
+                        }
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (response.ok && data.success) {
+                    testPaymentIntent = data.payment;
+                    statusEl.className = 'status success';
+                    statusEl.textContent = 'Payment intent created successfully';
+                    
+                    // Analyze the payment intent
+                    const piId = data.payment.payment_intent_id;
+                    const isTestMode = piId.includes('_test_');
+                    const accountId = piId.split('_')[1];
+                    
+                    resultEl.innerHTML = `
+                        <table>
+                            <tr>
+                                <th>Payment Intent ID</th>
+                                <td><code>${piId}</code></td>
+                            </tr>
+                            <tr>
+                                <th>Mode</th>
+                                <td class="${isTestMode ? 'mode-test' : 'mode-live'}">${isTestMode ? 'TEST' : 'LIVE'}</td>
+                            </tr>
+                            <tr>
+                                <th>Account ID</th>
+                                <td><code>${accountId}</code></td>
+                            </tr>
+                            <tr>
+                                <th>Amount</th>
+                                <td>$${(data.payment.amount / 100).toFixed(2)}</td>
+                            </tr>
+                            <tr>
+                                <th>Status</th>
+                                <td>${data.payment.status}</td>
+                            </tr>
+                        </table>
+                    `;
+                    
+                    analyzeResults();
+                } else {
+                    statusEl.className = 'status error';
+                    statusEl.textContent = 'Failed to create payment intent';
+                    resultEl.innerHTML = `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+                
+            } catch (error) {
+                statusEl.className = 'status error';
+                statusEl.textContent = 'Error: ' + error.message;
+            }
+        }
+
+        async function testFrontendKey() {
+            const statusEl = document.getElementById('frontend-status');
+            const resultEl = document.getElementById('frontend-result');
+            
+            if (!testPaymentIntent) {
+                statusEl.style.display = 'block';
+                statusEl.className = 'status warning';
+                statusEl.textContent = 'Please create a payment intent first';
+                return;
+            }
+            
+            statusEl.style.display = 'block';
+            statusEl.className = 'status loading';
+            statusEl.textContent = 'Testing frontend key with payment intent...';
+            resultEl.innerHTML = '';
+
+            try {
+                // Test with the main account key
+                const mainKey = 'pk_live_51JFk2OLeFHoi9neBTLR6uDHCFKQhj8izByCvifayl1SJuTkrnpMOvukln7e1ZVP36EPBwAq2FVUxuEJuLbod9JMM00EOkZEkO5';
+                const stripe = Stripe(mainKey);
+                
+                // Try to create elements with the client secret
+                const elements = stripe.elements({
+                    clientSecret: testPaymentIntent.client_secret
+                });
+                
+                // Create a test div
+                const testDiv = document.createElement('div');
+                testDiv.id = 'test-payment-element';
+                testDiv.style.display = 'none';
+                document.body.appendChild(testDiv);
+                
+                // Try to mount a payment element
+                const paymentElement = elements.create('payment');
+                
+                await new Promise((resolve, reject) => {
+                    paymentElement.on('ready', () => {
+                        statusEl.className = 'status success';
+                        statusEl.textContent = 'Frontend key works with payment intent!';
+                        resultEl.innerHTML = `
+                            <div class="status success">
+                                ✅ The frontend key successfully initialized with the payment intent.<br>
+                                This means the keys are properly matched.
+                            </div>
+                        `;
+                        resolve();
+                    });
+                    
+                    paymentElement.on('loaderror', (event) => {
+                        statusEl.className = 'status error';
+                        statusEl.textContent = 'Frontend key mismatch detected';
+                        resultEl.innerHTML = `
+                            <div class="status error">
+                                ❌ API Key Mismatch<br>
+                                Error: ${event.error.message}<br>
+                                <br>
+                                This means the payment intent was created with a different Stripe account than the frontend is using.
+                            </div>
+                        `;
+                        reject(event.error);
+                    });
+                    
+                    paymentElement.mount(testDiv);
+                });
+                
+                // Clean up
+                paymentElement.destroy();
+                document.body.removeChild(testDiv);
+                
+            } catch (error) {
+                console.error('Frontend key test error:', error);
+            }
+        }
+
+        async function checkBackendConfig() {
+            const statusEl = document.getElementById('backend-status');
+            const resultEl = document.getElementById('backend-result');
+            
+            statusEl.style.display = 'block';
+            statusEl.className = 'status loading';
+            statusEl.textContent = 'Checking backend configuration...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/test-stripe-config');
+                const data = await response.json();
+                
+                statusEl.className = 'status success';
+                statusEl.textContent = 'Backend configuration retrieved';
+                
+                resultEl.style.display = 'block';
+                resultEl.textContent = JSON.stringify(data, null, 2);
+                
+            } catch (error) {
+                statusEl.className = 'status error';
+                statusEl.textContent = 'Error: ' + error.message;
+            }
+        }
+
+        function analyzeResults() {
+            const analysisEl = document.getElementById('analysis');
+            
+            if (testPaymentIntent) {
+                const piId = testPaymentIntent.payment_intent_id;
+                const isTestMode = piId.includes('_test_');
+                
+                let analysis = '<h3>Environment Analysis:</h3>';
+                
+                if (isTestMode) {
+                    analysis += `
+                        <div class="status warning">
+                            <h4>⚠️ Backend is in TEST Mode</h4>
+                            <p>The backend is creating TEST payment intents, but the frontend is using LIVE keys.</p>
+                            <p><strong>Solution:</strong> Update the Netlify environment variable <code>STRIPE_SECRET_KEY</code> to use the LIVE secret key.</p>
+                        </div>
+                    `;
+                } else {
+                    analysis += `
+                        <div class="status success">
+                            <h4>✅ Backend is in LIVE Mode</h4>
+                            <p>The backend is correctly creating LIVE payment intents.</p>
+                        </div>
+                    `;
+                    
+                    // Check if it's the right account
+                    const accountId = piId.split('_')[1];
+                    if (accountId.startsWith('3S')) {
+                        analysis += `
+                            <div class="status success">
+                                <h4>✅ Correct Stripe Account</h4>
+                                <p>Payment intents are being created with the main Be Well account.</p>
+                            </div>
+                        `;
+                    }
+                }
+                
+                analysisEl.innerHTML = analysis;
+            }
+        }
+
+        // Auto-run tests
+        window.addEventListener('DOMContentLoaded', () => {
+            setTimeout(() => createTestPaymentIntent(), 500);
+        });
+    </script>
+</body>
+</html>

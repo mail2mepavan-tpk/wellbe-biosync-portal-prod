@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Appointment Creation Flow</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow: auto;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 10px 0;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Appointment Creation Flow</h1>
+    
+    <div class="section">
+        <h2>Test Manual Appointment Creation</h2>
+        <button onclick="createTestAppointment()">Create Test Appointment</button>
+        <div id="creationResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>Check Existing Appointments</h2>
+        <button onclick="checkAppointments()">Check All Appointments</button>
+        <div id="appointmentsList"></div>
+    </div>
+
+    <div class="section">
+        <h2>Check Approval Queue</h2>
+        <button onclick="checkApprovalQueue()">Check Queue</button>
+        <div id="queueResult"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function createTestAppointment() {
+            const resultDiv = document.getElementById('creationResult');
+            resultDiv.innerHTML = '<p>Creating test appointment...</p>';
+            
+            try {
+                const testAppointment = {
+                    id: crypto.randomUUID(),
+                    patient_id: crypto.randomUUID(),
+                    master_patient_id: crypto.randomUUID(),
+                    start_time: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), // Tomorrow
+                    end_time: new Date(Date.now() + 24 * 60 * 60 * 1000 + 60 * 60 * 1000).toISOString(), // 1 hour later
+                    location: 'Birmingham',
+                    service_key: 'test-service',
+                    service_name: 'Test Service',
+                    service_id: 'test-001',
+                    service_price: 10000, // $100.00 in cents
+                    service_duration: '60 minutes',
+                    provider: 'Test Provider',
+                    notes: 'Test appointment created for debugging',
+                    status: 'pending_payment', // This is what the complete-booking-after-payment.js uses
+                    patient_name: 'Test Patient',
+                    appointment_date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                    appointment_time: '14:00',
+                    appointment_id: `BW-TEST-${Date.now()}`,
+                    first_visit: 'yes',
+                    first_name: 'Test',
+                    last_name: 'Patient',
+                    email: 'test@example.com',
+                    phone: '555-0123',
+                    balance_due: 0,
+                    amount_paid: 10000, // $100.00 in cents
+                    payment_status: 'authorized',
+                    payment_method: 'card',
+                    meta: {
+                        stripe_session_id: 'cs_test_' + Math.random().toString(36).substring(7),
+                        payment_intent_id: 'pi_test_' + Math.random().toString(36).substring(7),
+                        booking_source: 'test'
+                    },
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString()
+                };
+
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .insert(testAppointment)
+                    .select()
+                    .single();
+
+                if (error) {
+                    resultDiv.innerHTML = `<p class="error">Error creating appointment: ${error.message}</p><pre>${JSON.stringify(error, null, 2)}</pre>`;
+                } else {
+                    resultDiv.innerHTML = `<p class="success">Appointment created successfully!</p><pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+            } catch (err) {
+                resultDiv.innerHTML = `<p class="error">Exception: ${err.message}</p>`;
+            }
+        }
+
+        async function checkAppointments() {
+            const resultDiv = document.getElementById('appointmentsList');
+            resultDiv.innerHTML = '<p>Loading appointments...</p>';
+            
+            try {
+                // Get all appointments
+                const { data: allAppointments, error: allError } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                // Get pending appointments
+                const { data: pendingAppointments, error: pendingError } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .in('status', ['pending_approval', 'pending_payment'])
+                    .order('created_at', { ascending: false });
+
+                let html = '<h3>Recent Appointments (All Statuses):</h3>';
+                if (allError) {
+                    html += `<p class="error">Error: ${allError.message}</p>`;
+                } else {
+                    html += `<p>Found ${allAppointments?.length || 0} appointments</p>`;
+                    html += `<pre>${JSON.stringify(allAppointments, null, 2)}</pre>`;
+                }
+
+                html += '<h3>Pending Approval/Payment Appointments:</h3>';
+                if (pendingError) {
+                    html += `<p class="error">Error: ${pendingError.message}</p>`;
+                } else {
+                    html += `<p>Found ${pendingAppointments?.length || 0} pending appointments</p>`;
+                    html += `<pre>${JSON.stringify(pendingAppointments, null, 2)}</pre>`;
+                }
+
+                resultDiv.innerHTML = html;
+            } catch (err) {
+                resultDiv.innerHTML = `<p class="error">Exception: ${err.message}</p>`;
+            }
+        }
+
+        async function checkApprovalQueue() {
+            const resultDiv = document.getElementById('queueResult');
+            resultDiv.innerHTML = '<p>Checking approval queue query...</p>';
+            
+            try {
+                // This is the exact query from appointment-approval-queue.html
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .in('status', ['pending_approval', 'pending_payment'])
+                    .order('created_at', { ascending: true });
+
+                let html = '<h3>Approval Queue Query Results:</h3>';
+                if (error) {
+                    html += `<p class="error">Error: ${error.message}</p><pre>${JSON.stringify(error, null, 2)}</pre>`;
+                } else {
+                    html += `<p>Found ${appointments?.length || 0} appointments in queue</p>`;
+                    
+                    if (appointments && appointments.length > 0) {
+                        html += '<h4>Appointments:</h4>';
+                        appointments.forEach((appt, idx) => {
+                            html += `<div style="border: 1px solid #ccc; padding: 10px; margin: 10px 0;">
+                                <strong>${idx + 1}. ${appt.patient_name || 'Unknown'}</strong><br>
+                                Status: ${appt.status}<br>
+                                Service: ${appt.service_name}<br>
+                                Location: ${appt.location}<br>
+                                Created: ${appt.created_at}<br>
+                                ID: ${appt.id}
+                            </div>`;
+                        });
+                        html += '<h4>Raw Data:</h4>';
+                        html += `<pre>${JSON.stringify(appointments, null, 2)}</pre>`;
+                    }
+                }
+
+                // Also check for any RLS policies
+                html += '<h3>Testing Direct Query (No RLS):</h3>';
+                const response = await fetch('/.netlify/functions/debug-appointments', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'checkPending' })
+                });
+                
+                if (response.ok) {
+                    const serverData = await response.json();
+                    html += `<pre>${JSON.stringify(serverData, null, 2)}</pre>`;
+                } else {
+                    html += '<p>Note: Server-side debug function not available</p>';
+                }
+
+                resultDiv.innerHTML = html;
+            } catch (err) {
+                resultDiv.innerHTML = `<p class="error">Exception: ${err.message}</p>`;
+            }
+        }
+
+        // Auto-check on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkAppointments();
+            checkApprovalQueue();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Force Remove TES</title>
+</head>
+<body>
+    <h1>Force Remove TES from Dashboard</h1>
+    <button onclick="forceRemoveTES()" style="padding: 20px; font-size: 18px; background: #f44336; color: white; border: none; border-radius: 5px;">FORCE REMOVE TES</button>
+    <div id="status" style="margin-top: 20px; font-family: monospace; white-space: pre-wrap;"></div>
+
+    <script>
+        function forceRemoveTES() {
+            const status = document.getElementById('status');
+            status.innerHTML = '🔥 FORCE REMOVING TES...\n\n';
+            
+            const tesId = '1754508846866';
+            let totalRemoved = 0;
+            
+            // 1. Remove from allCheckins (primary source)
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const originalLength = allCheckins.length;
+            const filteredCheckins = allCheckins.filter(p => {
+                const idMatch = String(p.id) === tesId;
+                const nameMatch = p.name && p.name.toLowerCase() === 'tes';
+                return !idMatch && !nameMatch;
+            });
+            
+            if (filteredCheckins.length < originalLength) {
+                localStorage.setItem('allCheckins', JSON.stringify(filteredCheckins));
+                const removed = originalLength - filteredCheckins.length;
+                totalRemoved += removed;
+                status.innerHTML += `✅ Removed ${removed} TES from allCheckins (main source)\n`;
+            }
+            
+            // 2. Remove from location-specific keys
+            const locations = ['Birmingham', 'Berkley', 'UWM'];
+            const today = new Date().toISOString().split('T')[0];
+            
+            locations.forEach(loc => {
+                // patientCheckins_[location]
+                const locKey = `patientCheckins_${loc}`;
+                const locData = localStorage.getItem(locKey);
+                if (locData) {
+                    const patients = JSON.parse(locData);
+                    const filtered = patients.filter(p => String(p.id) !== tesId && p.name !== 'TES');
+                    if (filtered.length < patients.length) {
+                        localStorage.setItem(locKey, JSON.stringify(filtered));
+                        totalRemoved += patients.length - filtered.length;
+                        status.innerHTML += `✅ Removed TES from ${locKey}\n`;
+                    }
+                }
+                
+                // checkins_[location]_[date]
+                const dateKey = `checkins_${loc}_${today}`;
+                const dateData = localStorage.getItem(dateKey);
+                if (dateData) {
+                    const patients = JSON.parse(dateData);
+                    const filtered = patients.filter(p => String(p.id) !== tesId && p.name !== 'TES');
+                    if (filtered.length < patients.length) {
+                        localStorage.setItem(dateKey, JSON.stringify(filtered));
+                        totalRemoved += patients.length - filtered.length;
+                        status.innerHTML += `✅ Removed TES from ${dateKey}\n`;
+                    }
+                }
+            });
+            
+            // 3. Remove from any sort backup keys
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith('sort_backup_')) {
+                    const data = localStorage.getItem(key);
+                    try {
+                        const patients = JSON.parse(data);
+                        const filtered = patients.filter(p => String(p.id) !== tesId && p.name !== 'TES');
+                        if (filtered.length < patients.length) {
+                            localStorage.setItem(key, JSON.stringify(filtered));
+                            totalRemoved += patients.length - filtered.length;
+                            status.innerHTML += `✅ Removed TES from ${key}\n`;
+                        }
+                    } catch (e) {}
+                }
+            }
+            
+            // 4. Ensure TES is in ALL deleted lists
+            status.innerHTML += '\n📝 Adding TES to ALL deletion lists...\n';
+            
+            // deletedPatients
+            let deletedPatients = JSON.parse(localStorage.getItem('deletedPatients') || '[]');
+            if (!deletedPatients.includes(tesId)) {
+                deletedPatients.push(tesId);
+                localStorage.setItem('deletedPatients', JSON.stringify(deletedPatients));
+                status.innerHTML += '✅ Added to deletedPatients\n';
+            }
+            
+            // deletedToday
+            let deletedToday = JSON.parse(localStorage.getItem('deletedToday') || '[]');
+            if (!deletedToday.includes(tesId)) {
+                deletedToday.push(tesId);
+                localStorage.setItem('deletedToday', JSON.stringify(deletedToday));
+                status.innerHTML += '✅ Added to deletedToday\n';
+            }
+            
+            // deleted_today (alternate key)
+            let deleted_today = JSON.parse(localStorage.getItem('deleted_today') || '[]');
+            if (!deleted_today.includes(tesId)) {
+                deleted_today.push(tesId);
+                localStorage.setItem('deleted_today', JSON.stringify(deleted_today));
+                status.innerHTML += '✅ Added to deleted_today\n';
+            }
+            
+            // 5. Force refresh flag
+            localStorage.setItem('forceRefresh', 'true');
+            localStorage.setItem('lastTESRemoval', new Date().toISOString());
+            
+            status.innerHTML += `\n🎉 FORCE REMOVAL COMPLETE!\n`;
+            status.innerHTML += `Total TES records removed: ${totalRemoved}\n\n`;
+            
+            // Verify removal
+            status.innerHTML += '🔍 Verifying removal...\n';
+            const verifyAllCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const stillHasTES = verifyAllCheckins.some(p => 
+                String(p.id) === tesId || p.name === 'TES'
+            );
+            
+            if (stillHasTES) {
+                status.innerHTML += '❌ WARNING: TES still found in allCheckins!\n';
+            } else {
+                status.innerHTML += '✅ VERIFIED: TES completely removed from allCheckins\n';
+                status.innerHTML += `✅ allCheckins now has ${verifyAllCheckins.length} patients (was ${originalLength})\n`;
+            }
+            
+            status.innerHTML += '\n🔄 Now refresh the dashboard to see changes!\n';
+            status.innerHTML += '\nIf TES still appears after refresh:\n';
+            status.innerHTML += '1. Clear browser cache (Ctrl+Shift+R or Cmd+Shift+R)\n';
+            status.innerHTML += '2. Close all dashboard tabs\n';
+            status.innerHTML += '3. Open dashboard in new tab\n';
+        }
+    </script>
+</body>
+</html>

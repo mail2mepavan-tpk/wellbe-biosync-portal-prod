@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Café Catalog API</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        .results {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+        }
+        .item {
+            margin: 20px 0;
+            padding: 15px;
+            background: white;
+            border: 1px solid #e9ecef;
+            border-radius: 5px;
+        }
+        .item h3 {
+            margin: 0 0 10px 0;
+            color: #495057;
+        }
+        .modifier-groups {
+            margin-top: 10px;
+            padding: 10px;
+            background: #e8f4f8;
+            border-radius: 5px;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .error {
+            color: #dc3545;
+            background: #f8d7da;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            color: #155724;
+            background: #d4edda;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        select {
+            padding: 8px;
+            font-size: 16px;
+            border-radius: 5px;
+            border: 1px solid #ced4da;
+            margin: 0 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Café Catalog API</h1>
+        
+        <div>
+            <label>Location:
+                <select id="location">
+                    <option value="Birmingham">Birmingham</option>
+                    <option value="Berkley">Berkley</option>
+                    <option value="UWM">UWM</option>
+                </select>
+            </label>
+            <button onclick="fetchCatalog()">Fetch Catalog</button>
+            <button onclick="findAcaiBowl()">Find Açaí Bowl</button>
+        </div>
+
+        <div id="results" class="results"></div>
+    </div>
+
+    <script>
+        let catalogData = null;
+
+        async function fetchCatalog() {
+            const location = document.getElementById('location').value;
+            const resultsDiv = document.getElementById('results');
+            
+            resultsDiv.innerHTML = '<p>Fetching catalog...</p>';
+            
+            try {
+                const response = await fetch(`/.netlify/functions/cafe-catalog?location=${location}`);
+                const data = await response.json();
+                
+                if (!response.ok) {
+                    throw new Error(data.error || 'Failed to fetch catalog');
+                }
+                
+                catalogData = data;
+                
+                resultsDiv.innerHTML = `
+                    <div class="success">
+                        <strong>✅ Catalog loaded successfully!</strong><br>
+                        Categories: ${data.categories.length}<br>
+                        Items: ${data.items.length}
+                    </div>
+                    <h3>First 5 Items:</h3>
+                `;
+                
+                // Show first 5 items
+                data.items.slice(0, 5).forEach(item => {
+                    const hasModifierGroups = item.modifier_groups && Object.keys(item.modifier_groups).length > 0;
+                    
+                    resultsDiv.innerHTML += `
+                        <div class="item">
+                            <h3>${item.name} (${item.sku})</h3>
+                            <p>Price: $${(item.price_cents / 100).toFixed(2)}</p>
+                            <p>Has Modifier Groups: ${hasModifierGroups ? 'YES (' + Object.keys(item.modifier_groups).length + ' groups)' : 'NO'}</p>
+                            <p>Add-ons: ${item.add_ons?.length || 0}</p>
+                            <p>Extras: ${item.extras?.length || 0}</p>
+                            ${hasModifierGroups ? `
+                                <div class="modifier-groups">
+                                    <strong>Modifier Groups:</strong>
+                                    <pre>${JSON.stringify(Object.keys(item.modifier_groups), null, 2)}</pre>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                });
+                
+                resultsDiv.innerHTML += `
+                    <h3>Full Catalog Data:</h3>
+                    <pre>${JSON.stringify(data, null, 2)}</pre>
+                `;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        function findAcaiBowl() {
+            if (!catalogData) {
+                alert('Please fetch catalog first');
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            const acaiBowl = catalogData.items.find(item => 
+                item.name.toLowerCase().includes('acai') || 
+                item.sku.toLowerCase().includes('acai')
+            );
+            
+            if (acaiBowl) {
+                resultsDiv.innerHTML = `
+                    <h2>Found Açaí Bowl:</h2>
+                    <div class="item">
+                        <h3>${acaiBowl.name} (${acaiBowl.sku})</h3>
+                        <p>ID: ${acaiBowl.id}</p>
+                        <p>Price: $${(acaiBowl.price_cents / 100).toFixed(2)}</p>
+                        <p>Has Modifier Groups: ${acaiBowl.modifier_groups && Object.keys(acaiBowl.modifier_groups).length > 0 ? 'YES' : 'NO'}</p>
+                        
+                        <h4>Full Item Data:</h4>
+                        <pre>${JSON.stringify(acaiBowl, null, 2)}</pre>
+                        
+                        ${acaiBowl.modifier_groups ? `
+                            <h4>Modifier Groups Detail:</h4>
+                            <pre>${JSON.stringify(acaiBowl.modifier_groups, null, 2)}</pre>
+                        ` : '<p class="error">No modifier_groups property found!</p>'}
+                    </div>
+                `;
+            } else {
+                resultsDiv.innerHTML = '<div class="error">Açaí Bowl not found in catalog!</div>';
+            }
+        }
+    </script>
+</body>
+</html>

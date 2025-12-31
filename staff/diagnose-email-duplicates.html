@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Email Duplicates Diagnostic Tool</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .description {
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .search-box {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 30px;
+        }
+        input[type="email"] {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        button {
+            padding: 10px 20px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .results {
+            margin-top: 20px;
+        }
+        .result-item {
+            background: #f9f9f9;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            border: 1px solid #eee;
+        }
+        .email-match {
+            font-weight: bold;
+            color: #2196F3;
+        }
+        .partial-match {
+            color: #ff9800;
+        }
+        .no-results {
+            color: #999;
+            text-align: center;
+            padding: 20px;
+        }
+        .stats {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+        .fix-button {
+            background: #ff9800;
+            margin-left: 10px;
+        }
+        .fix-button:hover {
+            background: #e68900;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Email Duplicates Diagnostic Tool</h1>
+        <p class="description">This tool helps diagnose email duplication issues by searching for partial matches and incomplete email addresses in the database.</p>
+        
+        <div class="search-box">
+            <input type="email" id="email-search" placeholder="Enter email address to check (e.g., silvio@bewelllifestylecenters.com)">
+            <button onclick="searchEmail()">Search</button>
+            <button onclick="findIncompleteEmails()" style="background: #2196F3;">Find All Incomplete Emails</button>
+        </div>
+        
+        <div id="stats" class="stats" style="display: none;"></div>
+        <div id="results" class="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjQ2MDE2NDYsImV4cCI6MjA0MDE3NzY0Nn0.vI0DKHwOdr-R4uJTtvYjWGT_P5s4cKKjQY2KvhKvLCw';
+        const supabase = createClient(supabaseUrl, supabaseKey);
+
+        async function searchEmail() {
+            const email = document.getElementById('email-search').value.trim();
+            if (!email) {
+                alert('Please enter an email address');
+                return;
+            }
+
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Searching...</p>';
+
+            try {
+                // Extract base email (without domain extension)
+                const emailParts = email.split('@');
+                const username = emailParts[0];
+                const domain = emailParts[1] || '';
+                const domainBase = domain.split('.')[0];
+
+                // Search for exact match
+                const { data: exactMatch, error: exactError } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email, phone, created_at')
+                    .ilike('email', email);
+
+                // Search for partial matches
+                const { data: partialMatches, error: partialError } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email, phone, created_at')
+                    .ilike('email', `${username}@${domainBase}%`);
+
+                // Search for username-only matches
+                const { data: usernameMatches, error: usernameError } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email, phone, created_at')
+                    .ilike('email', `${username}@%`);
+
+                let html = '';
+                
+                if (exactMatch && exactMatch.length > 0) {
+                    html += '<h3>Exact Matches:</h3>';
+                    exactMatch.forEach(patient => {
+                        html += createPatientCard(patient, 'exact');
+                    });
+                }
+
+                if (partialMatches && partialMatches.length > 0) {
+                    const nonExact = partialMatches.filter(p => !exactMatch?.some(e => e.id === p.id));
+                    if (nonExact.length > 0) {
+                        html += '<h3>Partial Domain Matches (possible incomplete emails):</h3>';
+                        nonExact.forEach(patient => {
+                            html += createPatientCard(patient, 'partial', email);
+                        });
+                    }
+                }
+
+                if (usernameMatches && usernameMatches.length > 0) {
+                    const nonPartial = usernameMatches.filter(p => 
+                        !exactMatch?.some(e => e.id === p.id) && 
+                        !partialMatches?.some(pm => pm.id === p.id)
+                    );
+                    if (nonPartial.length > 0) {
+                        html += '<h3>Same Username, Different Domain:</h3>';
+                        nonPartial.forEach(patient => {
+                            html += createPatientCard(patient, 'username');
+                        });
+                    }
+                }
+
+                if (!html) {
+                    html = '<p class="no-results">No matches found for this email address.</p>';
+                }
+
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                console.error('Search error:', error);
+                resultsDiv.innerHTML = '<p style="color: red;">Error searching database: ' + error.message + '</p>';
+            }
+        }
+
+        async function findIncompleteEmails() {
+            const resultsDiv = document.getElementById('results');
+            const statsDiv = document.getElementById('stats');
+            resultsDiv.innerHTML = '<p>Searching for incomplete emails...</p>';
+
+            try {
+                // Find emails that might be incomplete (.co instead of .com, etc.)
+                const { data: suspiciousEmails, error } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email, phone, created_at')
+                    .or('email.like.%.co,email.like.%.ne,email.like.%.or,email.like.%.ed,email.like.%.gov,email.like.%.inf')
+                    .not('email', 'like', '%.com')
+                    .not('email', 'like', '%.net')
+                    .not('email', 'like', '%.org')
+                    .not('email', 'like', '%.edu')
+                    .not('email', 'like', '%.gov')
+                    .not('email', 'like', '%.info');
+
+                if (error) throw error;
+
+                statsDiv.style.display = 'block';
+                statsDiv.innerHTML = `<strong>Found ${suspiciousEmails.length} potentially incomplete email addresses</strong>`;
+
+                let html = '<h3>Potentially Incomplete Email Addresses:</h3>';
+                
+                if (suspiciousEmails.length === 0) {
+                    html += '<p class="no-results">No suspicious email addresses found.</p>';
+                } else {
+                    suspiciousEmails.forEach(patient => {
+                        html += createPatientCard(patient, 'suspicious');
+                    });
+                }
+
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                console.error('Search error:', error);
+                resultsDiv.innerHTML = '<p style="color: red;">Error searching database: ' + error.message + '</p>';
+            }
+        }
+
+        function createPatientCard(patient, type, searchedEmail = '') {
+            let emailClass = type === 'exact' ? 'email-match' : 'partial-match';
+            let suggestedFix = '';
+            
+            if (type === 'suspicious' && patient.email.endsWith('.co')) {
+                suggestedFix = patient.email + 'm';
+            }
+
+            return `
+                <div class="result-item">
+                    <p><strong>Name:</strong> ${patient.first_name || 'N/A'} ${patient.last_name || 'N/A'}</p>
+                    <p><strong>Email:</strong> <span class="${emailClass}">${patient.email}</span>
+                        ${type === 'partial' ? ` (searched: ${searchedEmail})` : ''}
+                        ${suggestedFix ? `<button class="fix-button" onclick="fixEmail('${patient.id}', '${patient.email}', '${suggestedFix}')">Fix to ${suggestedFix}</button>` : ''}
+                    </p>
+                    <p><strong>Phone:</strong> ${patient.phone || 'N/A'}</p>
+                    <p><strong>ID:</strong> ${patient.id}</p>
+                    <p><strong>Created:</strong> ${new Date(patient.created_at).toLocaleDateString()}</p>
+                </div>
+            `;
+        }
+
+        async function fixEmail(patientId, oldEmail, newEmail) {
+            if (!confirm(`Are you sure you want to change\n${oldEmail}\nto\n${newEmail}?`)) {
+                return;
+            }
+
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .update({ email: newEmail })
+                    .eq('id', patientId);
+
+                if (error) throw error;
+
+                alert(`Email updated successfully from ${oldEmail} to ${newEmail}`);
+                // Refresh the search
+                findIncompleteEmails();
+
+            } catch (error) {
+                console.error('Update error:', error);
+                alert('Error updating email: ' + error.message);
+            }
+        }
+    </script>
+</body>
+</html>

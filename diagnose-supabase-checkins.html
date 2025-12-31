@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Supabase Check-ins Issue</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f0f0f0;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .step {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+        .result {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeeba;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .code {
+            background: #f4f4f4;
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-family: monospace;
+        }
+        pre {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .fix-instructions {
+            background: #e8f5e9;
+            border: 1px solid #4caf50;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+        .fix-instructions h3 {
+            color: #2e7d32;
+            margin-top: 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Diagnose Supabase Check-ins Issue</h1>
+        
+        <div class="step">
+            <h3>Step 1: Check Basic Connection</h3>
+            <p>Let's verify we can connect to Supabase at all.</p>
+            <button onclick="checkBasicConnection()" id="btn1">Test Connection</button>
+            <div id="result1"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 2: Check Table Existence</h3>
+            <p>Let's see if the patient_checkins table exists.</p>
+            <button onclick="checkTableExists()" id="btn2" disabled>Check Table</button>
+            <div id="result2"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 3: Test Read Permission</h3>
+            <p>Let's try to read from the table.</p>
+            <button onclick="testReadPermission()" id="btn3" disabled>Test Read</button>
+            <div id="result3"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 4: Test Write Permission</h3>
+            <p>Let's try to insert a test record.</p>
+            <button onclick="testWritePermission()" id="btn4" disabled>Test Write</button>
+            <div id="result4"></div>
+        </div>
+
+        <div class="step">
+            <h3>Step 5: Test Netlify Function</h3>
+            <p>Let's test the actual Netlify function endpoint.</p>
+            <button onclick="testNetlifyFunction()" id="btn5" disabled>Test Function</button>
+            <div id="result5"></div>
+        </div>
+
+        <div id="fix-section" style="display: none;">
+            <div class="fix-instructions">
+                <h3>🛠️ How to Fix the Issues</h3>
+                <div id="fix-content"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        let issuesFound = [];
+
+        function displayResult(elementId, status, message, details = null) {
+            const element = document.getElementById(elementId);
+            element.innerHTML = `
+                <div class="result ${status}">${message}</div>
+                ${details ? `<pre>${JSON.stringify(details, null, 2)}</pre>` : ''}
+            `;
+        }
+
+        async function checkBasicConnection() {
+            displayResult('result1', 'info', 'Checking connection...');
+            
+            try {
+                const response = await fetch(`${SUPABASE_URL}/rest/v1/`, {
+                    headers: {
+                        'apikey': SUPABASE_ANON_KEY,
+                        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                    }
+                });
+                
+                if (response.ok) {
+                    displayResult('result1', 'success', '✅ Connected to Supabase successfully!');
+                    document.getElementById('btn2').disabled = false;
+                } else {
+                    const error = await response.text();
+                    displayResult('result1', 'error', `❌ Connection failed: ${response.status}`, { error });
+                    issuesFound.push('connection');
+                    showFix();
+                }
+            } catch (error) {
+                displayResult('result1', 'error', `❌ Network error: ${error.message}`);
+                issuesFound.push('network');
+                showFix();
+            }
+        }
+
+        async function checkTableExists() {
+            displayResult('result2', 'info', 'Checking if patient_checkins table exists...');
+            
+            try {
+                const response = await fetch(
+                    `${SUPABASE_URL}/rest/v1/patient_checkins?limit=0`, 
+                    {
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                            'Prefer': 'count=exact'
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    displayResult('result2', 'success', '✅ Table exists!');
+                    document.getElementById('btn3').disabled = false;
+                } else if (response.status === 404) {
+                    displayResult('result2', 'error', '❌ Table does not exist');
+                    issuesFound.push('no-table');
+                    showFix();
+                } else {
+                    const error = await response.text();
+                    displayResult('result2', 'error', `❌ Error: ${response.status}`, { error });
+                    issuesFound.push('table-error');
+                    showFix();
+                }
+            } catch (error) {
+                displayResult('result2', 'error', `❌ Error: ${error.message}`);
+                issuesFound.push('table-error');
+                showFix();
+            }
+        }
+
+        async function testReadPermission() {
+            displayResult('result3', 'info', 'Testing read permissions...');
+            
+            try {
+                const response = await fetch(
+                    `${SUPABASE_URL}/rest/v1/patient_checkins?limit=1`, 
+                    {
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    displayResult('result3', 'success', '✅ Read permission granted!', { recordCount: data.length });
+                    document.getElementById('btn4').disabled = false;
+                } else {
+                    const error = await response.text();
+                    displayResult('result3', 'error', `❌ Read permission denied: ${response.status}`, { error });
+                    issuesFound.push('no-read');
+                    showFix();
+                }
+            } catch (error) {
+                displayResult('result3', 'error', `❌ Error: ${error.message}`);
+                issuesFound.push('read-error');
+                showFix();
+            }
+        }
+
+        async function testWritePermission() {
+            displayResult('result4', 'info', 'Testing write permissions...');
+            
+            const testData = {
+                id: `test-${Date.now()}`,
+                date_in: new Date().toISOString().split('T')[0],
+                time_in: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                name: 'Diagnostic Test',
+                location: 'Birmingham'
+            };
+            
+            try {
+                const response = await fetch(
+                    `${SUPABASE_URL}/rest/v1/patient_checkins`, 
+                    {
+                        method: 'POST',
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                            'Content-Type': 'application/json',
+                            'Prefer': 'return=representation'
+                        },
+                        body: JSON.stringify(testData)
+                    }
+                );
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    displayResult('result4', 'success', '✅ Write permission granted!', { inserted: data[0] });
+                    
+                    // Clean up test data
+                    await fetch(
+                        `${SUPABASE_URL}/rest/v1/patient_checkins?id=eq.${testData.id}`,
+                        {
+                            method: 'DELETE',
+                            headers: {
+                                'apikey': SUPABASE_ANON_KEY,
+                                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                            }
+                        }
+                    );
+                    
+                    document.getElementById('btn5').disabled = false;
+                } else {
+                    const error = await response.text();
+                    displayResult('result4', 'error', `❌ Write permission denied: ${response.status}`, { error });
+                    issuesFound.push('no-write');
+                    showFix();
+                }
+            } catch (error) {
+                displayResult('result4', 'error', `❌ Error: ${error.message}`);
+                issuesFound.push('write-error');
+                showFix();
+            }
+        }
+
+        async function testNetlifyFunction() {
+            displayResult('result5', 'info', 'Testing Netlify function...');
+            
+            try {
+                const response = await fetch(
+                    `/.netlify/functions/checkin-sync-supabase?location=Birmingham&date_in=${new Date().toISOString().split('T')[0]}`,
+                    {
+                        method: 'GET',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    }
+                );
+                
+                const data = await response.json();
+                
+                if (response.ok && data.success) {
+                    displayResult('result5', 'success', '✅ Netlify function is working!', { checkins: data.checkins?.length || 0 });
+                } else {
+                    displayResult('result5', 'error', `❌ Function error: ${response.status}`, data);
+                    issuesFound.push('function-error');
+                    showFix();
+                }
+            } catch (error) {
+                displayResult('result5', 'error', `❌ Error: ${error.message}`);
+                issuesFound.push('function-error');
+                showFix();
+            }
+        }
+
+        function showFix() {
+            const fixSection = document.getElementById('fix-section');
+            const fixContent = document.getElementById('fix-content');
+            
+            let fixes = [];
+            
+            if (issuesFound.includes('connection') || issuesFound.includes('network')) {
+                fixes.push(`
+                    <h4>❌ Connection Issue</h4>
+                    <p>The API key or URL might be incorrect. Please verify:</p>
+                    <ol>
+                        <li>Check that the Supabase URL is correct: <code>${SUPABASE_URL}</code></li>
+                        <li>Verify the API key is valid and not expired</li>
+                        <li>Ensure your Supabase project is active</li>
+                    </ol>
+                `);
+            }
+            
+            if (issuesFound.includes('no-table')) {
+                fixes.push(`
+                    <h4>❌ Missing Table</h4>
+                    <p>The patient_checkins table doesn't exist. To fix this:</p>
+                    <ol>
+                        <li>Go to your Supabase dashboard</li>
+                        <li>Open the SQL Editor</li>
+                        <li>Copy and run the SQL from <code>create-patient-checkins-table.sql</code></li>
+                        <li>The file is in your project directory</li>
+                    </ol>
+                `);
+            }
+            
+            if (issuesFound.includes('no-read') || issuesFound.includes('no-write')) {
+                fixes.push(`
+                    <h4>❌ Permission Issue</h4>
+                    <p>Row Level Security (RLS) is blocking access. To fix this:</p>
+                    <ol>
+                        <li>Go to your Supabase dashboard</li>
+                        <li>Open the SQL Editor</li>
+                        <li>Run this command to check RLS status:</li>
+                    </ol>
+                    <pre>SELECT tablename, rowsecurity 
+FROM pg_tables 
+WHERE tablename = 'patient_checkins';</pre>
+                    <p>Then run the RLS policies from <code>create-patient-checkins-table.sql</code></p>
+                `);
+            }
+            
+            if (fixes.length > 0) {
+                fixContent.innerHTML = fixes.join('<hr>');
+                fixSection.style.display = 'block';
+            }
+        }
+    </script>
+</body>
+</html>

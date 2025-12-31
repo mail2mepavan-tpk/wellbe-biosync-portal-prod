@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug User Role - Marketing R&D</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .info-box {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .error-box {
+            background: #ffebee;
+            color: #c62828;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success-box {
+            background: #e8f5e9;
+            color: #388e3c;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug User Role & Permissions</h1>
+        
+        <div id="currentUser" class="info-box">
+            Checking current user...
+        </div>
+        
+        <div id="permissions" style="margin-top: 20px;">
+            <h3>Permission Check Results:</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Module</th>
+                        <th>Action</th>
+                        <th>Has Permission</th>
+                    </tr>
+                </thead>
+                <tbody id="permissionTable">
+                </tbody>
+            </table>
+        </div>
+        
+        <div style="margin-top: 30px;">
+            <h3>Quick Actions:</h3>
+            <button onclick="setUserRole('management')">Set Current User as Manager</button>
+            <button onclick="setUserRole('admin')">Set Current User as Admin</button>
+            <button onclick="setUserRole('staff')">Set Current User as Staff</button>
+            <button onclick="window.location.href='ideas.html'">Go to Ideas Board</button>
+        </div>
+        
+        <div id="debugOutput" style="margin-top: 20px;">
+            <h3>Debug Output:</h3>
+            <pre id="debugPre"></pre>
+        </div>
+    </div>
+    
+    <script>
+        // Load auth scripts
+        const script1 = document.createElement('script');
+        script1.src = 'js/marketing-config.js';
+        document.head.appendChild(script1);
+        
+        script1.onload = () => {
+            const script2 = document.createElement('script');
+            script2.src = 'js/marketing-auth.js';
+            document.head.appendChild(script2);
+            
+            script2.onload = () => {
+                checkUser();
+            };
+        };
+        
+        function checkUser() {
+            const userStr = localStorage.getItem('bewell_current_user');
+            const userDiv = document.getElementById('currentUser');
+            const debugPre = document.getElementById('debugPre');
+            
+            if (!userStr) {
+                userDiv.className = 'error-box';
+                userDiv.innerHTML = '❌ No user found in localStorage';
+                debugPre.textContent = 'localStorage.getItem("bewell_current_user") = null';
+                return;
+            }
+            
+            try {
+                const user = JSON.parse(userStr);
+                userDiv.className = 'success-box';
+                userDiv.innerHTML = `
+                    ✅ Current User Found:<br>
+                    <strong>Name:</strong> ${user.name || user.username}<br>
+                    <strong>Email:</strong> ${user.email}<br>
+                    <strong>Role:</strong> ${user.role}<br>
+                    <strong>Location:</strong> ${user.location || 'Not set'}
+                `;
+                
+                debugPre.textContent = JSON.stringify(user, null, 2);
+                
+                // Check permissions
+                checkPermissions(user);
+                
+            } catch (e) {
+                userDiv.className = 'error-box';
+                userDiv.innerHTML = '❌ Error parsing user data: ' + e.message;
+                debugPre.textContent = 'Raw localStorage value:\n' + userStr;
+            }
+        }
+        
+        function checkPermissions(user) {
+            const checks = [
+                { module: 'ideas', action: 'create' },
+                { module: 'ideas', action: 'edit' },
+                { module: 'ideas', action: 'delete' },
+                { module: 'ideas', action: 'changeStatus' },
+                { module: 'notes', action: 'create' },
+                { module: 'events', action: 'create' }
+            ];
+            
+            const tbody = document.getElementById('permissionTable');
+            tbody.innerHTML = '';
+            
+            checks.forEach(check => {
+                const hasPermission = window.MarketingAuth ? 
+                    window.MarketingAuth.hasPermission(check.module, check.action) : 
+                    'MarketingAuth not loaded';
+                
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td>${check.module}</td>
+                    <td>${check.action}</td>
+                    <td style="color: ${hasPermission === true ? 'green' : 'red'}">
+                        ${hasPermission === true ? '✅ Yes' : '❌ No'}
+                    </td>
+                `;
+            });
+        }
+        
+        function setUserRole(role) {
+            const userStr = localStorage.getItem('bewell_current_user');
+            if (!userStr) {
+                alert('No user found. Please log in first.');
+                return;
+            }
+            
+            try {
+                const user = JSON.parse(userStr);
+                user.role = role;
+                localStorage.setItem('bewell_current_user', JSON.stringify(user));
+                
+                alert(`User role updated to: ${role}`);
+                location.reload();
+                
+            } catch (e) {
+                alert('Error updating user role: ' + e.message);
+            }
+        }
+    </script>
+</body>
+</html>

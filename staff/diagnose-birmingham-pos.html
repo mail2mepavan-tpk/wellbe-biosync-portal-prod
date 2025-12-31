@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Birmingham POS Configuration - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .critical { 
+            background: #f8d7da; 
+            border: 2px solid #dc3545;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning { color: #ffc107; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            overflow-x: auto;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .fix-instructions {
+            background: #d4edda;
+            border: 2px solid #28a745;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>🚨 Birmingham POS Configuration Diagnosis</h1>
+    
+    <div class="critical">
+        <h2 class="error">⚠️ CRITICAL ISSUE: Birmingham Orders Not Recording</h2>
+        <p>Birmingham is taking orders but they're not appearing in the database. This indicates a POS/Kiosk configuration problem.</p>
+    </div>
+    
+    <div class="section">
+        <h2>1. Check Order Number Patterns</h2>
+        <button onclick="checkOrderPatterns()">Analyze Order Numbers</button>
+        <div id="order-patterns"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Find Misrouted Birmingham Orders</h2>
+        <button onclick="findMisroutedOrders()">Search for Misrouted Orders</button>
+        <div id="misrouted-orders"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Configuration Check</h2>
+        <button onclick="checkConfiguration()">Check POS Configuration</button>
+        <div id="config-check"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <script>
+        let supabase;
+        
+        function initializeSupabase() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+            }
+        }
+        
+        async function checkOrderPatterns() {
+            const results = document.getElementById('order-patterns');
+            results.innerHTML = '<p>Analyzing order number patterns...</p>';
+            
+            try {
+                // Get all orders to analyze patterns
+                const { data: allOrders } = await supabase
+                    .from('cafe_orders')
+                    .select('order_number, location_id, created_at')
+                    .order('created_at', { ascending: false })
+                    .limit(50);
+                
+                // Get location mapping
+                const { data: locations } = await supabase
+                    .from('cafe_locations')
+                    .select('id, name, code');
+                
+                const locationMap = {};
+                locations.forEach(loc => {
+                    locationMap[loc.id] = loc;
+                });
+                
+                // Analyze order number prefixes
+                const prefixCounts = {};
+                allOrders.forEach(order => {
+                    const prefix = order.order_number.split('-')[0];
+                    if (!prefixCounts[prefix]) {
+                        prefixCounts[prefix] = {
+                            count: 0,
+                            locationIds: new Set(),
+                            examples: []
+                        };
+                    }
+                    prefixCounts[prefix].count++;
+                    prefixCounts[prefix].locationIds.add(order.location_id);
+                    if (prefixCounts[prefix].examples.length < 3) {
+                        prefixCounts[prefix].examples.push(order.order_number);
+                    }
+                });
+                
+                let html = '<h3>Order Number Prefix Analysis:</h3>';
+                html += '<table><tr><th>Prefix</th><th>Count</th><th>Location(s)</th><th>Examples</th></tr>';
+                
+                Object.entries(prefixCounts).forEach(([prefix, data]) => {
+                    const locationNames = Array.from(data.locationIds).map(id => 
+                        locationMap[id] ? locationMap[id].name : 'Unknown'
+                    ).join(', ');
+                    
+                    html += `<tr>
+                        <td><strong>${prefix}</strong></td>
+                        <td>${data.count}</td>
+                        <td>${locationNames}</td>
+                        <td><small>${data.examples.join('<br>')}</small></td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                
+                // Check if BIRMINGHAM prefix exists
+                if (!prefixCounts['BIRMINGHAM']) {
+                    html += '<div class="critical">';
+                    html += '<p class="error">⚠️ No orders found with BIRMINGHAM prefix!</p>';
+                    html += '<p>This suggests the Birmingham POS is either:</p>';
+                    html += '<ul>';
+                    html += '<li>Using the wrong location code (maybe using UWM or BERKLEY)</li>';
+                    html += '<li>Not connected to the database</li>';
+                    html += '<li>Saving orders to a different system</li>';
+                    html += '</ul>';
+                    html += '</div>';
+                }
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function findMisroutedOrders() {
+            const results = document.getElementById('misrouted-orders');
+            results.innerHTML = '<p>Searching for potentially misrouted Birmingham orders...</p>';
+            
+            try {
+                // Get location data
+                const { data: locations } = await supabase
+                    .from('cafe_locations')
+                    .select('*');
+                
+                const birmingham = locations.find(l => l.code === 'BIRMINGHAM');
+                const uwm = locations.find(l => l.code === 'UWM');
+                const berkley = locations.find(l => l.code === 'BERKLEY');
+                
+                // Get today's orders
+                const today = new Date().toISOString().split('T')[0];
+                const { data: todayOrders } = await supabase
+                    .from('cafe_orders')
+                    .select(`
+                        *,
+                        cafe_locations(name, code)
+                    `)
+                    .gte('created_at', today)
+                    .order('created_at', { ascending: false });
+                
+                let html = '<h3>Today\'s Orders by Location:</h3>';
+                
+                // Group by hour and location
+                const hourlyByLocation = {};
+                todayOrders.forEach(order => {
+                    const hour = new Date(order.created_at).getHours();
+                    const location = order.cafe_locations?.name || 'Unknown';
+                    const key = `${hour}:00|${location}`;
+                    
+                    if (!hourlyByLocation[key]) {
+                        hourlyByLocation[key] = {
+                            hour: hour,
+                            location: location,
+                            count: 0,
+                            revenue: 0
+                        };
+                    }
+                    
+                    hourlyByLocation[key].count++;
+                    hourlyByLocation[key].revenue += order.total_cents;
+                });
+                
+                html += '<table><tr><th>Hour</th><th>Location</th><th>Orders</th><th>Revenue</th></tr>';
+                Object.values(hourlyByLocation)
+                    .sort((a, b) => a.hour - b.hour)
+                    .forEach(data => {
+                        html += `<tr>
+                            <td>${data.hour}:00</td>
+                            <td>${data.location}</td>
+                            <td>${data.count}</td>
+                            <td>$${(data.revenue / 100).toFixed(2)}</td>
+                        </tr>`;
+                    });
+                html += '</table>';
+                
+                // Check for suspicious patterns
+                const uwmOrders = todayOrders.filter(o => o.location_id === uwm.id);
+                const berkleyOrders = todayOrders.filter(o => o.location_id === berkley.id);
+                
+                if (uwmOrders.length > 100) {
+                    html += '<div class="warning">';
+                    html += `<p><strong>⚠️ Suspiciously high UWM orders:</strong> ${uwmOrders.length} orders today</p>`;
+                    html += '<p>Birmingham orders might be getting saved with UWM location ID</p>';
+                    html += '</div>';
+                }
+                
+                // Look for orders with mismatched customer info
+                html += '<h3>Recent Orders with Phone Numbers (might indicate in-person orders):</h3>';
+                const ordersWithPhone = todayOrders.filter(o => o.customer_phone);
+                
+                if (ordersWithPhone.length > 0) {
+                    html += '<table><tr><th>Time</th><th>Customer</th><th>Phone</th><th>Location</th><th>Order #</th></tr>';
+                    ordersWithPhone.slice(0, 10).forEach(order => {
+                        const time = new Date(order.created_at).toLocaleTimeString();
+                        html += `<tr>
+                            <td>${time}</td>
+                            <td>${order.customer_name || 'N/A'}</td>
+                            <td>${order.customer_phone}</td>
+                            <td>${order.cafe_locations?.name}</td>
+                            <td>${order.order_number}</td>
+                        </tr>`;
+                    });
+                    html += '</table>';
+                }
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkConfiguration() {
+            const results = document.getElementById('config-check');
+            results.innerHTML = '<p>Checking configuration...</p>';
+            
+            try {
+                // Get all locations
+                const { data: locations } = await supabase
+                    .from('cafe_locations')
+                    .select('*');
+                
+                let html = '<h3>Location Configuration:</h3>';
+                html += '<table><tr><th>Location</th><th>Code</th><th>ID</th><th>Active</th></tr>';
+                
+                locations.forEach(loc => {
+                    const isBirmingham = loc.code === 'BIRMINGHAM';
+                    html += `<tr class="${isBirmingham ? 'error' : ''}">
+                        <td>${loc.name}</td>
+                        <td><strong>${loc.code}</strong></td>
+                        <td><code>${loc.id}</code></td>
+                        <td>${loc.is_active ? '✓' : '✗'}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+                
+                const birmingham = locations.find(l => l.code === 'BIRMINGHAM');
+                
+                html += '<div class="fix-instructions">';
+                html += '<h3>🔧 How to Fix Birmingham POS/Kiosk:</h3>';
+                html += '<ol>';
+                html += '<li><strong>Check POS Settings:</strong>';
+                html += '<ul>';
+                html += `<li>Location should be set to: <strong>Birmingham</strong></li>`;
+                html += `<li>Location Code should be: <strong>BIRMINGHAM</strong></li>`;
+                html += `<li>Location ID should be: <code>${birmingham.id}</code></li>`;
+                html += '</ul></li>';
+                html += '<li><strong>Check Environment Variables:</strong>';
+                html += '<ul>';
+                html += '<li>The POS/Kiosk may have a hardcoded location setting</li>';
+                html += '<li>Look for LOCATION_CODE or DEFAULT_LOCATION in settings</li>';
+                html += '</ul></li>';
+                html += '<li><strong>Test Order:</strong>';
+                html += '<ul>';
+                html += '<li>Create a test order at Birmingham POS</li>';
+                html += '<li>Check if it appears in the database</li>';
+                html += '<li>Note the order number format</li>';
+                html += '</ul></li>';
+                html += '</ol>';
+                html += '</div>';
+                
+                // Show the correct API endpoint
+                html += '<h3>POS API Configuration:</h3>';
+                html += '<pre>';
+                html += `// When creating orders, the POS should send:\n`;
+                html += `{\n`;
+                html += `  "location": "BIRMINGHAM",  // NOT "UWM" or "BERKLEY"\n`;
+                html += `  "items": [...],\n`;
+                html += `  "customer": {...}\n`;
+                html += `}`;
+                html += '</pre>';
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        window.addEventListener('DOMContentLoaded', () => {
+            initializeSupabase();
+        });
+    </script>
+</body>
+</html>

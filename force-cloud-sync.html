@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Force Cloud Sync</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial; padding: 20px; max-width: 800px; margin: 0 auto; }
+        button { 
+            padding: 15px 30px; 
+            margin: 10px; 
+            background: #4CAF50; 
+            color: white; 
+            border: none; 
+            cursor: pointer; 
+            font-size: 18px;
+            border-radius: 5px;
+        }
+        button:hover { background: #45a049; }
+        .warning { background: #ff9800; }
+        .warning:hover { background: #e68900; }
+        #output { 
+            background: #f0f0f0; 
+            padding: 20px; 
+            margin-top: 20px; 
+            font-family: monospace; 
+            border-radius: 5px;
+            white-space: pre-wrap;
+        }
+        .success { color: green; font-weight: bold; }
+        .error { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>Force Cloud Sync - Birmingham</h1>
+    <p>Your local storage is empty. Use this tool to pull all data from the cloud.</p>
+    
+    <button onclick="pullFromCloud()">📥 Pull All Data from Cloud</button>
+    <button class="warning" onclick="clearAndSync()">🔄 Clear Local & Resync</button>
+    
+    <div id="output">Ready to sync...</div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const output = document.getElementById('output');
+        const today = new Date().toISOString().split('T')[0];
+        
+        function log(msg, className = '') {
+            const line = document.createElement('div');
+            if (className) line.className = className;
+            line.textContent = msg;
+            output.appendChild(line);
+        }
+        
+        async function pullFromCloud() {
+            output.innerHTML = '';
+            log('Starting cloud sync...');
+            
+            try {
+                // Initialize Supabase
+                const { createClient } = supabase;
+                const client = createClient(SUPABASE_URL, SUPABASE_KEY);
+                
+                // Get all Birmingham data for today
+                log('Fetching Birmingham data for ' + today + '...');
+                
+                const { data: cloudData, error } = await client
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', today)
+                    .order('time_in', { ascending: true });
+                    
+                if (error) {
+                    log('ERROR: ' + error.message, 'error');
+                    return;
+                }
+                
+                log('Found ' + cloudData.length + ' patients in cloud', 'success');
+                
+                // Convert to local format
+                const localFormat = cloudData.map(cloud => ({
+                    id: cloud.id,
+                    name: cloud.name,
+                    phone: cloud.phone || '',
+                    firstVisit: cloud.first_visit === 'YES' ? 'YES' : 'NO',
+                    reason: cloud.reason || '',
+                    subReason: cloud.sub_reason || '',
+                    dateIn: cloud.date_in,
+                    timeIn: cloud.time_in,
+                    source: cloud.source || 'walk-in',
+                    location: cloud.location,
+                    status: cloud.status || 'waiting',
+                    service1: cloud.service_1 || '',
+                    service2: cloud.service_2 || '',
+                    comment: cloud.comment || '',
+                    notes: cloud.notes || '',
+                    timestamp: cloud.timestamp || cloud.created_at,
+                    lastUpdated: cloud.updated_at,
+                    ackTime: cloud.ack_time || '',
+                    ackBy: cloud.ack_by || '',
+                    outTime: cloud.out_time || '',
+                    outBy: cloud.out_by || ''
+                }));
+                
+                // Save to localStorage
+                const key = 'checkins_Birmingham_' + today;
+                localStorage.setItem(key, JSON.stringify(localFormat));
+                log('Saved to localStorage key: ' + key, 'success');
+                
+                // Also update allCheckins
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const filtered = allCheckins.filter(c => 
+                    !(c.dateIn === today && c.location === 'Birmingham')
+                );
+                const updated = [...filtered, ...localFormat];
+                localStorage.setItem('allCheckins', JSON.stringify(updated));
+                log('Updated allCheckins', 'success');
+                
+                // Show what was synced
+                log('\nSynced patients:', 'success');
+                localFormat.forEach(p => {
+                    log('  ' + p.timeIn + ' - ' + p.name);
+                });
+                
+                log('\n✅ SYNC COMPLETE!', 'success');
+                log('Now refresh your front desk dashboard to see all patients.');
+                log('');
+                log('Found LAMIA AKRAWI: ' + (localFormat.some(p => p.name.includes('LAMIA')) ? 'YES' : 'NO'));
+                log('Found JULIE: ' + (localFormat.some(p => p.name.includes('JULIE')) ? 'YES' : 'NO'));
+                
+                // Try to refresh parent window
+                if (window.opener && window.opener.loadTodaysCheckins) {
+                    window.opener.loadTodaysCheckins();
+                    log('\nDashboard refreshed automatically!', 'success');
+                }
+                
+            } catch (err) {
+                log('ERROR: ' + err.message, 'error');
+                console.error(err);
+            }
+        }
+        
+        async function clearAndSync() {
+            if (!confirm('This will clear all local data and resync from cloud. Continue?')) {
+                return;
+            }
+            
+            output.innerHTML = '';
+            log('Clearing local data...');
+            
+            // Clear today's data
+            const key = 'checkins_Birmingham_' + today;
+            localStorage.removeItem(key);
+            
+            // Clear from allCheckins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const filtered = allCheckins.filter(c => 
+                !(c.dateIn === today && c.location === 'Birmingham')
+            );
+            localStorage.setItem('allCheckins', JSON.stringify(filtered));
+            
+            log('Local data cleared', 'success');
+            log('');
+            
+            // Now sync
+            await pullFromCloud();
+        }
+    </script>
+</body>
+</html>

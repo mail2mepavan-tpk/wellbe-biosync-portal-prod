@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Form Fields</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+        }
+        .field-info {
+            background: #f0f0f0;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 5px;
+            font-family: monospace;
+        }
+        .field-info.found {
+            background: #e8f5e9;
+        }
+        .field-info.missing {
+            background: #ffebee;
+        }
+        h2 {
+            color: #3e5b3d;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Chiropractic Form Field Debug Tool</h1>
+        
+        <iframe id="formFrame" src="forms/chiropractic-intake-multistep.html" 
+                style="width: 100%; height: 600px; border: 1px solid #ccc;">
+        </iframe>
+        
+        <h2>Field Analysis</h2>
+        <div id="analysis"></div>
+    </div>
+    
+    <script>
+        window.addEventListener('load', function() {
+            setTimeout(analyzeForm, 1000);
+        });
+        
+        function analyzeForm() {
+            const iframe = document.getElementById('formFrame');
+            const iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
+            
+            // Fields the AI tries to fill
+            const aiFields = [
+                'firstName', 'lastName', 'phone', 'email', 'dob', 
+                'sex', 'address1', 'city', 'state', 'zip',
+                'preferredLocation', 'firstVisit', 
+                'primaryComplaint', 'painLevel', 'painFrequency', 
+                'dateStarted', 'currentMedications', 'allergies', 
+                'previousChiro', 'hasInsurance', 'insuranceCompany', 
+                'policyNumber', 'treatmentConsentAgree', 'legalFinancialAgree',
+                'treatmentConsentSignature', 'legalFinancialSignature', 'consentDate'
+            ];
+            
+            let html = '<h3>AI Field Mapping Status:</h3>';
+            
+            aiFields.forEach(fieldId => {
+                const field = iframeDoc.getElementById(fieldId);
+                const byName = iframeDoc.querySelector(`[name="${fieldId}"]`);
+                
+                if (field) {
+                    html += `<div class="field-info found">
+                        ✅ ${fieldId} - Found by ID
+                        <br>Type: ${field.type || field.tagName}
+                        <br>Name attribute: ${field.name || 'none'}
+                    </div>`;
+                } else if (byName) {
+                    html += `<div class="field-info found">
+                        ⚠️ ${fieldId} - Found by name attribute only
+                        <br>Actual ID: ${byName.id || 'none'}
+                        <br>Type: ${byName.type || byName.tagName}
+                    </div>`;
+                } else {
+                    // Try to find similar fields
+                    const similarFields = Array.from(iframeDoc.querySelectorAll('input, select, textarea'))
+                        .filter(el => el.id.toLowerCase().includes(fieldId.toLowerCase()) || 
+                                     (el.name && el.name.toLowerCase().includes(fieldId.toLowerCase())));
+                    
+                    if (similarFields.length > 0) {
+                        html += `<div class="field-info missing">
+                            ❌ ${fieldId} - Not found
+                            <br>Similar fields found:
+                            ${similarFields.map(f => `<br>  - ID: ${f.id}, Name: ${f.name}`).join('')}
+                        </div>`;
+                    } else {
+                        html += `<div class="field-info missing">
+                            ❌ ${fieldId} - Not found (no similar fields)
+                        </div>`;
+                    }
+                }
+            });
+            
+            // Also list all form fields
+            html += '<h3>All Form Fields Found:</h3>';
+            const allFields = iframeDoc.querySelectorAll('input, select, textarea');
+            const fieldsByStep = {};
+            
+            allFields.forEach(field => {
+                if (field.id || field.name) {
+                    const step = field.closest('.form-step');
+                    const stepNum = step ? step.getAttribute('data-step') : 'unknown';
+                    
+                    if (!fieldsByStep[stepNum]) {
+                        fieldsByStep[stepNum] = [];
+                    }
+                    
+                    fieldsByStep[stepNum].push({
+                        id: field.id,
+                        name: field.name,
+                        type: field.type || field.tagName,
+                        required: field.required
+                    });
+                }
+            });
+            
+            Object.keys(fieldsByStep).sort().forEach(step => {
+                html += `<h4>Step ${step}:</h4>`;
+                fieldsByStep[step].forEach(field => {
+                    html += `<div class="field-info">
+                        ID: <strong>${field.id || 'none'}</strong>, 
+                        Name: <strong>${field.name || 'none'}</strong>, 
+                        Type: ${field.type}
+                        ${field.required ? ', <span style="color: red;">Required</span>' : ''}
+                    </div>`;
+                });
+            });
+            
+            document.getElementById('analysis').innerHTML = html;
+        }
+    </script>
+</body>
+</html>

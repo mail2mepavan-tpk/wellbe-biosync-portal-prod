@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Stripe Backend Configuration - Be Well</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+
+        .test-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+        }
+
+        .test-section h2 {
+            margin-top: 0;
+            color: #667eea;
+        }
+
+        pre {
+            background: #2d3748;
+            color: #e2e8f0;
+            padding: 15px;
+            border-radius: 6px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-size: 14px;
+        }
+
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+
+        button:hover {
+            background: #5a67d8;
+        }
+
+        .status {
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+
+        .status.loading {
+            background: #e0e7ff;
+            color: #4c51bf;
+        }
+
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .account-match {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-weight: bold;
+            margin-left: 10px;
+        }
+
+        .account-match.match {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .account-match.mismatch {
+            background: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1><i class="fas fa-cogs"></i> Stripe Backend Configuration Test</h1>
+
+        <div class="test-section">
+            <h2>1. Check Backend Environment</h2>
+            <button onclick="checkBackendConfig()">Test Backend Configuration</button>
+            <div id="backend-status" class="status loading" style="display: none;">Testing...</div>
+            <pre id="backend-result" style="display: none;"></pre>
+        </div>
+
+        <div class="test-section">
+            <h2>2. Test Payment Intent Creation</h2>
+            <button onclick="testDirectPaymentIntent()">Create Test Payment Intent</button>
+            <div id="payment-status" class="status loading" style="display: none;">Testing...</div>
+            <pre id="payment-result" style="display: none;"></pre>
+        </div>
+
+        <div class="test-section">
+            <h2>3. Account Analysis</h2>
+            <div id="analysis-result"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>4. Recommendations</h2>
+            <div id="recommendations"></div>
+        </div>
+    </div>
+
+    <script>
+        async function checkBackendConfig() {
+            const statusEl = document.getElementById('backend-status');
+            const resultEl = document.getElementById('backend-result');
+            
+            statusEl.style.display = 'block';
+            statusEl.className = 'status loading';
+            statusEl.textContent = 'Checking backend configuration...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/test-stripe-config');
+                const data = await response.json();
+                
+                statusEl.className = 'status success';
+                statusEl.textContent = 'Backend configuration retrieved';
+                
+                resultEl.style.display = 'block';
+                resultEl.textContent = JSON.stringify(data, null, 2);
+                
+                // Analyze results
+                analyzeConfiguration(data);
+                
+            } catch (error) {
+                statusEl.className = 'status error';
+                statusEl.textContent = 'Error: ' + error.message;
+                resultEl.style.display = 'block';
+                resultEl.textContent = error.stack || error.message;
+            }
+        }
+
+        async function testDirectPaymentIntent() {
+            const statusEl = document.getElementById('payment-status');
+            const resultEl = document.getElementById('payment-result');
+            
+            statusEl.style.display = 'block';
+            statusEl.className = 'status loading';
+            statusEl.textContent = 'Creating test payment intent...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/cafe-pos-payment-intent', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        order_id: 'test-' + Date.now(),
+                        amount_cents: 100,
+                        customer_name: 'Configuration Test',
+                        metadata: { test: true }
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok && data.success) {
+                    statusEl.className = 'status success';
+                    statusEl.textContent = 'Payment intent created successfully';
+                    
+                    // Extract account ID from payment intent
+                    const accountId = data.payment.payment_intent_id.split('_')[1];
+                    data.extractedAccountId = accountId;
+                    
+                } else {
+                    statusEl.className = 'status error';
+                    statusEl.textContent = `Failed: ${response.status} ${response.statusText}`;
+                }
+                
+                resultEl.style.display = 'block';
+                resultEl.textContent = JSON.stringify(data, null, 2);
+                
+            } catch (error) {
+                statusEl.className = 'status error';
+                statusEl.textContent = 'Error: ' + error.message;
+                resultEl.style.display = 'block';
+                resultEl.textContent = error.stack || error.message;
+            }
+        }
+
+        function analyzeConfiguration(data) {
+            const analysisEl = document.getElementById('analysis-result');
+            const recommendEl = document.getElementById('recommendations');
+            
+            let analysis = '<h3>Configuration Analysis:</h3><ul>';
+            let recommendations = '<ul>';
+            
+            // Check environment variables
+            if (!data.environment.hasStripeKey) {
+                analysis += '<li>❌ STRIPE_SECRET_KEY is not set</li>';
+                recommendations += '<li>Add STRIPE_SECRET_KEY to Netlify environment variables</li>';
+            } else {
+                analysis += '<li>✅ STRIPE_SECRET_KEY is configured</li>';
+                
+                // Check if test payment succeeded
+                if (data.testPaymentIntent && data.testPaymentIntent.success) {
+                    const accountId = data.testPaymentIntent.accountId;
+                    analysis += `<li>✅ Test payment intent created with account: ${accountId}</li>`;
+                    
+                    // Check account matching
+                    const accountMap = {
+                        '3SO7AsLeFHoi9neB': { name: 'Main Be Well', key: 'main' },
+                        '3SO6KWLeFHoi9neB': { name: 'Main Be Well', key: 'main' },
+                        '3SO6N2ZhfpoiuSE': { name: 'Cafe', key: 'cafe' },
+                        '3SO6N2BCRYPVEOX4': { name: 'Shop', key: 'shop' }
+                    };
+                    
+                    if (accountMap[accountId]) {
+                        analysis += `<li>Account identified: <strong>${accountMap[accountId].name}</strong></li>`;
+                        analysis += `<li>Frontend should use: <code>${data.publicKeys[accountMap[accountId].key]}</code></li>`;
+                    }
+                } else if (data.testPaymentIntent) {
+                    analysis += `<li>❌ Test payment failed: ${data.testPaymentIntent.error}</li>`;
+                    recommendations += `<li>Check if the STRIPE_SECRET_KEY is valid and has proper permissions</li>`;
+                }
+            }
+            
+            // Check for cafe-specific key
+            if (data.environment.hasStripeCafeKey) {
+                analysis += '<li>✅ STRIPE_SECRET_KEY_CAFE is configured</li>';
+                recommendations += '<li>Consider updating cafe-pos-payment-intent.js to use STRIPE_SECRET_KEY_CAFE instead of STRIPE_SECRET_KEY</li>';
+            }
+            
+            analysis += '</ul>';
+            recommendations += '</ul>';
+            
+            analysisEl.innerHTML = analysis;
+            recommendEl.innerHTML = recommendations;
+        }
+
+        // Auto-run on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            setTimeout(checkBackendConfig, 500);
+        });
+    </script>
+</body>
+</html>

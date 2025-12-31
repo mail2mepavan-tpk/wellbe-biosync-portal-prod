@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Database Schema</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <style>
+        body { 
+            font-family: monospace; 
+            padding: 20px; 
+            background: #f5f5f5; 
+        }
+        .section { 
+            background: white; 
+            margin: 20px 0; 
+            padding: 20px; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        pre { 
+            background: #f8f8f8; 
+            padding: 15px; 
+            border-radius: 4px; 
+            overflow-x: auto; 
+            white-space: pre-wrap; 
+        }
+        .btn {
+            background: #007cba;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .error { color: red; }
+        .success { color: green; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Database Schema Test</h1>
+    
+    <div class="section">
+        <h2>Test Café Item Save</h2>
+        <button class="btn" onclick="testItemSave()">Test Save Function</button>
+        <div id="saveResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>Check Table Structure</h2>
+        <button class="btn" onclick="checkTables()">Check Tables</button>
+        <div id="tableResults"></div>
+    </div>
+
+    <div class="section">
+        <h2>Test Simple Item Insert</h2>
+        <button class="btn" onclick="testDirectInsert()">Test Direct Insert</button>
+        <div id="insertResults"></div>
+    </div>
+
+    <script>
+        let supabase;
+
+        async function initialize() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+            }
+        }
+
+        async function testItemSave() {
+            const div = document.getElementById('saveResults');
+            div.innerHTML = 'Testing...';
+
+            try {
+                const testData = {
+                    name: 'Test Item ' + Date.now(),
+                    description: 'Test description',
+                    category: 'Test Category',
+                    price_cents: 1299,
+                    sku: 'TEST-' + Date.now(),
+                    available_locations: ['BIRMINGHAM'],
+                    track_inventory: false,
+                    allergens: '',
+                    nutrition_info: '',
+                    ingredients: '',
+                    prep_time: 0,
+                    prep_instructions: '',
+                    allow_modifications: true,
+                    daily_special: false,
+                    sold_out_message: ''
+                };
+
+                const response = await fetch('/.netlify/functions/cafe-item-save', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(testData)
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    div.innerHTML = `<div class="success">✅ Success!</div><pre>${JSON.stringify(result, null, 2)}</pre>`;
+                } else {
+                    div.innerHTML = `<div class="error">❌ Error: ${response.status}</div><pre>${JSON.stringify(result, null, 2)}</pre>`;
+                }
+
+            } catch (error) {
+                div.innerHTML = `<div class="error">❌ Exception: ${error.message}</div>`;
+            }
+        }
+
+        async function checkTables() {
+            const div = document.getElementById('tableResults');
+            div.innerHTML = 'Checking...';
+
+            try {
+                // Check cafe_items table structure
+                const { data: items, error: itemsError } = await supabase
+                    .from('cafe_items')
+                    .select('*')
+                    .limit(1);
+
+                // Check cafe_locations table
+                const { data: locations, error: locationsError } = await supabase
+                    .from('cafe_locations')
+                    .select('*');
+
+                // Check cafe_categories table
+                const { data: categories, error: categoriesError } = await supabase
+                    .from('cafe_categories')
+                    .select('*')
+                    .limit(5);
+
+                let html = '<h3>Table Check Results:</h3>';
+                
+                if (itemsError) {
+                    html += `<div class="error">❌ cafe_items: ${itemsError.message}</div>`;
+                } else {
+                    html += `<div class="success">✅ cafe_items: OK</div>`;
+                    if (items && items.length > 0) {
+                        html += `<p>Sample columns: ${Object.keys(items[0]).join(', ')}</p>`;
+                    }
+                }
+
+                if (locationsError) {
+                    html += `<div class="error">❌ cafe_locations: ${locationsError.message}</div>`;
+                } else {
+                    html += `<div class="success">✅ cafe_locations: OK (${locations?.length || 0} locations)</div>`;
+                }
+
+                if (categoriesError) {
+                    html += `<div class="error">❌ cafe_categories: ${categoriesError.message}</div>`;
+                } else {
+                    html += `<div class="success">✅ cafe_categories: OK (${categories?.length || 0} categories)</div>`;
+                }
+
+                div.innerHTML = html;
+
+            } catch (error) {
+                div.innerHTML = `<div class="error">❌ Exception: ${error.message}</div>`;
+            }
+        }
+
+        async function testDirectInsert() {
+            const div = document.getElementById('insertResults');
+            div.innerHTML = 'Testing direct insert...';
+
+            try {
+                const testItem = {
+                    name: 'Direct Test Item ' + Date.now(),
+                    description: 'Direct test description',
+                    is_active: true
+                };
+
+                const { data, error } = await supabase
+                    .from('cafe_items')
+                    .insert(testItem)
+                    .select()
+                    .single();
+
+                if (error) {
+                    div.innerHTML = `<div class="error">❌ Direct insert failed:</div><pre>${JSON.stringify(error, null, 2)}</pre>`;
+                } else {
+                    div.innerHTML = `<div class="success">✅ Direct insert success!</div><pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+
+            } catch (error) {
+                div.innerHTML = `<div class="error">❌ Exception: ${error.message}</div>`;
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', initialize);
+    </script>
+</body>
+</html>

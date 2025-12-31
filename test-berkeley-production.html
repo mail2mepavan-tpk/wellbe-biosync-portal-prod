@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Berkeley Production Test - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1a5963;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+            border-left: 4px solid #A47C5B;
+        }
+        .status {
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 5px;
+        }
+        .success { background: #e8f5e9; color: #2e7d32; }
+        .error { background: #ffebee; color: #c62828; }
+        .warning { background: #fff3e0; color: #f57c00; }
+        .info { background: #e3f2fd; color: #1976d2; }
+        button {
+            background: #1a5963;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #2a6973; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th { background: #1a5963; color: white; }
+        .test-results {
+            margin-top: 20px;
+        }
+        .checkmark { color: green; font-size: 1.2em; }
+        .crossmark { color: red; font-size: 1.2em; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Berkeley Production Readiness Test</h1>
+        
+        <div class="section">
+            <h2>Quick Actions:</h2>
+            <button onclick="testBerkeleyRouting()">1️⃣ Test Berkeley Routing</button>
+            <button onclick="testBerkeleySync()">2️⃣ Test Berkeley Sync</button>
+            <button onclick="simulateBerkeleyCheckin()">3️⃣ Simulate Berkeley Check-in</button>
+            <button onclick="verifyBerkeleyDashboard()">4️⃣ Verify Dashboard Display</button>
+            <button onclick="runAllTests()">🚀 Run All Tests</button>
+        </div>
+        
+        <div id="results" class="test-results"></div>
+    </div>
+
+    <script>
+        const resultsDiv = document.getElementById('results');
+        const today = new Date().toLocaleDateString('en-CA');
+        
+        function log(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `status ${type}`;
+            div.innerHTML = message;
+            resultsDiv.appendChild(div);
+        }
+        
+        function clearResults() {
+            resultsDiv.innerHTML = '';
+        }
+        
+        async function testBerkeleyRouting() {
+            clearResults();
+            log('<h3>Testing Berkeley Routing Configuration...</h3>', 'info');
+            
+            // Test 1: Check patient selector routes to enhanced
+            try {
+                const response = await fetch('patient-checkin-selector.html');
+                const html = await response.text();
+                
+                if (html.includes('window.location.href = `patient-checkin-enhanced.html?location=${location}`')) {
+                    log('✅ Patient selector routes ALL locations to enhanced check-in', 'success');
+                } else {
+                    log('❌ Patient selector NOT routing to enhanced check-in', 'error');
+                }
+            } catch (error) {
+                log(`❌ Error checking patient selector: ${error.message}`, 'error');
+            }
+            
+            // Test 2: Check enhanced check-in handles Berkeley
+            try {
+                const response = await fetch('patient-checkin-enhanced.html');
+                const html = await response.text();
+                
+                if (html.includes("'Berkley': 'Berkley'") && html.includes("if (normalized.toLowerCase() === 'berkley') return 'Berkley'")) {
+                    log('✅ Enhanced check-in properly normalizes Berkeley location', 'success');
+                } else {
+                    log('❌ Enhanced check-in missing Berkeley normalization', 'error');
+                }
+            } catch (error) {
+                log(`❌ Error checking enhanced check-in: ${error.message}`, 'error');
+            }
+        }
+        
+        async function testBerkeleySync() {
+            clearResults();
+            log('<h3>Testing Berkeley Sync Configuration...</h3>', 'info');
+            
+            // Test localStorage
+            localStorage.setItem('kioskLocation', 'Berkley');
+            const storedLocation = localStorage.getItem('kioskLocation');
+            
+            if (storedLocation === 'Berkley') {
+                log('✅ localStorage correctly stores Berkeley location', 'success');
+            } else {
+                log('❌ localStorage not storing Berkeley location properly', 'error');
+            }
+            
+            // Test Supabase connection
+            try {
+                const supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                // Check if Berkeley check-ins exist
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', 'Berkley')
+                    .eq('date_in', today)
+                    .limit(5);
+                
+                if (error) {
+                    log(`⚠️ Error querying Berkeley check-ins: ${error.message}`, 'warning');
+                } else {
+                    log(`✅ Found ${data.length} Berkeley check-ins today`, 'success');
+                    if (data.length > 0) {
+                        log('Sample Berkeley check-ins:', 'info');
+                        data.forEach(checkin => {
+                            log(`- ${checkin.name} at ${checkin.time_in}`, 'info');
+                        });
+                    }
+                }
+            } catch (error) {
+                log(`❌ Supabase connection error: ${error.message}`, 'error');
+            }
+        }
+        
+        async function simulateBerkeleyCheckin() {
+            clearResults();
+            log('<h3>Simulating Berkeley Check-in...</h3>', 'info');
+            
+            const testCheckin = {
+                id: Date.now().toString(),
+                name: 'Test Berkeley Patient',
+                phone: '248-555-0100',
+                location: 'Berkley',
+                firstVisit: 'YES',
+                dateIn: today,
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                status: 'waiting',
+                reason: 'Chiropractic',
+                sub_reason: '',
+                services: ['Chiropractic'],
+                created_at: new Date().toISOString()
+            };
+            
+            // Save to localStorage (simulating check-in)
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(testCheckin);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            log(`✅ Test check-in created: ${testCheckin.name}`, 'success');
+            log(`ID: ${testCheckin.id}`, 'info');
+            log(`Location: ${testCheckin.location}`, 'info');
+            
+            // Try to sync to cloud
+            try {
+                const supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                const cloudData = {
+                    id: testCheckin.id,
+                    name: testCheckin.name,
+                    phone: testCheckin.phone,
+                    master_patient_id: null,
+                    first_visit: testCheckin.firstVisit,
+                    date_in: testCheckin.dateIn,
+                    time_in: testCheckin.timeIn,
+                    status: testCheckin.status,
+                    reason: testCheckin.reason,
+                    sub_reason: testCheckin.sub_reason || '',
+                    location: testCheckin.location,
+                    source: 'Kiosk',
+                    comment: '',
+                    timestamp: new Date().toISOString(),
+                    created_at: testCheckin.created_at,
+                    updated_at: new Date().toISOString()
+                };
+                
+                const { error } = await supabase
+                    .from('patient_checkins')
+                    .upsert(cloudData, { onConflict: 'id' });
+                
+                if (error) {
+                    log(`⚠️ Cloud sync error: ${error.message}`, 'warning');
+                } else {
+                    log('✅ Successfully synced to cloud database', 'success');
+                }
+            } catch (error) {
+                log(`❌ Sync failed: ${error.message}`, 'error');
+            }
+        }
+        
+        async function verifyBerkeleyDashboard() {
+            clearResults();
+            log('<h3>Verifying Berkeley Dashboard Display...</h3>', 'info');
+            
+            // Check localStorage for Berkeley check-ins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const berkeleyToday = allCheckins.filter(c => 
+                c.location === 'Berkley' && (c.dateIn || c.date_in) === today
+            );
+            
+            log(`Found ${berkeleyToday.length} Berkeley check-ins in localStorage today`, 'info');
+            
+            if (berkeleyToday.length > 0) {
+                log('<h4>Berkeley Check-ins in Local Storage:</h4>', 'info');
+                berkeleyToday.forEach(c => {
+                    log(`• ${c.name} - ${c.timeIn || c.time_in} - ${c.status}`, 'info');
+                });
+            }
+            
+            // Check cloud database
+            try {
+                const supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', 'Berkley')
+                    .eq('date_in', today)
+                    .order('created_at', { ascending: false });
+                
+                if (error) {
+                    log(`⚠️ Cloud query error: ${error.message}`, 'warning');
+                } else {
+                    log(`Found ${data.length} Berkeley check-ins in cloud database today`, 'info');
+                    
+                    if (data.length > 0) {
+                        log('<h4>Berkeley Check-ins in Cloud Database:</h4>', 'info');
+                        data.slice(0, 5).forEach(c => {
+                            log(`• ${c.name} - ${c.time_in} - ${c.status}`, 'info');
+                        });
+                    }
+                }
+            } catch (error) {
+                log(`❌ Database error: ${error.message}`, 'error');
+            }
+            
+            log('<h4>Next Steps:</h4>', 'info');
+            log('1. Open <a href="/front-desk-selector.html" target="_blank">Front Desk Dashboard</a>', 'info');
+            log('2. Select "Berkley" location', 'info');
+            log('3. Verify all check-ins appear correctly', 'info');
+        }
+        
+        async function runAllTests() {
+            clearResults();
+            log('<h2>🚀 Running All Berkeley Production Tests...</h2>', 'info');
+            
+            await testBerkeleyRouting();
+            log('<hr>', 'info');
+            
+            await testBerkeleySync();
+            log('<hr>', 'info');
+            
+            await simulateBerkeleyCheckin();
+            log('<hr>', 'info');
+            
+            await verifyBerkeleyDashboard();
+            
+            log('<h3>✅ All tests completed!</h3>', 'success');
+            log('<p>Berkeley is ready for production if all tests passed.</p>', 'info');
+        }
+        
+        // Initialize
+        window.onload = () => {
+            log('<h2>Berkeley Production Test Ready</h2>', 'info');
+            log('Click "Run All Tests" to verify Berkeley is ready for production.', 'info');
+        };
+    </script>
+</body>
+</html>

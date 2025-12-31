@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BioSync Simple Submit Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 600px; margin: 50px auto; padding: 20px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input, select, textarea { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; }
+        button { background: #007bff; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .debug { background: #f8f9fa; border: 1px solid #dee2e6; padding: 15px; margin-top: 20px; font-family: monospace; white-space: pre-wrap; }
+        .status { padding: 10px; margin-top: 10px; border-radius: 4px; }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+    </style>
+</head>
+<body>
+    <h1>BioSync Simple Submit Test</h1>
+    <p>This form uses the exact same structure as biosync-intake.html but with minimal fields for testing.</p>
+    
+    <form id="test-form" method="POST" action="/.netlify/functions/biosync-intake-handler">
+        <div class="form-group">
+            <label for="first_name">First Name</label>
+            <input type="text" id="first_name" name="first_name" value="SilvioFinalAI" required>
+        </div>
+        
+        <div class="form-group">
+            <label for="last_name">Last Name</label>
+            <input type="text" id="last_name" name="last_name" value="TestTHREE" required>
+        </div>
+        
+        <div class="form-group">
+            <label for="email">Email</label>
+            <input type="email" id="email" name="email" value="sjc543@gmail.com" required>
+        </div>
+        
+        <div class="form-group">
+            <label for="phone">Phone</label>
+            <input type="tel" id="phone" name="phone" value="248-722-2005" required>
+        </div>
+        
+        <div class="form-group">
+            <label for="dob">Date of Birth</label>
+            <input type="date" id="dob" name="dob" value="1985-06-30" required>
+        </div>
+        
+        <div class="form-group">
+            <label>Services</label>
+            <label><input type="checkbox" name="services[]" value="Chiropractic" checked> Chiropractic</label>
+            <label><input type="checkbox" name="services[]" value="Dry Needling" checked> Dry Needling</label>
+            <label><input type="checkbox" name="services[]" value="Blood / Urine Testing" checked> Lab Analysis</label>
+        </div>
+        
+        <div class="form-group">
+            <label for="goals">Goals</label>
+            <textarea id="goals" name="goals" rows="3" required>Increase muscle decrease belly, fat, and increase energy</textarea>
+        </div>
+        
+        <div class="form-group">
+            <label for="medications">Medications</label>
+            <textarea id="medications" name="medications" required>None</textarea>
+        </div>
+        
+        <div class="form-group">
+            <label for="preferred_location">Preferred Location</label>
+            <select id="preferred_location" name="preferred_location" required>
+                <option value="birmingham">Birmingham</option>
+                <option value="berkley">Berkley</option>
+            </select>
+        </div>
+        
+        <button type="submit">Submit Form (Standard POST)</button>
+        <button type="button" onclick="submitWithDebug()">Submit with Debug Handler</button>
+        <button type="button" onclick="submitAsAjax()">Submit as AJAX</button>
+    </form>
+    
+    <div id="status"></div>
+    <div id="debug" class="debug" style="display:none;"></div>
+    
+    <script>
+        // Intercept form submission to see what's being sent
+        document.getElementById('test-form').addEventListener('submit', function(e) {
+            const debug = document.getElementById('debug');
+            debug.style.display = 'block';
+            debug.textContent = 'Standard form submission initiated...\n';
+            
+            // Log form data
+            const formData = new FormData(e.target);
+            debug.textContent += '\nForm fields being sent:\n';
+            for (let [key, value] of formData.entries()) {
+                debug.textContent += `${key}: ${value}\n`;
+            }
+            
+            // Don't prevent default - let it submit normally
+            debug.textContent += '\nSubmitting to: ' + e.target.action;
+        });
+        
+        async function submitWithDebug() {
+            const form = document.getElementById('test-form');
+            const status = document.getElementById('status');
+            const debug = document.getElementById('debug');
+            
+            debug.style.display = 'block';
+            status.innerHTML = '<div class="status">Submitting to debug handler...</div>';
+            
+            const formData = new FormData(form);
+            
+            // Show what we're sending
+            debug.textContent = '=== Debug Submission ===\n';
+            for (let [key, value] of formData.entries()) {
+                debug.textContent += `${key}: ${value}\n`;
+            }
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-intake-handler-debug', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                debug.textContent += '\n=== Debug Response ===\n';
+                debug.textContent += JSON.stringify(result, null, 2);
+                
+                if (result.debug && result.keyFieldsStatus) {
+                    status.innerHTML = '<div class="status ' + (result.patientName !== 'Unknown' ? 'success' : 'error') + '">';
+                    status.innerHTML += 'Patient Name: ' + result.patientName + '<br>';
+                    status.innerHTML += 'Fields Received: ' + result.fieldsReceived + '<br>';
+                    status.innerHTML += 'Key Fields Status:<br>';
+                    for (let [field, present] of Object.entries(result.keyFieldsStatus)) {
+                        status.innerHTML += `- ${field}: ${present ? '✓' : '✗'}<br>`;
+                    }
+                    status.innerHTML += '</div>';
+                }
+            } catch (error) {
+                status.innerHTML = '<div class="status error">Error: ' + error.message + '</div>';
+                debug.textContent += '\n=== Error ===\n' + error.toString();
+            }
+        }
+        
+        async function submitAsAjax() {
+            const form = document.getElementById('test-form');
+            const status = document.getElementById('status');
+            const debug = document.getElementById('debug');
+            
+            debug.style.display = 'block';
+            status.innerHTML = '<div class="status">Submitting as AJAX...</div>';
+            
+            // Try URLSearchParams format
+            const params = new URLSearchParams();
+            const formData = new FormData(form);
+            for (let [key, value] of formData.entries()) {
+                params.append(key, value);
+            }
+            
+            debug.textContent = '=== AJAX Submission (URLSearchParams) ===\n';
+            debug.textContent += 'Sending as: application/x-www-form-urlencoded\n';
+            debug.textContent += 'Data: ' + params.toString() + '\n';
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-intake-handler', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded'
+                    },
+                    body: params.toString()
+                });
+                
+                const result = await response.json();
+                debug.textContent += '\n=== Response ===\n';
+                debug.textContent += JSON.stringify(result, null, 2);
+                
+                if (result.success) {
+                    status.innerHTML = '<div class="status success">Success! Submission ID: ' + result.submission_id + '</div>';
+                } else {
+                    status.innerHTML = '<div class="status error">Failed: ' + (result.error || 'Unknown error') + '</div>';
+                }
+            } catch (error) {
+                status.innerHTML = '<div class="status error">Error: ' + error.message + '</div>';
+                debug.textContent += '\n=== Error ===\n' + error.toString();
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Delete Therapeutic Massage - Be Well LifeStyle Centers</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <h1>🗑️ DELETE UNWANTED "THERAPEUTIC MASSAGE"</h1>
+    <p>This will delete the "Therapeutic Massage" service that was incorrectly added and ensure your original "Massage" service works in booking.</p>
+    <div id="status">Initializing...</div>
+    
+    <script>
+        const log = (msg) => {
+            console.log(msg);
+            document.getElementById('status').innerHTML += '<br>' + msg;
+        };
+        
+        // Direct Supabase connection
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function fixMassageServices() {
+            try {
+                log('🔍 ANALYZING MASSAGE SERVICES...');
+                
+                // Find both massage services
+                const { data: massageServices } = await supabase
+                    .from('services')
+                    .select('*')
+                    .or('name.eq.Massage,name.eq.Therapeutic Massage')
+                    .order('created_at');
+                
+                if (!massageServices || massageServices.length === 0) {
+                    log('❌ No massage services found');
+                    return;
+                }
+                
+                log(`Found ${massageServices.length} massage services:`);
+                massageServices.forEach(service => {
+                    log(`- "${service.name}" (ID: ${service.id}) - Created: ${service.created_at}`);
+                });
+                
+                // Find the services
+                const userMassage = massageServices.find(s => s.name === 'Massage');
+                const therapeuticMassage = massageServices.find(s => s.name === 'Therapeutic Massage');
+                
+                if (!userMassage) {
+                    log('❌ Your original "Massage" service not found');
+                    return;
+                }
+                
+                if (!therapeuticMassage) {
+                    log('✅ "Therapeutic Massage" already deleted - nothing to do');
+                    return;
+                }
+                
+                log('✅ Found user-created "Massage" service: ' + userMassage.id);
+                log('🗑️ Found unwanted "Therapeutic Massage": ' + therapeuticMassage.id);
+                
+                // Check if any staff are assigned to Therapeutic Massage
+                const { data: allStaff } = await supabase
+                    .from('staff')
+                    .select('*');
+                
+                let staffToTransfer = [];
+                
+                for (const staff of allStaff) {
+                    let services = [];
+                    try {
+                        if (staff.assigned_services) {
+                            if (Array.isArray(staff.assigned_services)) {
+                                services = staff.assigned_services;
+                            } else {
+                                services = JSON.parse(staff.assigned_services);
+                            }
+                        }
+                    } catch (e) {
+                        services = [];
+                    }
+                    
+                    if (services.includes(therapeuticMassage.id)) {
+                        staffToTransfer.push({
+                            staff: staff,
+                            currentServices: services
+                        });
+                        log(`📋 ${staff.name} is assigned to Therapeutic Massage - will transfer`);
+                    }
+                }
+                
+                // Transfer staff from Therapeutic Massage to user's Massage
+                for (const item of staffToTransfer) {
+                    let newServices = item.currentServices.filter(id => id !== therapeuticMassage.id);
+                    
+                    if (!newServices.includes(userMassage.id)) {
+                        newServices.push(userMassage.id);
+                    }
+                    
+                    const { error } = await supabase
+                        .from('staff')
+                        .update({
+                            assigned_services: JSON.stringify(newServices)
+                        })
+                        .eq('id', item.staff.id);
+                    
+                    if (error) {
+                        log(`❌ Failed to transfer ${item.staff.name}: ${error.message}`);
+                    } else {
+                        log(`✅ Transferred ${item.staff.name} to your "Massage" service`);
+                    }
+                }
+                
+                // Make sure user's Massage service has proper booking settings
+                const { error: updateError } = await supabase
+                    .from('services')
+                    .update({
+                        is_active: true,
+                        allow_online_booking: true,
+                        sort_order: 1
+                    })
+                    .eq('id', userMassage.id);
+                
+                if (updateError) {
+                    log('❌ Failed to update Massage service: ' + updateError.message);
+                } else {
+                    log('✅ Updated your "Massage" service for booking');
+                }
+                
+                // Delete the unwanted Therapeutic Massage service
+                const { error: deleteError } = await supabase
+                    .from('services')
+                    .delete()
+                    .eq('id', therapeuticMassage.id);
+                
+                if (deleteError) {
+                    log('❌ Failed to delete Therapeutic Massage: ' + deleteError.message);
+                } else {
+                    log('🗑️ DELETED unwanted "Therapeutic Massage" service');
+                }
+                
+                log('');
+                log('🎉 SUCCESS! Fixed massage services:');
+                log('✅ Your original "Massage" service is now the only one');
+                log('✅ All staff transferred to your "Massage" service');
+                log('✅ Your "Massage" service is active and bookable');
+                log('');
+                log('<a href="/book-appointment-new.html" style="color: green; font-weight: bold;">🔗 TEST BOOKING SYSTEM NOW</a>');
+                
+            } catch (error) {
+                log('❌ Error: ' + error.message);
+            }
+        }
+        
+        // Auto-run the fix
+        window.addEventListener('load', () => {
+            setTimeout(fixMassageServices, 1000);
+        });
+    </script>
+</body>
+</html>

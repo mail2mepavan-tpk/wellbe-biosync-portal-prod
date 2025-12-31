@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trace Check-in Path</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background: #f5f5f5; }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; }
+        .step { padding: 10px; margin: 10px 0; border: 1px solid #ddd; border-radius: 4px; }
+        .success { background: #d4edda; border-color: #c3e6cb; }
+        .error { background: #f8d7da; border-color: #f5c6cb; }
+        .info { background: #d1ecf1; border-color: #bee5eb; }
+        .warning { background: #fff3cd; border-color: #ffeaa7; }
+        button { padding: 10px 20px; margin: 5px; border: none; border-radius: 4px; cursor: pointer; background: #007bff; color: white; }
+        .code { background: #f8f9fa; padding: 10px; border-radius: 4px; font-family: monospace; margin: 10px 0; white-space: pre-wrap; max-height: 300px; overflow-y: auto; }
+        .realtime { border-left: 4px solid #28a745; padding-left: 15px; margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Trace Check-in Path</h1>
+        <p>This tool will trace exactly what happens during a real check-in vs test patient.</p>
+        
+        <button onclick="analyzeCurrentState()">Analyze Current State</button>
+        <button onclick="watchRealTime()">Start Real-time Monitoring</button>
+        <button onclick="compareCheckins()">Compare Test vs Real</button>
+        <button onclick="clearLogs()">Clear Logs</button>
+        
+        <div id="results"></div>
+        
+        <h3>Real-time Monitoring:</h3>
+        <div id="monitoring" class="realtime"></div>
+        
+        <h3>Latest Check-ins Analysis:</h3>
+        <div id="analysis"></div>
+    </div>
+
+    <script>
+        let monitoring = false;
+        let lastCheckinCount = 0;
+
+        function log(message, type = 'info') {
+            const resultsDiv = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = `step ${type}`;
+            div.innerHTML = `<strong>${new Date().toLocaleTimeString()}</strong>: ${message}`;
+            resultsDiv.appendChild(div);
+        }
+
+        function monitorLog(message) {
+            const monitorDiv = document.getElementById('monitoring');
+            const div = document.createElement('div');
+            div.innerHTML = `<strong>${new Date().toLocaleTimeString()}</strong>: ${message}`;
+            monitorDiv.appendChild(div);
+            
+            // Keep only last 20 entries
+            const entries = monitorDiv.children;
+            if (entries.length > 20) {
+                monitorDiv.removeChild(entries[0]);
+            }
+        }
+
+        function analyzeCurrentState() {
+            document.getElementById('results').innerHTML = '';
+            log('🔍 Starting comprehensive check-in analysis...', 'info');
+            
+            // Check localStorage state
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            
+            log(`📊 Total check-ins in localStorage: ${allCheckins.length}`, 'info');
+            
+            // Analyze today's check-ins
+            const todayCheckins = allCheckins.filter(c => {
+                const checkinDate = c.dateIn || c.date_in;
+                return checkinDate === today;
+            });
+            
+            log(`📅 Today's check-ins: ${todayCheckins.length}`, 'info');
+            
+            // Break down by location
+            const locationCounts = {};
+            todayCheckins.forEach(c => {
+                const loc = c.location || 'Unknown';
+                locationCounts[loc] = (locationCounts[loc] || 0) + 1;
+            });
+            
+            log(`🏢 Location breakdown: ${JSON.stringify(locationCounts)}`, 'info');
+            
+            // Check for test patients
+            const testCheckins = todayCheckins.filter(c => 
+                (c.name || '').toLowerCase().includes('test') ||
+                (c.phone || '').includes('test') ||
+                c.source === 'test-tool'
+            );
+            
+            log(`🧪 Test check-ins today: ${testCheckins.length}`, 'info');
+            
+            // Analyze the latest real check-in
+            const realCheckins = todayCheckins.filter(c => 
+                !(c.name || '').toLowerCase().includes('test') &&
+                !(c.phone || '').includes('test') &&
+                c.source !== 'test-tool'
+            );
+            
+            log(`👥 Real check-ins today: ${realCheckins.length}`, 'info');
+            
+            if (realCheckins.length > 0) {
+                const latest = realCheckins[realCheckins.length - 1];
+                log(`🔍 Latest real check-in analysis:`, 'info');
+                log(`- Name: ${latest.name}`, 'info');
+                log(`- Location: ${latest.location}`, latest.location === 'UWM' ? 'success' : 'error');
+                log(`- Time: ${latest.timeIn}`, 'info');
+                log(`- Source: ${latest.source}`, 'info');
+                log(`- ID: ${latest.id}`, 'info');
+                
+                // Show full data structure
+                const analysisDiv = document.getElementById('analysis');
+                analysisDiv.innerHTML = `<div class="code">Latest Real Check-in Data:
+${JSON.stringify(latest, null, 2)}</div>`;
+            }
+            
+            // Check URL and location settings
+            const currentUrl = window.location.href;
+            const savedLocation = localStorage.getItem('bewell-checkin-location');
+            const forcedLocation = localStorage.getItem('FORCE_LOCATION');
+            
+            log(`🌐 Current URL: ${currentUrl}`, 'info');
+            log(`📍 Saved location: ${savedLocation}`, 'info');
+            log(`🎯 Forced location: ${forcedLocation}`, 'info');
+            
+            // Check if we're on the right page
+            if (currentUrl.includes('patient-checkin-enhanced.html')) {
+                const urlParams = new URLSearchParams(window.location.search);
+                const urlLocation = urlParams.get('location');
+                log(`📋 URL location parameter: ${urlLocation}`, urlLocation === 'UWM' ? 'success' : 'warning');
+            }
+        }
+
+        function watchRealTime() {
+            if (monitoring) {
+                monitoring = false;
+                log('⏹️ Stopped real-time monitoring', 'info');
+                return;
+            }
+            
+            monitoring = true;
+            lastCheckinCount = JSON.parse(localStorage.getItem('allCheckins') || '[]').length;
+            log('▶️ Started real-time monitoring - watching for new check-ins...', 'success');
+            
+            // Monitor localStorage changes
+            const originalSetItem = localStorage.setItem;
+            localStorage.setItem = function(key, value) {
+                if (key === 'allCheckins') {
+                    const newData = JSON.parse(value);
+                    if (newData.length > lastCheckinCount) {
+                        const newCheckin = newData[newData.length - 1];
+                        monitorLog(`🆕 NEW CHECK-IN: ${newCheckin.name} at ${newCheckin.location}`);
+                        monitorLog(`📋 Data: ${JSON.stringify(newCheckin, null, 2)}`);
+                        lastCheckinCount = newData.length;
+                    }
+                }
+                return originalSetItem.apply(this, arguments);
+            };
+            
+            // Also monitor storage events
+            window.addEventListener('storage', function(e) {
+                if (e.key === 'allCheckins' && monitoring) {
+                    monitorLog(`📡 Storage event detected: ${e.key}`);
+                }
+            });
+            
+            monitorLog('👀 Monitoring localStorage.setItem and storage events...');
+        }
+
+        function compareCheckins() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            
+            const todayCheckins = allCheckins.filter(c => {
+                const checkinDate = c.dateIn || c.date_in;
+                return checkinDate === today;
+            });
+            
+            const testCheckins = todayCheckins.filter(c => 
+                (c.name || '').toLowerCase().includes('test') ||
+                (c.phone || '').includes('test') ||
+                c.source === 'test-tool'
+            );
+            
+            const realCheckins = todayCheckins.filter(c => 
+                !(c.name || '').toLowerCase().includes('test') &&
+                !(c.phone || '').includes('test') &&
+                c.source !== 'test-tool'
+            );
+            
+            log('🔬 Comparing Test vs Real Check-ins:', 'info');
+            
+            if (testCheckins.length > 0 && realCheckins.length > 0) {
+                const testSample = testCheckins[testCheckins.length - 1];
+                const realSample = realCheckins[realCheckins.length - 1];
+                
+                log('📊 Comparison Results:', 'info');
+                log(`Test Location: ${testSample.location} | Real Location: ${realSample.location}`, 
+                    testSample.location === realSample.location ? 'success' : 'error');
+                log(`Test Source: ${testSample.source} | Real Source: ${realSample.source}`, 'info');
+                log(`Test ID: ${testSample.id} | Real ID: ${realSample.id}`, 'info');
+                
+                // Check for key differences
+                const differences = [];
+                Object.keys(testSample).forEach(key => {
+                    if (testSample[key] !== realSample[key] && !['name', 'phone', 'id', 'timeIn'].includes(key)) {
+                        differences.push(`${key}: Test="${testSample[key]}" vs Real="${realSample[key]}"`);
+                    }
+                });
+                
+                if (differences.length > 0) {
+                    log(`🚨 Key Differences Found:`, 'warning');
+                    differences.forEach(diff => log(`- ${diff}`, 'warning'));
+                } else {
+                    log(`✅ No significant differences found`, 'success');
+                }
+                
+            } else {
+                if (testCheckins.length === 0) log('❌ No test check-ins found today', 'error');
+                if (realCheckins.length === 0) log('❌ No real check-ins found today', 'error');
+            }
+        }
+
+        function clearLogs() {
+            document.getElementById('results').innerHTML = '';
+            document.getElementById('monitoring').innerHTML = '';
+            document.getElementById('analysis').innerHTML = '';
+            monitoring = false;
+        }
+
+        // Auto-start analysis on load
+        window.onload = function() {
+            log('🔍 Check-in Path Tracer Ready', 'info');
+            analyzeCurrentState();
+        };
+    </script>
+</body>
+</html>

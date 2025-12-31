@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Accounting Services Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .data-section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        pre {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .btn {
+            background: #6B46C1;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn:hover {
+            background: #5936A1;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Test Accounting Services Data</h1>
+        
+        <div class="data-section">
+            <h2>Instructions</h2>
+            <p>This tool helps diagnose why services aren't showing in the Patient Details section of the Daily Accounting Report.</p>
+            <ol>
+                <li>Select a location and date</li>
+                <li>Click "Load Archive Data"</li>
+                <li>Check if services are present in the data</li>
+            </ol>
+        </div>
+
+        <div class="data-section">
+            <label for="location">Location:</label>
+            <select id="location">
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM" selected>UWM</option>
+            </select>
+            
+            <label for="date" style="margin-left: 20px;">Date:</label>
+            <input type="date" id="date" value="2025-09-16">
+            
+            <button class="btn" onclick="loadArchive()">Load Archive Data</button>
+            <button class="btn" onclick="showAvailableKeys()">Show Available Archives</button>
+        </div>
+
+        <div id="results"></div>
+    </div>
+
+    <script>
+        async function loadArchive() {
+            const location = document.getElementById('location').value;
+            const date = document.getElementById('date').value;
+            const resultsDiv = document.getElementById('results');
+            
+            resultsDiv.innerHTML = '<p>Loading...</p>';
+            
+            try {
+                // Try to load from localStorage - try multiple key formats
+                let archiveData = null;
+                const keys = [
+                    `archive_${date}_${location.toLowerCase()}`,  // Try lowercase
+                    `archive_${date}_${location}`,                // Try as-is
+                    `archive_${location}_${date}`,                // Try reversed
+                    `accounting_export_${date}_${location.toLowerCase()}`, // Try export format
+                    `accounting_export_${location}_${date}`,      // Try export reversed
+                    `accounting_export_${date}`,                  // Try without location
+                    `accounting_final_${date}`,                   // Try final format
+                    `accounting_archive_${date}`,                 // Try archive format
+                    `daily_report_${date}_${location.toLowerCase()}` // Try daily report format
+                ];
+                
+                for (const key of keys) {
+                    archiveData = localStorage.getItem(key);
+                    if (archiveData) {
+                        console.log('Found archive with key:', key);
+                        break;
+                    }
+                }
+                
+                if (!archiveData) {
+                    resultsDiv.innerHTML = '<div class="error">No archive found for this date and location</div>';
+                    return;
+                }
+                
+                const data = JSON.parse(archiveData);
+                
+                // Display summary
+                let html = '<div class="success">Archive found!</div>';
+                
+                html += '<div class="data-section">';
+                html += '<h3>Summary</h3>';
+                html += `<p>Total Patients: ${data.checkins.length}</p>`;
+                html += `<p>Date: ${data.date}</p>`;
+                html += `<p>Location: ${data.location}</p>`;
+                html += '</div>';
+                
+                // Check services data
+                html += '<div class="data-section">';
+                html += '<h3>Services Analysis</h3>';
+                
+                let hasServices = false;
+                let emptyServices = 0;
+                let servicesFound = new Set();
+                
+                data.checkins.forEach((checkin, idx) => {
+                    if (checkin.services && checkin.services.length > 0) {
+                        hasServices = true;
+                        checkin.services.forEach(service => {
+                            if (service && service.trim() !== '') {
+                                servicesFound.add(service);
+                            } else {
+                                emptyServices++;
+                            }
+                        });
+                    }
+                });
+                
+                html += `<p>Has services array: ${hasServices ? 'YES' : 'NO'}</p>`;
+                html += `<p>Unique services found: ${servicesFound.size}</p>`;
+                html += `<p>Empty service entries: ${emptyServices}</p>`;
+                
+                if (servicesFound.size > 0) {
+                    html += '<p>Services found:</p><ul>';
+                    servicesFound.forEach(service => {
+                        html += `<li>${service}</li>`;
+                    });
+                    html += '</ul>';
+                }
+                html += '</div>';
+                
+                // Show sample patient data
+                html += '<div class="data-section">';
+                html += '<h3>Sample Patient Data (First 3)</h3>';
+                html += '<pre>' + JSON.stringify(data.checkins.slice(0, 3), null, 2) + '</pre>';
+                html += '</div>';
+                
+                // Show full structure
+                html += '<div class="data-section">';
+                html += '<h3>Full Archive Structure</h3>';
+                html += '<button class="btn" onclick="toggleFullData()">Show/Hide Full Data</button>';
+                html += '<div id="fullData" style="display:none; margin-top:10px;">';
+                html += '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+                html += '</div>';
+                html += '</div>';
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                console.error('Error loading archive:', error);
+            }
+        }
+        
+        function toggleFullData() {
+            const fullDataDiv = document.getElementById('fullData');
+            fullDataDiv.style.display = fullDataDiv.style.display === 'none' ? 'block' : 'none';
+        }
+        
+        function showAvailableKeys() {
+            const resultsDiv = document.getElementById('results');
+            let html = '<div class="data-section"><h3>Available Archives:</h3>';
+            
+            // Find all relevant keys
+            const relevantKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && (key.includes('archive_') || key.includes('accounting_'))) {
+                    relevantKeys.push(key);
+                }
+            }
+            
+            // Sort and group by type
+            relevantKeys.sort();
+            
+            html += '<h4>Archive Keys:</h4><ul>';
+            relevantKeys.filter(k => k.startsWith('archive_')).forEach(key => {
+                html += `<li>${key}</li>`;
+            });
+            html += '</ul>';
+            
+            html += '<h4>Accounting Export Keys:</h4><ul>';
+            relevantKeys.filter(k => k.includes('accounting_export')).forEach(key => {
+                html += `<li>${key}</li>`;
+            });
+            html += '</ul>';
+            
+            html += '<h4>Other Accounting Keys:</h4><ul>';
+            relevantKeys.filter(k => k.includes('accounting_') && !k.includes('export')).forEach(key => {
+                html += `<li>${key}</li>`;
+            });
+            html += '</ul>';
+            
+            html += '</div>';
+            resultsDiv.innerHTML = html;
+        }
+        
+        // Set today's date
+        document.getElementById('date').value = new Date().toISOString().split('T')[0];
+    </script>
+</body>
+</html>

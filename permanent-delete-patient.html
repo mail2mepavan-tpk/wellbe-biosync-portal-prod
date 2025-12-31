@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Permanent Patient Deletion</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #dc3545;
+            border-bottom: 3px solid #dc3545;
+            padding-bottom: 10px;
+        }
+        .warning {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #dc3545;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #28a745;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #17a2b8;
+        }
+        button {
+            padding: 12px 24px;
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .delete-btn {
+            background: #dc3545;
+            color: white;
+        }
+        .delete-btn:hover {
+            background: #c82333;
+        }
+        .search-btn {
+            background: #007bff;
+            color: white;
+        }
+        .search-btn:hover {
+            background: #0056b3;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border: 1px solid #ddd;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        tr:hover {
+            background: #f8f9fa;
+        }
+        .delete-cell {
+            text-align: center;
+        }
+        input[type="text"] {
+            padding: 8px;
+            width: 300px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🗑️ Permanent Patient Deletion Tool</h1>
+        
+        <div class="warning">
+            <h3>⚠️ WARNING: Permanent Deletion</h3>
+            <p>This tool deletes patients from BOTH local storage AND the cloud database.</p>
+            <p>Deleted patients will NOT come back when you refresh!</p>
+        </div>
+
+        <div class="info">
+            <h3>Search for Patient to Delete:</h3>
+            <input type="text" id="searchInput" placeholder="Enter patient name (e.g., Silvio)">
+            <button class="search-btn" onclick="searchPatients()">Search</button>
+        </div>
+
+        <div id="searchResults"></div>
+        
+        <div id="deleteResults"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        let supabase;
+        
+        window.addEventListener('DOMContentLoaded', () => {
+            if (window.supabase && window.supabase.createClient) {
+                supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                console.log('✅ Supabase initialized');
+            }
+        });
+
+        async function searchPatients() {
+            const searchTerm = document.getElementById('searchInput').value.trim();
+            if (!searchTerm) {
+                alert('Please enter a patient name to search');
+                return;
+            }
+
+            const resultsDiv = document.getElementById('searchResults');
+            resultsDiv.innerHTML = '<div class="info">Searching...</div>';
+
+            // Search in localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const localMatches = allCheckins.filter(c => 
+                (c.name || c.patient_name || '').toLowerCase().includes(searchTerm.toLowerCase())
+            );
+
+            // Search in cloud
+            let cloudMatches = [];
+            if (supabase) {
+                try {
+                    const { data, error } = await supabase
+                        .from('patient_check_ins')
+                        .select('*')
+                        .ilike('patient_name', `%${searchTerm}%`)
+                        .order('created_at', { ascending: false });
+
+                    if (!error && data) {
+                        cloudMatches = data;
+                    }
+                } catch (e) {
+                    console.error('Cloud search error:', e);
+                }
+            }
+
+            // Display results
+            let html = '<h3>Search Results:</h3>';
+            
+            if (localMatches.length === 0 && cloudMatches.length === 0) {
+                html += '<div class="warning">No patients found matching "' + searchTerm + '"</div>';
+            } else {
+                html += '<table><thead><tr><th>Name</th><th>Location</th><th>Date</th><th>Source</th><th>Action</th></tr></thead><tbody>';
+                
+                // Show local matches
+                localMatches.forEach(patient => {
+                    html += `<tr>
+                        <td>${patient.name || patient.patient_name}</td>
+                        <td>${patient.location}</td>
+                        <td>${patient.dateIn || patient.date_in}</td>
+                        <td>Local</td>
+                        <td class="delete-cell">
+                            <button class="delete-btn" onclick="deletePatient('${patient.id}', '${(patient.name || patient.patient_name).replace(/'/g, "\\'")}')">Delete</button>
+                        </td>
+                    </tr>`;
+                });
+
+                // Show cloud matches
+                const localIds = localMatches.map(p => p.id);
+                cloudMatches.forEach(patient => {
+                    if (!localIds.includes(patient.id)) {
+                        html += `<tr>
+                            <td>${patient.patient_name}</td>
+                            <td>${patient.location}</td>
+                            <td>${new Date(patient.created_at).toLocaleDateString()}</td>
+                            <td>Cloud Only</td>
+                            <td class="delete-cell">
+                                <button class="delete-btn" onclick="deletePatient('${patient.id}', '${patient.patient_name.replace(/'/g, "\\'")}')">Delete</button>
+                            </td>
+                        </tr>`;
+                    }
+                });
+                
+                html += '</tbody></table>';
+            }
+
+            resultsDiv.innerHTML = html;
+        }
+
+        async function deletePatient(patientId, patientName) {
+            if (!confirm(`Are you sure you want to PERMANENTLY delete ${patientName}?\n\nThis will remove them from BOTH local storage AND the cloud.`)) {
+                return;
+            }
+
+            const resultsDiv = document.getElementById('deleteResults');
+            resultsDiv.innerHTML = '<div class="info">Deleting patient...</div>';
+
+            let localDeleted = false;
+            let cloudDeleted = false;
+            let errors = [];
+
+            // 1. Delete from localStorage
+            try {
+                let allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const beforeCount = allCheckins.length;
+                allCheckins = allCheckins.filter(c => c.id !== patientId);
+                const afterCount = allCheckins.length;
+                
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                
+                if (beforeCount > afterCount) {
+                    localDeleted = true;
+                }
+
+                // Also add to permanently deleted list
+                let deletedIds = JSON.parse(localStorage.getItem('permanentlyDeletedIds') || '[]');
+                if (!deletedIds.includes(patientId)) {
+                    deletedIds.push(patientId);
+                    localStorage.setItem('permanentlyDeletedIds', JSON.stringify(deletedIds));
+                }
+            } catch (e) {
+                errors.push(`Local deletion error: ${e.message}`);
+            }
+
+            // 2. Delete from cloud
+            if (supabase) {
+                try {
+                    const { error } = await supabase
+                        .from('patient_check_ins')
+                        .delete()
+                        .eq('id', patientId);
+
+                    if (error) {
+                        errors.push(`Cloud deletion error: ${error.message}`);
+                    } else {
+                        cloudDeleted = true;
+                    }
+                } catch (e) {
+                    errors.push(`Cloud exception: ${e.message}`);
+                }
+            }
+
+            // Show results
+            let html = '';
+            if (localDeleted || cloudDeleted) {
+                html += `<div class="success">
+                    <h3>✅ Patient Deleted Successfully!</h3>
+                    <ul>
+                        <li>Local deletion: ${localDeleted ? '✅ Success' : '❌ Failed'}</li>
+                        <li>Cloud deletion: ${cloudDeleted ? '✅ Success' : '❌ Failed'}</li>
+                        <li>Added to permanent deletion list: ✅</li>
+                    </ul>
+                    <p><strong>${patientName} will NOT reappear when you refresh!</strong></p>
+                </div>`;
+            }
+
+            if (errors.length > 0) {
+                html += '<div class="warning">Errors encountered:<br>' + errors.join('<br>') + '</div>';
+            }
+
+            resultsDiv.innerHTML = html;
+
+            // Refresh search results
+            setTimeout(() => searchPatients(), 2000);
+        }
+
+        // Auto-search if we know it's Silvio
+        window.addEventListener('DOMContentLoaded', () => {
+            setTimeout(() => {
+                document.getElementById('searchInput').value = 'Silvio';
+                searchPatients();
+            }, 500);
+        });
+    </script>
+</body>
+</html>

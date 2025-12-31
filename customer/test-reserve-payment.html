@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Reserve Payment</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        
+        .test-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        input {
+            width: 100%;
+            padding: 0.75rem;
+            margin-bottom: 1rem;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+        
+        button {
+            width: 100%;
+            padding: 0.75rem;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 1rem;
+            margin-bottom: 0.5rem;
+        }
+        
+        button:hover {
+            background: #5a5cb8;
+        }
+        
+        .result {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .result.success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #10b981;
+        }
+        
+        .result.error {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #ef4444;
+        }
+        
+        .result.info {
+            background: #e0e7ff;
+            color: #3730a3;
+            border: 1px solid #6366f1;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Reserve Payment Flow</h1>
+    
+    <div class="test-card">
+        <h2>Step 1: Find Card by Name</h2>
+        <input type="text" id="nameSearch" placeholder="Enter name (e.g., Silvio)" value="Silvio">
+        <button onclick="searchByName()">
+            <i class="fas fa-search"></i> Search
+        </button>
+        <div id="searchResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Step 2: Test Payment</h2>
+        <input type="text" id="cardNumber" placeholder="Card Number (will be filled from search)">
+        <input type="password" id="pin" placeholder="Enter PIN">
+        <input type="number" id="amount" placeholder="Amount ($)" value="1.00" step="0.01">
+        <button onclick="testQuote()">
+            <i class="fas fa-check-circle"></i> Test Quote
+        </button>
+        <button onclick="testPayment()">
+            <i class="fas fa-credit-card"></i> Test Payment
+        </button>
+        <div id="paymentResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Step 3: Direct API Test</h2>
+        <button onclick="testDirectQuote()">Test Direct Quote API</button>
+        <button onclick="testDirectPayment()">Test Direct Payment API</button>
+        <div id="apiResult" class="result" style="display: none;"></div>
+    </div>
+    
+    <script>
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function searchByName() {
+            const name = document.getElementById('nameSearch').value;
+            const resultDiv = document.getElementById('searchResult');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Searching...';
+            
+            try {
+                // Search in master_patients
+                const { data: patients } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name')
+                    .or('first_name.ilike.%' + name + '%,last_name.ilike.%' + name + '%')
+                    .limit(5);
+                
+                if (!patients || patients.length === 0) {
+                    throw new Error('No patients found');
+                }
+                
+                // For each patient, get their wallet
+                const results = [];
+                for (const patient of patients) {
+                    const { data: wallet } = await supabase
+                        .from('wallet_accounts')
+                        .select('wallet_number, wallet_status')
+                        .eq('patient_id', patient.id)
+                        .eq('wallet_status', 'active')
+                        .single();
+                    
+                    if (wallet) {
+                        results.push({
+                            name: patient.first_name + ' ' + patient.last_name,
+                            patient_id: patient.id,
+                            wallet_number: wallet.wallet_number,
+                            status: wallet.wallet_status
+                        });
+                    }
+                }
+                
+                if (results.length > 0) {
+                    // Use first result
+                    document.getElementById('cardNumber').value = results[0].wallet_number;
+                    resultDiv.className = 'result success';
+                    resultDiv.textContent = 'Found ' + results.length + ' card(s):\n\n' + 
+                        results.map(r => r.name + ': ' + r.wallet_number + ' (' + r.status + ')').join('\n');
+                } else {
+                    throw new Error('No active Reserve cards found');
+                }
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+        
+        async function testQuote() {
+            const cardNumber = document.getElementById('cardNumber').value;
+            const pin = document.getElementById('pin').value;
+            const amount = Math.round(parseFloat(document.getElementById('amount').value) * 100);
+            const resultDiv = document.getElementById('paymentResult');
+            
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Testing quote...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/pos-wallet-quote-v2', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        wallet_number: cardNumber,
+                        pin: pin,
+                        order_total_cents: amount,
+                        context: 'test'
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    resultDiv.className = 'result success';
+                    resultDiv.textContent = 'Quote successful!\n\n' + JSON.stringify(result, null, 2);
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.textContent = 'Quote failed (HTTP ' + response.status + '):\n\n' + JSON.stringify(result, null, 2);
+                }
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+        
+        async function testPayment() {
+            const cardNumber = document.getElementById('cardNumber').value;
+            const pin = document.getElementById('pin').value;
+            const amount = Math.round(parseFloat(document.getElementById('amount').value) * 100);
+            const resultDiv = document.getElementById('paymentResult');
+            
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Testing payment...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/pos-wallet-pay-v2', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        wallet_number: cardNumber,
+                        pin: pin,
+                        order_total_cents: amount,
+                        external_ref: 'TEST-' + Date.now(),
+                        context: 'test'
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    resultDiv.className = 'result success';
+                    resultDiv.textContent = 'Payment successful!\n\n' + JSON.stringify(result, null, 2);
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.textContent = 'Payment failed (HTTP ' + response.status + '):\n\n' + JSON.stringify(result, null, 2);
+                }
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Error: ' + error.message;
+            }
+        }
+        
+        async function testDirectQuote() {
+            const resultDiv = document.getElementById('apiResult');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Testing direct API...';
+            
+            const testData = {
+                wallet_number: '6034567890123456',
+                pin: '1234',
+                order_total_cents: 100,
+                context: 'direct_test'
+            };
+            
+            try {
+                const response = await fetch('/.netlify/functions/pos-wallet-quote-v2', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(testData)
+                });
+                
+                resultDiv.textContent = 'Request:\n' + JSON.stringify(testData, null, 2) + '\n\n';
+                resultDiv.textContent += 'Response Status: ' + response.status + '\n\n';
+                
+                const text = await response.text();
+                try {
+                    const json = JSON.parse(text);
+                    resultDiv.textContent += 'Response:\n' + JSON.stringify(json, null, 2);
+                } catch (e) {
+                    resultDiv.textContent += 'Response Text:\n' + text;
+                }
+                
+                resultDiv.className = response.ok ? 'result success' : 'result error';
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Network Error: ' + error.message;
+            }
+        }
+        
+        async function testDirectPayment() {
+            const resultDiv = document.getElementById('apiResult');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result info';
+            resultDiv.textContent = 'Testing direct payment API...';
+            
+            const testData = {
+                wallet_number: '6034567890123456',
+                pin: '1234',
+                order_total_cents: 100,
+                external_ref: 'DIRECT-TEST-' + Date.now(),
+                context: 'direct_test'
+            };
+            
+            try {
+                const response = await fetch('/.netlify/functions/pos-wallet-pay-v2', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(testData)
+                });
+                
+                resultDiv.textContent = 'Request:\n' + JSON.stringify(testData, null, 2) + '\n\n';
+                resultDiv.textContent += 'Response Status: ' + response.status + '\n\n';
+                
+                const text = await response.text();
+                try {
+                    const json = JSON.parse(text);
+                    resultDiv.textContent += 'Response:\n' + JSON.stringify(json, null, 2);
+                } catch (e) {
+                    resultDiv.textContent += 'Response Text:\n' + text;
+                }
+                
+                resultDiv.className = response.ok ? 'result success' : 'result error';
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Network Error: ' + error.message;
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Strict Safety Detection</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #667eea;
+        }
+        .test-case {
+            background: #f9fafb;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        .test-case h3 {
+            margin-top: 0;
+            color: #4b5563;
+        }
+        .test-input {
+            background: #f3f4f6;
+            padding: 10px;
+            border-radius: 6px;
+            margin: 10px 0;
+            font-family: monospace;
+        }
+        .expected {
+            color: #059669;
+            font-weight: bold;
+        }
+        .result {
+            margin-top: 15px;
+            padding: 15px;
+            border-radius: 6px;
+            display: none;
+        }
+        .result.pass {
+            background: #d1fae5;
+            border: 1px solid #10b981;
+        }
+        .result.fail {
+            background: #fee2e2;
+            border: 1px solid #ef4444;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            margin: 5px 0;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        pre {
+            background: #1f2937;
+            color: #f3f4f6;
+            padding: 15px;
+            border-radius: 6px;
+            overflow-x: auto;
+        }
+        .all-tests {
+            margin-top: 30px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔒 Strict Safety Detection Tests</h1>
+        <p>Testing the new context-aware safety detection to prevent false positives</p>
+
+        <div class="test-case">
+            <h3>Test 1: Clean Case - No Mentions</h3>
+            <div class="test-input">Health conditions: "High blood pressure, diabetes"</div>
+            <div class="expected">Expected: ✅ No flags (green badge)</div>
+            <button onclick="runTest(1, 'High blood pressure, diabetes')">Run Test</button>
+            <div id="result1" class="result"></div>
+        </div>
+
+        <div class="test-case">
+            <h3>Test 2: Negated Cancer</h3>
+            <div class="test-input">Health conditions: "No cancer history"</div>
+            <div class="expected">Expected: ✅ No flags (negation detected)</div>
+            <button onclick="runTest(2, 'No cancer history')">Run Test</button>
+            <div id="result2" class="result"></div>
+        </div>
+
+        <div class="test-case">
+            <h3>Test 3: Family History Only</h3>
+            <div class="test-input">Health conditions: "Family history of cancer"</div>
+            <div class="expected">Expected: ✅ No flags (family history excluded)</div>
+            <button onclick="runTest(3, 'Family history of cancer')">Run Test</button>
+            <div id="result3" class="result"></div>
+        </div>
+
+        <div class="test-case">
+            <h3>Test 4: Typo "Cancel"</h3>
+            <div class="test-input">Notes: "Need to cancel appointment"</div>
+            <div class="expected">Expected: ✅ No flags (typo filtered)</div>
+            <button onclick="runTest(4, 'Need to cancel appointment')">Run Test</button>
+            <div id="result4" class="result"></div>
+        </div>
+
+        <div class="test-case">
+            <h3>Test 5: Real Cancer Case</h3>
+            <div class="test-input">Health conditions: "Breast cancer in remission"</div>
+            <div class="expected">Expected: ❌ Cancer flag detected</div>
+            <button onclick="runTest(5, 'Breast cancer in remission')">Run Test</button>
+            <div id="result5" class="result"></div>
+        </div>
+
+        <div class="test-case">
+            <h3>Test 6: Pacemaker Only</h3>
+            <div class="test-input">Health conditions: "Pacemaker installed 2020"</div>
+            <div class="expected">Expected: ❌ Pacemaker flag (no cancer)</div>
+            <button onclick="runTest(6, 'Pacemaker installed 2020')">Run Test</button>
+            <div id="result6" class="result"></div>
+        </div>
+
+        <div class="test-case">
+            <h3>Test 7: Multiple Negations</h3>
+            <div class="test-input">Health conditions: "Denies cancer, negative for pacemaker"</div>
+            <div class="expected">Expected: ✅ No flags (both negated)</div>
+            <button onclick="runTest(7, 'Denies cancer, negative for pacemaker')">Run Test</button>
+            <div id="result7" class="result"></div>
+        </div>
+
+        <div class="test-case">
+            <h3>Test 8: Pregnancy</h3>
+            <div class="test-input">Notes: "Currently pregnant, second trimester"</div>
+            <div class="expected">Expected: ❌ Pregnancy flag</div>
+            <button onclick="runTest(8, 'Currently pregnant, second trimester')">Run Test</button>
+            <div id="result8" class="result"></div>
+        </div>
+
+        <div class="all-tests">
+            <button onclick="runAllTests()" style="background: #10b981; font-size: 18px; padding: 15px 30px;">
+                Run All Tests
+            </button>
+        </div>
+
+        <div id="summary" style="margin-top: 30px; display: none;">
+            <h2>Test Summary</h2>
+            <pre id="summaryContent"></pre>
+        </div>
+    </div>
+
+    <script type="module">
+        import { 
+            checkSafetyFlags, 
+            buildSafetyJSON,
+            violatesSafetyContract 
+        } from './lib/safety-gates-strict.js';
+
+        window.runTest = function(testNum, text) {
+            const resultDiv = document.getElementById(`result${testNum}`);
+            
+            // Build submission object
+            const submission = {
+                health_conditions: text.includes('conditions:') ? text : '',
+                notes: text.includes('Notes:') ? text : '',
+                medications: ''
+            };
+            
+            // If it's not specifically marked, put it in health_conditions
+            if (!text.includes(':')) {
+                submission.health_conditions = text;
+            }
+            
+            // Get safety analysis
+            const flags = checkSafetyFlags(submission);
+            const safetyJSON = buildSafetyJSON(submission);
+            
+            // Determine pass/fail
+            const hasFlags = flags.length > 0;
+            let pass = false;
+            
+            // Tests 1-4, 7 should have no flags
+            if ([1, 2, 3, 4, 7].includes(testNum)) {
+                pass = !hasFlags;
+            } 
+            // Tests 5, 6, 8 should have flags
+            else if ([5, 6, 8].includes(testNum)) {
+                pass = hasFlags;
+                // Test 6 specifically should NOT have cancer
+                if (testNum === 6) {
+                    pass = hasFlags && !flags.some(f => f.flag === 'cancer');
+                }
+            }
+            
+            // Display result
+            resultDiv.style.display = 'block';
+            resultDiv.className = `result ${pass ? 'pass' : 'fail'}`;
+            resultDiv.innerHTML = `
+                <strong>${pass ? '✅ PASS' : '❌ FAIL'}</strong><br>
+                Flags detected: ${flags.length > 0 ? flags.map(f => f.flag).join(', ') : 'None'}<br>
+                Safety message: "${safetyJSON.message}"<br>
+                <details style="margin-top: 10px;">
+                    <summary>Raw Data</summary>
+                    <pre style="background: #f3f4f6; color: #1f2937; padding: 10px; margin-top: 5px;">${JSON.stringify({flags, safetyJSON}, null, 2)}</pre>
+                </details>
+            `;
+        };
+
+        window.runAllTests = function() {
+            const tests = [
+                { num: 1, text: 'High blood pressure, diabetes' },
+                { num: 2, text: 'No cancer history' },
+                { num: 3, text: 'Family history of cancer' },
+                { num: 4, text: 'Need to cancel appointment' },
+                { num: 5, text: 'Breast cancer in remission' },
+                { num: 6, text: 'Pacemaker installed 2020' },
+                { num: 7, text: 'Denies cancer, negative for pacemaker' },
+                { num: 8, text: 'Currently pregnant, second trimester' }
+            ];
+            
+            let passed = 0;
+            let failed = 0;
+            
+            tests.forEach(test => {
+                runTest(test.num, test.text);
+                const resultDiv = document.getElementById(`result${test.num}`);
+                if (resultDiv.className.includes('pass')) {
+                    passed++;
+                } else {
+                    failed++;
+                }
+            });
+            
+            // Show summary
+            document.getElementById('summary').style.display = 'block';
+            document.getElementById('summaryContent').textContent = `
+Test Results Summary
+====================
+Total Tests: ${tests.length}
+Passed: ${passed}
+Failed: ${failed}
+Success Rate: ${Math.round((passed / tests.length) * 100)}%
+
+${passed === tests.length ? '🎉 All tests passed! The strict safety detection is working correctly.' : '⚠️ Some tests failed. Check the implementation.'}
+            `;
+        };
+    </script>
+</body>
+</html>

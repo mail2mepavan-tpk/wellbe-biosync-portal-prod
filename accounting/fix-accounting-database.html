@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Accounting Database Integration</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/accounting-database-integration.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            background: #f8f9fa;
+        }
+        .section h2 {
+            margin-top: 0;
+            color: #495057;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .status.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        .status.warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+        .btn {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        .btn:hover {
+            opacity: 0.9;
+        }
+        .btn:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .btn.success {
+            background: #28a745;
+        }
+        .btn.danger {
+            background: #dc3545;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            border: 1px solid #dee2e6;
+        }
+        .progress {
+            margin: 15px 0;
+        }
+        .progress-bar {
+            background: #e9ecef;
+            height: 30px;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        .progress-fill {
+            background: #28a745;
+            height: 100%;
+            transition: width 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+        }
+        .log-area {
+            max-height: 300px;
+            overflow-y: auto;
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            border: 1px solid #dee2e6;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Fix Accounting Database Integration</h1>
+        <p>This tool will diagnose and fix the accounting database integration so that data is properly saved to Supabase.</p>
+
+        <div class="section">
+            <h2>Step 1: Check Current Status</h2>
+            <button class="btn" onclick="checkStatus()">Check Status</button>
+            <div id="statusResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>Step 2: Create/Fix Database Tables</h2>
+            <button class="btn success" onclick="createTables()">Create Tables</button>
+            <div id="createResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>Step 3: Sync LocalStorage Data</h2>
+            <p>Found <span id="dataCount">0</span> days of accounting data in localStorage</p>
+            <button class="btn success" onclick="syncAllData()" id="syncButton">Sync All Data to Supabase</button>
+            <div id="syncProgress" style="display: none;">
+                <div class="progress">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progressFill" style="width: 0%">0%</div>
+                    </div>
+                </div>
+                <div class="log-area" id="syncLog"></div>
+            </div>
+            <div id="syncResults"></div>
+        </div>
+
+        <div class="section">
+            <h2>Step 4: Verify Results</h2>
+            <button class="btn" onclick="verifyData()">Verify Data in Supabase</button>
+            <button class="btn success" onclick="window.location.href='analytics-dashboard.html'">Go to Analytics Dashboard</button>
+            <div id="verifyResults"></div>
+        </div>
+    </div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', () => {
+            countLocalData();
+        });
+
+        function showStatus(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+            element.appendChild(statusDiv);
+        }
+
+        function clearStatus(elementId) {
+            document.getElementById(elementId).innerHTML = '';
+        }
+
+        function countLocalData() {
+            const accountingKeys = Object.keys(localStorage).filter(key => 
+                key.startsWith('accounting_final_')
+            );
+            document.getElementById('dataCount').textContent = accountingKeys.length;
+        }
+
+        async function checkStatus() {
+            clearStatus('statusResults');
+            showStatus('statusResults', 'Checking database status...', 'info');
+
+            try {
+                // Test connection
+                const { data: testData, error: testError } = await supabase
+                    .from('accounting_daily_entries')
+                    .select('count')
+                    .limit(1);
+
+                if (testError) {
+                    if (testError.message.includes('does not exist')) {
+                        showStatus('statusResults', 'Tables do not exist. Click "Create Tables" to set them up.', 'warning');
+                    } else {
+                        showStatus('statusResults', `Connection error: ${testError.message}`, 'error');
+                    }
+                    return;
+                }
+
+                // Check each table
+                const tables = [
+                    'accounting_daily_entries',
+                    'accounting_patient_entries',
+                    'accounting_service_entries',
+                    'accounting_service_summaries',
+                    'accounting_practitioners',
+                    'accounting_export_history'
+                ];
+
+                let allGood = true;
+                for (const table of tables) {
+                    const { count, error } = await supabase
+                        .from(table)
+                        .select('*', { count: 'exact', head: true });
+
+                    if (error) {
+                        showStatus('statusResults', `❌ ${table}: ${error.message}`, 'error');
+                        allGood = false;
+                    } else {
+                        showStatus('statusResults', `✅ ${table}: Found (${count || 0} records)`, 'success');
+                    }
+                }
+
+                if (allGood) {
+                    showStatus('statusResults', 'All tables are properly configured!', 'success');
+                }
+
+            } catch (error) {
+                showStatus('statusResults', `Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function createTables() {
+            clearStatus('createResults');
+            showStatus('createResults', 'Creating database tables...', 'info');
+
+            const createTablesSql = `
+-- Create accounting tables in public schema
+-- These tables store accounting data from the front desk exports
+
+-- 1. Daily Entries Table
+CREATE TABLE IF NOT EXISTS accounting_daily_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entry_date DATE NOT NULL,
+    location_id TEXT NOT NULL,
+    location_name TEXT NOT NULL,
+    total_patients INTEGER DEFAULT 0,
+    new_patients INTEGER DEFAULT 0,
+    returning_patients INTEGER DEFAULT 0,
+    total_services INTEGER DEFAULT 0,
+    total_service_revenue DECIMAL(10,2) DEFAULT 0.00,
+    total_tips DECIMAL(10,2) DEFAULT 0.00,
+    total_cafe_sales DECIMAL(10,2) DEFAULT 0.00,
+    total_retail_sales DECIMAL(10,2) DEFAULT 0.00,
+    grand_total DECIMAL(10,2) DEFAULT 0.00,
+    daily_notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    created_by TEXT,
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_by TEXT,
+    export_timestamp TIMESTAMPTZ,
+    exported_by TEXT,
+    CONSTRAINT unique_daily_entry UNIQUE(entry_date, location_id)
+);
+
+-- 2. Patient Entries Table
+CREATE TABLE IF NOT EXISTS accounting_patient_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    daily_entry_id UUID NOT NULL REFERENCES accounting_daily_entries(id) ON DELETE CASCADE,
+    patient_name TEXT NOT NULL,
+    patient_phone TEXT,
+    check_in_time TIME,
+    is_new_patient BOOLEAN DEFAULT false,
+    front_desk_comment TEXT,
+    cardholder_name TEXT,
+    location_id TEXT NOT NULL,
+    location_name TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    entry_date DATE NOT NULL
+);
+
+-- 3. Service Entries Table
+CREATE TABLE IF NOT EXISTS accounting_service_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    patient_entry_id UUID NOT NULL REFERENCES accounting_patient_entries(id) ON DELETE CASCADE,
+    daily_entry_id UUID NOT NULL REFERENCES accounting_daily_entries(id) ON DELETE CASCADE,
+    service_name TEXT NOT NULL,
+    service_category TEXT,
+    practitioner_id TEXT,
+    practitioner_name TEXT,
+    treatment_time_minutes INTEGER,
+    treatment_date DATE,
+    payment_method TEXT,
+    payment_date DATE,
+    service_amount DECIMAL(10,2) DEFAULT 0.00,
+    tip_amount DECIMAL(10,2) DEFAULT 0.00,
+    total_amount DECIMAL(10,2) GENERATED ALWAYS AS (service_amount + tip_amount) STORED,
+    payer_name TEXT,
+    insurance_claim_number TEXT,
+    accounting_notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    entry_date DATE NOT NULL
+);
+
+-- 4. Service Summaries Table
+CREATE TABLE IF NOT EXISTS accounting_service_summaries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    daily_entry_id UUID NOT NULL REFERENCES accounting_daily_entries(id) ON DELETE CASCADE,
+    summary_type TEXT NOT NULL,
+    summary_key TEXT NOT NULL,
+    patient_count INTEGER DEFAULT 0,
+    service_count INTEGER DEFAULT 0,
+    total_revenue DECIMAL(10,2) DEFAULT 0.00,
+    total_tips DECIMAL(10,2) DEFAULT 0.00,
+    total_amount DECIMAL(10,2) DEFAULT 0.00,
+    metadata JSONB,
+    entry_date DATE NOT NULL,
+    location_id TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT unique_summary UNIQUE(daily_entry_id, summary_type, summary_key)
+);
+
+-- 5. Practitioners Table
+CREATE TABLE IF NOT EXISTS accounting_practitioners (
+    id TEXT PRIMARY KEY,
+    full_name TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    practitioner_type TEXT,
+    services JSONB,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 6. Export History Table
+CREATE TABLE IF NOT EXISTS accounting_export_history (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    export_date DATE NOT NULL,
+    location_id TEXT NOT NULL,
+    location_name TEXT NOT NULL,
+    export_type TEXT NOT NULL,
+    file_name TEXT,
+    file_path TEXT,
+    file_size INTEGER,
+    email_to TEXT,
+    email_sent_at TIMESTAMPTZ,
+    email_status TEXT,
+    exported_by TEXT NOT NULL,
+    exported_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Create indexes for performance
+CREATE INDEX IF NOT EXISTS idx_accounting_daily_date ON accounting_daily_entries(entry_date);
+CREATE INDEX IF NOT EXISTS idx_accounting_daily_location ON accounting_daily_entries(location_id);
+CREATE INDEX IF NOT EXISTS idx_accounting_patient_date ON accounting_patient_entries(entry_date);
+CREATE INDEX IF NOT EXISTS idx_accounting_patient_daily ON accounting_patient_entries(daily_entry_id);
+CREATE INDEX IF NOT EXISTS idx_accounting_service_date ON accounting_service_entries(entry_date);
+CREATE INDEX IF NOT EXISTS idx_accounting_service_practitioner ON accounting_service_entries(practitioner_id);
+CREATE INDEX IF NOT EXISTS idx_accounting_summary_type ON accounting_service_summaries(summary_type);
+CREATE INDEX IF NOT EXISTS idx_accounting_summary_date ON accounting_service_summaries(entry_date);
+
+-- Insert default practitioners
+INSERT INTO accounting_practitioners (id, full_name, display_name, practitioner_type, services) VALUES
+('dr_silvio', 'Dr. Silvio Cozzetto', 'Dr. Silvio Cozzetto', 'doctor', '["Chiropractic", "Dry Needling", "Colon Hydrotherapy", "BioSync Consultation", "Total Transformation Visit"]'::jsonb),
+('dr_kenneth', 'Dr. Kenneth Bahoora', 'Dr. Kenneth Bahoora', 'doctor', '["Chiropractic", "Dry Needling"]'::jsonb),
+('dr_melanie', 'Dr. Melanie', 'Dr. Melanie', 'doctor', '["Chiropractic", "Dry Needling"]'::jsonb),
+('pontip', 'PONTIP', 'PONTIP', 'therapist', '["Massage", "Cupping"]'::jsonb),
+('dim', 'DIM', 'DIM', 'therapist', '["Massage"]'::jsonb),
+('supranee', 'SUPRANEE', 'SUPRANEE', 'therapist', '["Massage"]'::jsonb),
+('noi', 'NOI', 'NOI', 'therapist', '["Massage"]'::jsonb),
+('marisa', 'Marisa (Nurse)', 'Marisa (Nurse)', 'nurse', '["IV Therapy", "Blood Work", "Shots", "Injections", "Vitamin Injections", "Blood Labs"]'::jsonb)
+ON CONFLICT (id) DO UPDATE SET 
+    full_name = EXCLUDED.full_name,
+    display_name = EXCLUDED.display_name,
+    practitioner_type = EXCLUDED.practitioner_type,
+    services = EXCLUDED.services,
+    updated_at = NOW();
+
+-- Create views
+CREATE OR REPLACE VIEW accounting_daily_summary_view AS
+SELECT 
+    de.entry_date,
+    de.location_name,
+    de.total_patients,
+    de.new_patients,
+    de.returning_patients,
+    de.total_services,
+    de.total_service_revenue,
+    de.total_tips,
+    de.total_cafe_sales,
+    de.total_retail_sales,
+    de.grand_total,
+    de.daily_notes,
+    de.created_at,
+    de.exported_by,
+    de.export_timestamp
+FROM accounting_daily_entries de
+ORDER BY de.entry_date DESC, de.location_name;
+
+CREATE OR REPLACE VIEW accounting_practitioner_summary_view AS
+SELECT 
+    se.entry_date,
+    pe.location_name,
+    se.practitioner_name,
+    COUNT(DISTINCT pe.id) as patient_count,
+    COUNT(se.id) as service_count,
+    SUM(se.service_amount) as total_revenue,
+    SUM(se.tip_amount) as total_tips,
+    SUM(se.total_amount) as total_amount
+FROM accounting_service_entries se
+JOIN accounting_patient_entries pe ON se.patient_entry_id = pe.id
+WHERE se.practitioner_name IS NOT NULL
+GROUP BY se.entry_date, pe.location_name, se.practitioner_name
+ORDER BY se.entry_date DESC, total_amount DESC;
+
+-- Disable RLS for easy access
+ALTER TABLE accounting_daily_entries DISABLE ROW LEVEL SECURITY;
+ALTER TABLE accounting_patient_entries DISABLE ROW LEVEL SECURITY;
+ALTER TABLE accounting_service_entries DISABLE ROW LEVEL SECURITY;
+ALTER TABLE accounting_service_summaries DISABLE ROW LEVEL SECURITY;
+ALTER TABLE accounting_practitioners DISABLE ROW LEVEL SECURITY;
+ALTER TABLE accounting_export_history DISABLE ROW LEVEL SECURITY;
+`;
+
+            showStatus('createResults', 'Creating tables... This SQL needs to be run in Supabase SQL Editor', 'warning');
+            showStatus('createResults', '<pre>' + createTablesSql + '</pre>', 'info');
+            showStatus('createResults', 'Copy the SQL above and run it in your Supabase SQL Editor, then click "Check Status" again', 'warning');
+        }
+
+        async function syncAllData() {
+            const syncButton = document.getElementById('syncButton');
+            syncButton.disabled = true;
+            clearStatus('syncResults');
+            document.getElementById('syncProgress').style.display = 'block';
+            
+            const logArea = document.getElementById('syncLog');
+            logArea.innerHTML = '';
+            
+            function log(message, type = 'info') {
+                const timestamp = new Date().toLocaleTimeString();
+                const color = type === 'error' ? '#dc3545' : type === 'success' ? '#28a745' : '#495057';
+                logArea.innerHTML += `<div style="color: ${color}">[${timestamp}] ${message}</div>`;
+                logArea.scrollTop = logArea.scrollHeight;
+            }
+
+            try {
+                const accountingKeys = Object.keys(localStorage).filter(key => 
+                    key.startsWith('accounting_final_')
+                );
+
+                if (accountingKeys.length === 0) {
+                    showStatus('syncResults', 'No accounting data found in localStorage', 'error');
+                    return;
+                }
+
+                log(`Found ${accountingKeys.length} days of accounting data to sync`);
+                
+                let successCount = 0;
+                let errorCount = 0;
+
+                for (let i = 0; i < accountingKeys.length; i++) {
+                    const key = accountingKeys[i];
+                    const date = key.replace('accounting_final_', '');
+                    const progress = Math.round((i + 1) / accountingKeys.length * 100);
+                    
+                    document.getElementById('progressFill').style.width = progress + '%';
+                    document.getElementById('progressFill').textContent = progress + '%';
+                    
+                    try {
+                        log(`Processing ${date}...`);
+                        const dataStr = localStorage.getItem(key);
+                        const data = JSON.parse(dataStr);
+                        
+                        // Ensure required fields
+                        if (!data.date) data.date = date;
+                        if (!data.location_name) data.location_name = 'Birmingham';
+                        if (!data.location_id) data.location_id = '1';
+                        if (!data.checkins) data.checkins = [];
+                        
+                        if (window.accountingDatabase) {
+                            const result = await window.accountingDatabase.saveToDatabase(data);
+                            if (result.success) {
+                                successCount++;
+                                log(`✅ ${date}: Saved successfully`, 'success');
+                            } else {
+                                errorCount++;
+                                log(`❌ ${date}: ${result.error}`, 'error');
+                            }
+                        } else {
+                            errorCount++;
+                            log(`❌ ${date}: Accounting database integration not loaded`, 'error');
+                        }
+                        
+                        // Small delay to prevent overwhelming the API
+                        await new Promise(resolve => setTimeout(resolve, 100));
+                        
+                    } catch (err) {
+                        errorCount++;
+                        log(`❌ ${date}: ${err.message}`, 'error');
+                    }
+                }
+
+                log(`Sync complete: ${successCount} successful, ${errorCount} errors`);
+                
+                if (errorCount === 0) {
+                    showStatus('syncResults', `✅ Successfully synced ${successCount} days of accounting data!`, 'success');
+                } else {
+                    showStatus('syncResults', `⚠️ Synced ${successCount} days with ${errorCount} errors. Check the log above for details.`, 'warning');
+                }
+
+            } catch (error) {
+                showStatus('syncResults', `Error: ${error.message}`, 'error');
+                log(`Fatal error: ${error.message}`, 'error');
+            } finally {
+                syncButton.disabled = false;
+            }
+        }
+
+        async function verifyData() {
+            clearStatus('verifyResults');
+            showStatus('verifyResults', 'Verifying data in Supabase...', 'info');
+
+            try {
+                // Check daily entries
+                const { data: dailyEntries, error: dailyError } = await supabase
+                    .from('accounting_daily_entries')
+                    .select('*')
+                    .order('entry_date', { ascending: false })
+                    .limit(5);
+
+                if (dailyError) {
+                    showStatus('verifyResults', `Error: ${dailyError.message}`, 'error');
+                    return;
+                }
+
+                if (!dailyEntries || dailyEntries.length === 0) {
+                    showStatus('verifyResults', 'No data found in database. Please sync your data first.', 'warning');
+                    return;
+                }
+
+                showStatus('verifyResults', `Found ${dailyEntries.length} recent entries:`, 'success');
+                
+                for (const entry of dailyEntries) {
+                    const info = `${entry.entry_date} - ${entry.location_name} - ${entry.total_patients} patients - $${entry.grand_total}`;
+                    showStatus('verifyResults', info, 'info');
+                }
+
+                // Count total records
+                const { count: totalCount } = await supabase
+                    .from('accounting_daily_entries')
+                    .select('*', { count: 'exact', head: true });
+
+                showStatus('verifyResults', `Total entries in database: ${totalCount}`, 'success');
+                showStatus('verifyResults', '✅ Data is successfully stored in Supabase! You can now use the Analytics Dashboard.', 'success');
+
+            } catch (error) {
+                showStatus('verifyResults', `Error: ${error.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

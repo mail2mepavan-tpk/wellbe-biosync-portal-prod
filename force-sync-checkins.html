@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Force Sync Check-ins to Supabase</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <script src="/js/bewell-config.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        .success { color: #22c55e; }
+        .error { color: #ef4444; }
+        pre {
+            background: #f8f8f8;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Force Sync Check-ins to Supabase</h1>
+    
+    <div class="card">
+        <h2>Local Check-ins</h2>
+        <div id="localStatus"></div>
+        <pre id="localData"></pre>
+    </div>
+    
+    <div class="card">
+        <h2>Actions</h2>
+        <button onclick="syncToSupabase()">Force Sync to Supabase</button>
+        <button onclick="checkSupabase()">Check Supabase Data</button>
+        <button onclick="clearLocal()">Clear Local Data</button>
+    </div>
+    
+    <div class="card">
+        <h2>Sync Results</h2>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        let supabase;
+        
+        async function init() {
+            // Initialize Supabase
+            if (window.BEWELL_CONFIG) {
+                supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                console.log('Supabase initialized');
+            } else {
+                document.getElementById('results').innerHTML = '<p class="error">BEWELL_CONFIG not found!</p>';
+            }
+            
+            // Show local data
+            showLocalData();
+        }
+        
+        function showLocalData() {
+            const allCheckins = localStorage.getItem('allCheckins');
+            const statusDiv = document.getElementById('localStatus');
+            const dataDiv = document.getElementById('localData');
+            
+            if (allCheckins) {
+                try {
+                    const data = JSON.parse(allCheckins);
+                    statusDiv.innerHTML = `<p class="success">Found ${data.length} local check-ins</p>`;
+                    dataDiv.textContent = JSON.stringify(data, null, 2);
+                } catch (e) {
+                    statusDiv.innerHTML = '<p class="error">Error parsing local data</p>';
+                    dataDiv.textContent = e.message;
+                }
+            } else {
+                statusDiv.innerHTML = '<p>No local check-ins found</p>';
+                dataDiv.textContent = 'Empty';
+            }
+        }
+        
+        async function syncToSupabase() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Syncing...</p>';
+            
+            try {
+                const allCheckins = localStorage.getItem('allCheckins');
+                if (!allCheckins) {
+                    resultsDiv.innerHTML = '<p class="error">No local data to sync</p>';
+                    return;
+                }
+                
+                const data = JSON.parse(allCheckins);
+                const today = new Date().toISOString().split('T')[0];
+                const todayCheckins = data.filter(c => c.dateIn === today || c.date_in === today);
+                
+                resultsDiv.innerHTML += `<p>Found ${todayCheckins.length} check-ins for today</p>`;
+                
+                // Sync each check-in
+                for (const checkin of todayCheckins) {
+                    const dbCheckin = {
+                        id: checkin.id,
+                        date_in: checkin.dateIn || checkin.date_in,
+                        time_in: checkin.timeIn || checkin.time_in,
+                        name: checkin.name,
+                        phone: checkin.phone,
+                        first_visit: checkin.firstVisit || 'NO',
+                        reason: checkin.reason || '',
+                        sub_reason: checkin.subReason || '',
+                        location: checkin.location,
+                        status: checkin.status || 'waiting',
+                        source: 'Enhanced Kiosk',
+                        timestamp: new Date().toISOString()
+                    };
+                    
+                    // Try to insert or update
+                    const { data: existing } = await supabase
+                        .from('patient_checkins')
+                        .select('id')
+                        .eq('id', checkin.id)
+                        .single();
+                    
+                    if (existing) {
+                        // Update existing
+                        const { error } = await supabase
+                            .from('patient_checkins')
+                            .update(dbCheckin)
+                            .eq('id', checkin.id);
+                        
+                        if (error) {
+                            resultsDiv.innerHTML += `<p class="error">Failed to update ${checkin.name}: ${error.message}</p>`;
+                        } else {
+                            resultsDiv.innerHTML += `<p class="success">Updated ${checkin.name}</p>`;
+                        }
+                    } else {
+                        // Insert new
+                        const { error } = await supabase
+                            .from('patient_checkins')
+                            .insert(dbCheckin);
+                        
+                        if (error) {
+                            resultsDiv.innerHTML += `<p class="error">Failed to insert ${checkin.name}: ${error.message}</p>`;
+                        } else {
+                            resultsDiv.innerHTML += `<p class="success">Inserted ${checkin.name}</p>`;
+                        }
+                    }
+                }
+                
+                resultsDiv.innerHTML += '<p class="success"><strong>Sync complete!</strong></p>';
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<p class="error">Sync error: ${error.message}</p>`;
+                console.error('Sync error:', error);
+            }
+        }
+        
+        async function checkSupabase() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p>Checking Supabase...</p>';
+            
+            try {
+                const today = new Date().toISOString().split('T')[0];
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .order('time_in', { ascending: false });
+                
+                if (error) {
+                    resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                } else {
+                    resultsDiv.innerHTML = `<h3>Supabase Data (${data.length} records for today)</h3>`;
+                    resultsDiv.innerHTML += '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        function clearLocal() {
+            if (confirm('Clear all local check-in data?')) {
+                localStorage.removeItem('allCheckins');
+                localStorage.removeItem('latest_checkin');
+                // Remove individual check-in keys
+                for (let i = localStorage.length - 1; i >= 0; i--) {
+                    const key = localStorage.key(i);
+                    if (key && key.startsWith('checkin_')) {
+                        localStorage.removeItem(key);
+                    }
+                }
+                showLocalData();
+                document.getElementById('results').innerHTML = '<p class="success">Local data cleared</p>';
+            }
+        }
+        
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>

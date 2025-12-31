@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Terminal Connection Fix</title>
+    <script src="/customer/cafe-kiosk-config.js"></script>
+    <script src="https://js.stripe.com/v3/"></script>
+    <script src="https://js.stripe.com/terminal/v1/"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .status {
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            text-align: center;
+            font-size: 18px;
+        }
+        .success {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+        button {
+            width: 100%;
+            padding: 15px;
+            font-size: 18px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        button:disabled {
+            background: #ccc;
+        }
+        .log {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Fix Terminal Connection</h1>
+        
+        <div id="status" class="status warning">
+            Ready to fix terminal connection...
+        </div>
+
+        <button onclick="forceClearAndConnect()" id="mainBtn">
+            🚀 Force Connect to Terminal
+        </button>
+
+        <button onclick="testWithSimulated()" id="simBtn">
+            🧪 Test with Simulated Reader
+        </button>
+
+        <div id="log" class="log"></div>
+
+        <div style="margin-top: 30px; padding: 20px; background: #f8f9fa; border-radius: 8px;">
+            <h3>Quick Fixes:</h3>
+            <ol>
+                <li><strong>Force Quit Safari:</strong> Double-tap home button, swipe up on Safari</li>
+                <li><strong>Clear Safari Data:</strong> Settings → Safari → Clear History and Website Data</li>
+                <li><strong>Restart iPad:</strong> Hold power button → Slide to power off → Turn back on</li>
+            </ol>
+        </div>
+    </div>
+
+    <script>
+        let terminal = null;
+        let connectionAttempts = 0;
+
+        function log(msg) {
+            const logDiv = document.getElementById('log');
+            const time = new Date().toLocaleTimeString();
+            logDiv.innerHTML += `[${time}] ${msg}<br>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(msg);
+        }
+
+        function setStatus(msg, type) {
+            const status = document.getElementById('status');
+            status.className = `status ${type}`;
+            status.textContent = msg;
+        }
+
+        async function forceClearAndConnect() {
+            connectionAttempts = 0;
+            document.getElementById('mainBtn').disabled = true;
+            
+            try {
+                log('Starting force connection process...');
+                setStatus('Initializing Terminal SDK...', 'warning');
+                
+                // Clear any existing terminal
+                if (terminal) {
+                    try {
+                        await terminal.disconnectReader();
+                    } catch (e) {
+                        // Ignore disconnect errors
+                    }
+                    terminal = null;
+                }
+                
+                // Wait a moment
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                
+                // Create new terminal instance
+                terminal = StripeTerminal.create({
+                    onFetchConnectionToken: async () => {
+                        log('Fetching connection token...');
+                        const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ location: 'Birmingham' })
+                        });
+                        const data = await response.json();
+                        return data.secret;
+                    },
+                    onUnexpectedReaderDisconnect: () => {
+                        log('Reader disconnected unexpectedly');
+                        setStatus('Reader disconnected', 'error');
+                    }
+                });
+                
+                log('Terminal initialized, discovering readers...');
+                
+                // Discover readers with retry logic
+                let readers = [];
+                for (let i = 0; i < 3; i++) {
+                    const result = await terminal.discoverReaders({ simulated: false });
+                    if (result.discoveredReaders && result.discoveredReaders.length > 0) {
+                        readers = result.discoveredReaders;
+                        break;
+                    }
+                    log(`Discovery attempt ${i + 1} found no readers, retrying...`);
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+                }
+                
+                if (readers.length === 0) {
+                    throw new Error('No readers found after 3 attempts');
+                }
+                
+                log(`Found ${readers.length} reader(s)`);
+                
+                // Find the BBPOS reader
+                const bbposReader = readers.find(r => r.id === 'tmr_F30VsAb6Kyfigo') || readers[0];
+                log(`Connecting to: ${bbposReader.label || bbposReader.id}`);
+                
+                // Try to connect with multiple attempts
+                let connected = false;
+                for (let attempt = 1; attempt <= 5; attempt++) {
+                    try {
+                        log(`Connection attempt ${attempt}...`);
+                        setStatus(`Connecting (attempt ${attempt}/5)...`, 'warning');
+                        
+                        const connectResult = await terminal.connectReader(bbposReader);
+                        
+                        if (connectResult.reader) {
+                            connected = true;
+                            log('SUCCESS! Connected to reader');
+                            setStatus('✅ Connected to Terminal!', 'success');
+                            
+                            // Store connection info
+                            localStorage.setItem('terminalConnected', 'true');
+                            localStorage.setItem('connectedReaderId', bbposReader.id);
+                            
+                            // Redirect to kiosk after 3 seconds
+                            setTimeout(() => {
+                                window.location.href = '/customer/cafe-kiosk.html?location=Birmingham';
+                            }, 3000);
+                            
+                            break;
+                        }
+                    } catch (error) {
+                        log(`Attempt ${attempt} failed: ${error.message}`);
+                        
+                        if (error.message.includes('reader_busy') && attempt < 5) {
+                            log('Reader busy, waiting 3 seconds...');
+                            await new Promise(resolve => setTimeout(resolve, 3000));
+                        } else if (attempt === 5) {
+                            throw error;
+                        }
+                    }
+                }
+                
+                if (!connected) {
+                    throw new Error('Failed to connect after 5 attempts');
+                }
+                
+            } catch (error) {
+                log(`ERROR: ${error.message}`);
+                setStatus(`Failed: ${error.message}`, 'error');
+                document.getElementById('mainBtn').disabled = false;
+                
+                // Show alternative
+                if (error.message.includes('reader_busy')) {
+                    setStatus('Reader is busy - Try closing Stripe Dashboard app', 'error');
+                }
+            }
+        }
+
+        async function testWithSimulated() {
+            try {
+                log('Testing with simulated reader...');
+                document.getElementById('simBtn').disabled = true;
+                
+                if (!terminal) {
+                    terminal = StripeTerminal.create({
+                        onFetchConnectionToken: async () => {
+                            const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ location: 'Birmingham' })
+                            });
+                            const data = await response.json();
+                            return data.secret;
+                        }
+                    });
+                }
+                
+                const result = await terminal.discoverReaders({ simulated: true });
+                
+                if (result.discoveredReaders.length > 0) {
+                    const reader = result.discoveredReaders[0];
+                    log(`Connecting to simulated reader: ${reader.id}`);
+                    
+                    const connectResult = await terminal.connectReader(reader);
+                    if (connectResult.reader) {
+                        log('Connected to simulated reader!');
+                        setStatus('✅ Connected to TEST reader', 'success');
+                        
+                        // Test payment
+                        setTimeout(() => {
+                            window.location.href = '/customer/cafe-kiosk.html?location=Birmingham&terminal_test=true';
+                        }, 2000);
+                    }
+                }
+                
+            } catch (error) {
+                log(`Simulated reader error: ${error.message}`);
+                setStatus('Simulated reader failed', 'error');
+                document.getElementById('simBtn').disabled = false;
+            }
+        }
+
+        // Auto-start on load
+        window.onload = () => {
+            log('Terminal fix tool ready');
+            
+            // Check if we have a previous connection
+            const wasConnected = localStorage.getItem('terminalConnected');
+            if (wasConnected === 'true') {
+                log('Previous connection detected, clearing...');
+                localStorage.removeItem('terminalConnected');
+                localStorage.removeItem('connectedReaderId');
+            }
+        };
+    </script>
+</body>
+</html>

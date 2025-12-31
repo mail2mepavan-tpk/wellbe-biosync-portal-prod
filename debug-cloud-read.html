@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Cloud Read Issue</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            max-width: 1000px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .info { color: #17a2b8; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Cloud Read Issue</h1>
+        
+        <button onclick="testDirectQuery()">Test Direct Supabase Query</button>
+        <button onclick="testSimpleQuery()">Test Simple Query (No Filters)</button>
+        <button onclick="testNetlifyFunction()">Test Netlify Function</button>
+        <button onclick="showCloudData()">Show All Cloud Data</button>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const resultsDiv = document.getElementById('results');
+        
+        async function testDirectQuery() {
+            resultsDiv.innerHTML = '<h3>Testing Direct Query...</h3>';
+            
+            try {
+                // Test basic query
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', '2025-07-22')
+                    .eq('location', 'UWM');
+                
+                if (error) {
+                    resultsDiv.innerHTML += `<p class="error">❌ Direct query error: ${error.message}</p>`;
+                    resultsDiv.innerHTML += `<pre>${JSON.stringify(error, null, 2)}</pre>`;
+                } else {
+                    resultsDiv.innerHTML += `<p class="success">✅ Direct query success! Found ${data.length} records</p>`;
+                    resultsDiv.innerHTML += `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+            } catch (err) {
+                resultsDiv.innerHTML += `<p class="error">❌ Exception: ${err.message}</p>`;
+            }
+        }
+        
+        async function testSimpleQuery() {
+            resultsDiv.innerHTML = '<h3>Testing Simple Query (No Filters)...</h3>';
+            
+            try {
+                // Test without any filters
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .limit(5);
+                
+                if (error) {
+                    resultsDiv.innerHTML += `<p class="error">❌ Simple query error: ${error.message}</p>`;
+                } else {
+                    resultsDiv.innerHTML += `<p class="success">✅ Simple query success! Sample data:</p>`;
+                    resultsDiv.innerHTML += `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+            } catch (err) {
+                resultsDiv.innerHTML += `<p class="error">❌ Exception: ${err.message}</p>`;
+            }
+        }
+        
+        async function testNetlifyFunction() {
+            resultsDiv.innerHTML = '<h3>Testing Netlify Function...</h3>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase?date_in=2025-07-22&location=UWM');
+                const text = await response.text();
+                
+                resultsDiv.innerHTML += `<p class="info">Response status: ${response.status}</p>`;
+                resultsDiv.innerHTML += `<p class="info">Response headers:</p>`;
+                resultsDiv.innerHTML += `<pre>${JSON.stringify(Object.fromEntries(response.headers), null, 2)}</pre>`;
+                
+                try {
+                    const data = JSON.parse(text);
+                    if (response.ok) {
+                        resultsDiv.innerHTML += `<p class="success">✅ Function responded</p>`;
+                    } else {
+                        resultsDiv.innerHTML += `<p class="error">❌ Function error</p>`;
+                    }
+                    resultsDiv.innerHTML += `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                } catch (e) {
+                    resultsDiv.innerHTML += `<p class="error">❌ Invalid JSON response:</p>`;
+                    resultsDiv.innerHTML += `<pre>${text}</pre>`;
+                }
+            } catch (err) {
+                resultsDiv.innerHTML += `<p class="error">❌ Fetch error: ${err.message}</p>`;
+            }
+        }
+        
+        async function showCloudData() {
+            resultsDiv.innerHTML = '<h3>All UWM Check-ins in Cloud...</h3>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', 'UWM')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+                
+                if (error) {
+                    resultsDiv.innerHTML += `<p class="error">❌ Error: ${error.message}</p>`;
+                } else {
+                    resultsDiv.innerHTML += `<p class="success">✅ Found ${data.length} UWM check-ins in cloud</p>`;
+                    
+                    // Group by date
+                    const byDate = {};
+                    data.forEach(item => {
+                        const date = item.date_in || 'NO_DATE';
+                        if (!byDate[date]) byDate[date] = [];
+                        byDate[date].push(`${item.name} (${item.time_in})`);
+                    });
+                    
+                    resultsDiv.innerHTML += '<h4>By Date:</h4>';
+                    Object.entries(byDate).forEach(([date, names]) => {
+                        resultsDiv.innerHTML += `<p><strong>${date}:</strong> ${names.join(', ')}</p>`;
+                    });
+                    
+                    resultsDiv.innerHTML += '<h4>Raw Data:</h4>';
+                    resultsDiv.innerHTML += `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                }
+            } catch (err) {
+                resultsDiv.innerHTML += `<p class="error">❌ Exception: ${err.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

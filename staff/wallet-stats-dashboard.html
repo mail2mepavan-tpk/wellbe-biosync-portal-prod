@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wallet Stats Dashboard - Be Well Reserve™</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: #f5f6fa;
+            line-height: 1.6;
+            color: #333;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #6B46C1 0%, #9333EA 100%);
+            color: white;
+            padding: 1.5rem 2rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+        }
+        
+        .stats-overview {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        
+        .stat-card {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+            transition: all 0.3s;
+        }
+        
+        .stat-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 4px 16px rgba(0,0,0,0.1);
+        }
+        
+        .stat-icon {
+            width: 60px;
+            height: 60px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+        
+        .stat-label {
+            color: #6b7280;
+            font-size: 0.9rem;
+        }
+        
+        .stat-change {
+            margin-top: 0.5rem;
+            font-size: 0.875rem;
+            display: flex;
+            align-items: center;
+            gap: 0.25rem;
+        }
+        
+        .positive {
+            color: #059669;
+        }
+        
+        .negative {
+            color: #dc2626;
+        }
+        
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        
+        .chart-card {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+        
+        .chart-title {
+            font-size: 1.25rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+            color: #1f2937;
+        }
+        
+        .recent-activity {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+        
+        .activity-list {
+            margin-top: 1rem;
+        }
+        
+        .activity-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid #f3f4f6;
+        }
+        
+        .activity-item:last-child {
+            border-bottom: none;
+        }
+        
+        .activity-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        
+        .activity-details {
+            flex: 1;
+        }
+        
+        .activity-amount {
+            font-weight: 600;
+            font-family: monospace;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 3rem;
+            color: #6b7280;
+        }
+        
+        .refresh-btn {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: rgba(255, 255, 255, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .refresh-btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+        
+        .date-range {
+            background: white;
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 2rem;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        
+        select {
+            padding: 0.5rem 1rem;
+            border: 2px solid #e5e7eb;
+            border-radius: 6px;
+            font-size: 1rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1><i class="fas fa-chart-line"></i> Wallet Stats Dashboard</h1>
+        <p>Real-time overview of Be Well Reserve™ system</p>
+        <button class="refresh-btn" onclick="refreshDashboard()">
+            <i class="fas fa-sync-alt"></i> Refresh
+        </button>
+    </div>
+    
+    <div class="container">
+        <div class="date-range">
+            <label for="dateRange" style="font-weight: 600;">Time Period:</label>
+            <select id="dateRange" onchange="updateDateRange()">
+                <option value="7">Last 7 days</option>
+                <option value="30" selected>Last 30 days</option>
+                <option value="90">Last 90 days</option>
+                <option value="365">Last year</option>
+            </select>
+            <div style="margin-left: auto; color: #6b7280; font-size: 0.875rem;">
+                Last updated: <span id="lastUpdated">--</span>
+            </div>
+        </div>
+        
+        <!-- Stats Overview -->
+        <div class="stats-overview" id="statsOverview">
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #dbeafe; color: #2563eb;">
+                    <i class="fas fa-wallet"></i>
+                </div>
+                <div class="stat-value" id="totalWallets">--</div>
+                <div class="stat-label">Active Wallets</div>
+                <div class="stat-change positive" id="walletsChange">
+                    <i class="fas fa-arrow-up"></i> <span>--</span>
+                </div>
+            </div>
+            
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #dcfce7; color: #16a34a;">
+                    <i class="fas fa-dollar-sign"></i>
+                </div>
+                <div class="stat-value" id="totalBalance">--</div>
+                <div class="stat-label">Total Balance</div>
+                <div class="stat-change" id="balanceChange">
+                    <span>--</span>
+                </div>
+            </div>
+            
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #fef3c7; color: #d97706;">
+                    <i class="fas fa-exchange-alt"></i>
+                </div>
+                <div class="stat-value" id="totalTransactions">--</div>
+                <div class="stat-label">Transactions (Period)</div>
+                <div class="stat-change" id="transactionsChange">
+                    <span>--</span>
+                </div>
+            </div>
+            
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #f3e8ff; color: #9333ea;">
+                    <i class="fas fa-chart-bar"></i>
+                </div>
+                <div class="stat-value" id="avgTransaction">--</div>
+                <div class="stat-label">Avg Transaction</div>
+                <div class="stat-change" id="avgChange">
+                    <span>--</span>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Charts Grid -->
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3 class="chart-title">Transaction Volume (Daily)</h3>
+                <canvas id="transactionChart"></canvas>
+            </div>
+            
+            <div class="chart-card">
+                <h3 class="chart-title">Balance Distribution</h3>
+                <canvas id="balanceChart"></canvas>
+            </div>
+        </div>
+        
+        <!-- Recent Activity -->
+        <div class="recent-activity">
+            <h3 class="chart-title">Recent Transactions</h3>
+            <div class="activity-list" id="activityList">
+                <div class="loading">
+                    <i class="fas fa-spinner fa-spin"></i> Loading activity...
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://pmmkfrohclzpwpnbtajc.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBtbWtmcm9oY2x6cHdwbmJ0YWpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDc1ODcxNjUsImV4cCI6MjAyMzE2MzE2NX0._cRF252xHV2fPMSrPbrw2u3QgKIT8Fpkr0VLJ3lCwUI';
+        const supabase = supabase.createClient(supabaseUrl, supabaseKey);
+        
+        let transactionChart = null;
+        let balanceChart = null;
+        
+        // Load dashboard on page load
+        window.onload = function() {
+            loadDashboard();
+            // Auto-refresh every 30 seconds
+            setInterval(loadDashboard, 30000);
+        };
+        
+        async function loadDashboard() {
+            const days = parseInt(document.getElementById('dateRange').value);
+            const dateFrom = new Date();
+            dateFrom.setDate(dateFrom.getDate() - days);
+            
+            try {
+                // Load all data in parallel
+                const [stats, transactions, recentActivity] = await Promise.all([
+                    loadStats(dateFrom),
+                    loadTransactionData(dateFrom),
+                    loadRecentActivity()
+                ]);
+                
+                updateStatsDisplay(stats);
+                updateTransactionChart(transactions);
+                updateBalanceChart(stats.balanceDistribution);
+                updateActivityList(recentActivity);
+                
+                // Update last updated time
+                document.getElementById('lastUpdated').textContent = new Date().toLocaleTimeString();
+                
+            } catch (error) {
+                console.error('Dashboard loading error:', error);
+            }
+        }
+        
+        async function loadStats(dateFrom) {
+            // Get active wallets count
+            const { data: wallets, error: walletsError } = await supabase
+                .from('wallet_accounts')
+                .select('id', { count: 'exact' })
+                .eq('wallet_status', 'active');
+            
+            // Get total balance
+            const { data: balances, error: balancesError } = await supabase
+                .from('wallet_balances')
+                .select('promo_cents, purchased_cents, gift_card_shadow_cents');
+            
+            let totalBalance = 0;
+            const balanceDistribution = {
+                promo: 0,
+                purchased: 0,
+                gift_card: 0
+            };
+            
+            if (balances) {
+                balances.forEach(b => {
+                    const promo = b.promo_cents || 0;
+                    const purchased = b.purchased_cents || 0;
+                    const gift = b.gift_card_shadow_cents || 0;
+                    
+                    totalBalance += promo + purchased + gift;
+                    balanceDistribution.promo += promo;
+                    balanceDistribution.purchased += purchased;
+                    balanceDistribution.gift_card += gift;
+                });
+            }
+            
+            // Get transaction count for period
+            const { data: transactions, error: txError, count: txCount } = await supabase
+                .from('wallet_transactions')
+                .select('amount_cents', { count: 'exact' })
+                .gte('created_at', dateFrom.toISOString());
+            
+            // Calculate average transaction
+            let avgTransaction = 0;
+            if (transactions && transactions.length > 0) {
+                const total = transactions.reduce((sum, tx) => sum + Math.abs(tx.amount_cents), 0);
+                avgTransaction = total / transactions.length;
+            }
+            
+            return {
+                activeWallets: wallets?.length || 0,
+                totalBalance: totalBalance,
+                transactionCount: txCount || 0,
+                avgTransaction: avgTransaction,
+                balanceDistribution: balanceDistribution
+            };
+        }
+        
+        async function loadTransactionData(dateFrom) {
+            const { data: transactions, error } = await supabase
+                .from('wallet_transactions')
+                .select('created_at, amount_cents')
+                .gte('created_at', dateFrom.toISOString())
+                .order('created_at', { ascending: true });
+            
+            if (error || !transactions) return [];
+            
+            // Group by day
+            const dailyData = {};
+            transactions.forEach(tx => {
+                const date = new Date(tx.created_at).toLocaleDateString();
+                if (!dailyData[date]) {
+                    dailyData[date] = { count: 0, volume: 0 };
+                }
+                dailyData[date].count++;
+                dailyData[date].volume += Math.abs(tx.amount_cents);
+            });
+            
+            return dailyData;
+        }
+        
+        async function loadRecentActivity() {
+            const { data: transactions, error } = await supabase
+                .from('wallet_transactions')
+                .select(`
+                    *,
+                    wallet_accounts!inner(
+                        wallet_number,
+                        master_patients!inner(
+                            first_name,
+                            last_name
+                        )
+                    )
+                `)
+                .order('created_at', { ascending: false })
+                .limit(10);
+            
+            return transactions || [];
+        }
+        
+        function updateStatsDisplay(stats) {
+            document.getElementById('totalWallets').textContent = stats.activeWallets.toLocaleString();
+            document.getElementById('totalBalance').textContent = `$${(stats.totalBalance / 100).toFixed(2)}`;
+            document.getElementById('totalTransactions').textContent = stats.transactionCount.toLocaleString();
+            document.getElementById('avgTransaction').textContent = `$${(stats.avgTransaction / 100).toFixed(2)}`;
+            
+            // Add change indicators (mock data for now)
+            document.getElementById('walletsChange').innerHTML = '<i class="fas fa-arrow-up"></i> <span>+12 this week</span>';
+            document.getElementById('balanceChange').innerHTML = '<i class="fas fa-arrow-up"></i> <span class="positive">+5.2%</span>';
+            document.getElementById('transactionsChange').innerHTML = '<i class="fas fa-arrow-up"></i> <span class="positive">+8.7%</span>';
+            document.getElementById('avgChange').innerHTML = '<i class="fas fa-arrow-down"></i> <span class="negative">-2.1%</span>';
+        }
+        
+        function updateTransactionChart(data) {
+            const ctx = document.getElementById('transactionChart').getContext('2d');
+            const labels = Object.keys(data);
+            const counts = labels.map(date => data[date].count);
+            const volumes = labels.map(date => data[date].volume / 100);
+            
+            if (transactionChart) {
+                transactionChart.destroy();
+            }
+            
+            transactionChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Transaction Count',
+                        data: counts,
+                        borderColor: '#6B46C1',
+                        backgroundColor: 'rgba(107, 70, 193, 0.1)',
+                        yAxisID: 'y'
+                    }, {
+                        label: 'Volume ($)',
+                        data: volumes,
+                        borderColor: '#059669',
+                        backgroundColor: 'rgba(5, 150, 105, 0.1)',
+                        yAxisID: 'y1'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
+                    },
+                    scales: {
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left'
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            grid: {
+                                drawOnChartArea: false
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        function updateBalanceChart(distribution) {
+            const ctx = document.getElementById('balanceChart').getContext('2d');
+            
+            if (balanceChart) {
+                balanceChart.destroy();
+            }
+            
+            balanceChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Promo', 'Purchased', 'Gift Card'],
+                    datasets: [{
+                        data: [
+                            distribution.promo / 100,
+                            distribution.purchased / 100,
+                            distribution.gift_card / 100
+                        ],
+                        backgroundColor: [
+                            '#6B46C1',
+                            '#059669',
+                            '#f59e0b'
+                        ]
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            position: 'bottom'
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return context.label + ': $' + context.parsed.toFixed(2);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        function updateActivityList(transactions) {
+            const container = document.getElementById('activityList');
+            
+            if (!transactions || transactions.length === 0) {
+                container.innerHTML = '<div style="text-align: center; color: #6b7280; padding: 2rem;">No recent activity</div>';
+                return;
+            }
+            
+            let html = '';
+            transactions.forEach(tx => {
+                const patient = tx.wallet_accounts?.master_patients;
+                const patientName = patient ? `${patient.first_name} ${patient.last_name}` : 'Unknown';
+                const date = new Date(tx.created_at);
+                const isCredit = tx.amount_cents > 0;
+                
+                html += `
+                    <div class="activity-item">
+                        <div class="activity-icon" style="background: ${isCredit ? '#dcfce7' : '#fee2e2'}; color: ${isCredit ? '#059669' : '#dc2626'};">
+                            <i class="fas fa-${isCredit ? 'arrow-up' : 'arrow-down'}"></i>
+                        </div>
+                        <div class="activity-details">
+                            <div style="font-weight: 500;">${patientName}</div>
+                            <div style="font-size: 0.875rem; color: #6b7280;">
+                                ${tx.description || 'No description'} • ${date.toLocaleString()}
+                            </div>
+                        </div>
+                        <div class="activity-amount ${isCredit ? 'positive' : 'negative'}">
+                            ${isCredit ? '+' : '-'}$${Math.abs(tx.amount_cents / 100).toFixed(2)}
+                        </div>
+                    </div>
+                `;
+            });
+            
+            container.innerHTML = html;
+        }
+        
+        function updateDateRange() {
+            loadDashboard();
+        }
+        
+        function refreshDashboard() {
+            const btn = event.target.closest('.refresh-btn');
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Refreshing...';
+            
+            loadDashboard().then(() => {
+                btn.innerHTML = '<i class="fas fa-sync-alt"></i> Refresh';
+            });
+        }
+    </script>
+</body>
+</html>

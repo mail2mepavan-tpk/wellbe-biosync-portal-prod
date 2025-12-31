@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Café Payment Test</title>
+    <script src="https://js.stripe.com/v3/"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+        }
+        button {
+            background: #5469d4;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .result {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            background: #f9f9f9;
+        }
+        .error {
+            color: red;
+            border-color: #fdd;
+            background: #fef5f5;
+        }
+        .success {
+            color: green;
+            border-color: #dfd;
+            background: #f5fef5;
+        }
+        pre {
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        #payment-element {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Café Payment System Test</h1>
+    
+    <h2>Step 1: Create Test Order</h2>
+    <button onclick="createOrder()" id="createOrderBtn">Create Test Order ($5.00)</button>
+    <div id="orderResult"></div>
+
+    <h2>Step 2: Test Payment</h2>
+    <button onclick="testPayment()" id="testPaymentBtn" disabled>Initialize Payment</button>
+    <div id="paymentResult"></div>
+    <div id="payment-element"></div>
+    <button onclick="confirmPayment()" id="confirmBtn" style="display: none;">Complete Payment</button>
+
+    <h2>Configuration Info</h2>
+    <div class="result">
+        <p><strong>Public Key:</strong> pk_live_51NvOYc... (The Kitchen by Be Well)</p>
+        <p><strong>Secret Key:</strong> Using STRIPE_SECRET_KEY_CAFE</p>
+        <p><strong>Expected Account:</strong> acct_1NvOYc2ZhfpoiuSE</p>
+    </div>
+
+    <script>
+        // Force cache refresh
+        const cacheBuster = '?v=' + Date.now();
+        
+        // The Kitchen by Be Well Stripe account
+        const stripe = Stripe('pk_live_51NvOYc2ZhfpoiuSEel120wxNIa3LRcZKlrqK2O3cYti4EDukruYJNvV1b04Ik7dl5AaXWXidsaRy8LE5cS4xqr6U00VLwTUJO3');
+        let elements;
+        let paymentElement;
+        let currentOrderId;
+        let currentClientSecret;
+
+        async function createOrder() {
+            const btn = document.getElementById('createOrderBtn');
+            const resultDiv = document.getElementById('orderResult');
+            
+            btn.disabled = true;
+            btn.textContent = 'Creating order...';
+            resultDiv.innerHTML = '';
+
+            try {
+                const response = await fetch('/.netlify/functions/cafe-pos-order-create' + cacheBuster, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        location: 'Birmingham',
+                        items: [{
+                            item_id: 'f47de3f5-7f8d-4727-a8e4-e87db7fd6c8e', // Using a real item ID
+                            quantity: 1,
+                            modifiers: []
+                        }],
+                        customer: {
+                            name: 'Test Customer'
+                        },
+                        channel: 'test',
+                        service_type: 'for_here'
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    currentOrderId = result.order.id;
+                    resultDiv.innerHTML = `
+                        <div class="result success">
+                            <strong>✓ Order created successfully!</strong><br>
+                            Order ID: ${currentOrderId}<br>
+                            Order Number: ${result.order.order_number}<br>
+                            Total: $${(result.order.total_cents / 100).toFixed(2)}
+                        </div>
+                    `;
+                    document.getElementById('testPaymentBtn').disabled = false;
+                } else {
+                    throw new Error(result.error || 'Failed to create order');
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="result error">
+                        <strong>✗ Error:</strong> ${error.message}<br>
+                        <small>Check if Supabase environment variables are set correctly.</small>
+                    </div>
+                `;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Create Test Order ($5.00)';
+            }
+        }
+
+        async function testPayment() {
+            const btn = document.getElementById('testPaymentBtn');
+            const resultDiv = document.getElementById('paymentResult');
+            
+            if (!currentOrderId) {
+                resultDiv.innerHTML = '<div class="result error">Please create an order first!</div>';
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = 'Creating payment intent...';
+            resultDiv.innerHTML = '';
+
+            try {
+                // Create payment intent
+                const response = await fetch('/.netlify/functions/cafe-pos-payment-intent' + cacheBuster, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        order_id: currentOrderId,
+                        amount_cents: 500, // $5.00
+                        customer_name: 'Test Customer',
+                        metadata: {
+                            test: 'true',
+                            source: 'test-page'
+                        }
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    currentClientSecret = result.payment.client_secret;
+                    
+                    resultDiv.innerHTML = `
+                        <div class="result success">
+                            <strong>✓ Payment intent created!</strong><br>
+                            Payment Intent ID: ${result.payment.payment_intent_id}<br>
+                            Amount: $${(result.payment.amount / 100).toFixed(2)}<br>
+                            Status: ${result.payment.status}
+                        </div>
+                    `;
+
+                    // Initialize payment element
+                    elements = stripe.elements({ clientSecret: currentClientSecret });
+                    paymentElement = elements.create('payment');
+                    paymentElement.mount('#payment-element');
+                    
+                    document.getElementById('confirmBtn').style.display = 'block';
+                } else {
+                    throw new Error(result.error || 'Failed to create payment intent');
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="result error">
+                        <strong>✗ Error:</strong> ${error.message}<br>
+                        <small>This usually means STRIPE_SECRET_KEY_CAFE is not set correctly.</small>
+                    </div>
+                `;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Initialize Payment';
+            }
+        }
+
+        async function confirmPayment() {
+            const btn = document.getElementById('confirmBtn');
+            btn.disabled = true;
+            btn.textContent = 'Processing...';
+
+            try {
+                const { error } = await stripe.confirmPayment({
+                    elements,
+                    confirmParams: {
+                        return_url: window.location.href
+                    },
+                    redirect: 'if_required'
+                });
+
+                if (error) {
+                    throw error;
+                } else {
+                    document.getElementById('paymentResult').innerHTML += `
+                        <div class="result success">
+                            <strong>✓ Payment successful!</strong>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                document.getElementById('paymentResult').innerHTML += `
+                    <div class="result error">
+                        <strong>✗ Payment Error:</strong> ${error.message}
+                    </div>
+                `;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Complete Payment';
+            }
+        }
+
+        // Check for payment success in URL
+        const urlParams = new URLSearchParams(window.location.search);
+        const paymentIntentClientSecret = urlParams.get('payment_intent_client_secret');
+        
+        if (paymentIntentClientSecret) {
+            stripe.retrievePaymentIntent(paymentIntentClientSecret).then(({ paymentIntent }) => {
+                const message = paymentIntent.status === 'succeeded' 
+                    ? 'Payment succeeded!' 
+                    : 'Payment failed.';
+                document.getElementById('paymentResult').innerHTML = `
+                    <div class="result ${paymentIntent.status === 'succeeded' ? 'success' : 'error'}">
+                        ${message}
+                    </div>
+                `;
+            });
+        }
+    </script>
+</body>
+</html>

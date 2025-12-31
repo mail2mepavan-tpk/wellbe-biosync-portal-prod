@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Create Service Add-ons Table</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <h1>Create Service Add-ons Table</h1>
+    <button onclick="createTable()">Create service_addons Table</button>
+    <div id="result"></div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const { createClient } = supabase;
+        const supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function createTable() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = 'Creating table...';
+            
+            try {
+                // Check if table exists first
+                const { data: existingData, error: checkError } = await supabaseClient
+                    .from('service_addons')
+                    .select('id')
+                    .limit(1);
+                
+                if (!checkError) {
+                    resultDiv.innerHTML = '✅ Table already exists!';
+                    return;
+                }
+                
+                if (checkError && checkError.code !== '42P01') {
+                    throw checkError;
+                }
+                
+                // Table doesn't exist, create it using SQL
+                const { data, error } = await supabaseClient.rpc('exec_sql', {
+                    sql: `
+                        CREATE TABLE IF NOT EXISTS service_addons (
+                            id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+                            service_id UUID REFERENCES services(id) ON DELETE CASCADE,
+                            name TEXT NOT NULL,
+                            variation TEXT,
+                            description TEXT,
+                            price DECIMAL(10,2) NOT NULL DEFAULT 0,
+                            is_active BOOLEAN DEFAULT true,
+                            sort_order INTEGER DEFAULT 0,
+                            created_at TIMESTAMP DEFAULT NOW(),
+                            updated_at TIMESTAMP DEFAULT NOW()
+                        );
+                        
+                        CREATE INDEX IF NOT EXISTS idx_service_addons_service_id ON service_addons(service_id);
+                        CREATE INDEX IF NOT EXISTS idx_service_addons_active ON service_addons(is_active);
+                        
+                        ALTER TABLE service_addons ENABLE ROW LEVEL SECURITY;
+                        
+                        CREATE POLICY IF NOT EXISTS "Public read service addons" ON service_addons FOR SELECT USING (true);
+                        
+                        GRANT ALL ON service_addons TO authenticated;
+                    `
+                });
+
+                if (error) {
+                    resultDiv.innerHTML = '❌ Error: ' + error.message + '<br>Note: You may need to run this SQL manually in Supabase SQL Editor.';
+                } else {
+                    resultDiv.innerHTML = '✅ Table created successfully!';
+                }
+            } catch (error) {
+                resultDiv.innerHTML = '❌ Error: ' + error.message + '<br><br><strong>Manual SQL:</strong><br><pre>' + 
+                `CREATE TABLE IF NOT EXISTS service_addons (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    service_id UUID REFERENCES services(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    variation TEXT,
+    description TEXT,
+    price DECIMAL(10,2) NOT NULL DEFAULT 0,
+    is_active BOOLEAN DEFAULT true,
+    sort_order INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_service_addons_service_id ON service_addons(service_id);
+CREATE INDEX IF NOT EXISTS idx_service_addons_active ON service_addons(is_active);
+
+ALTER TABLE service_addons ENABLE ROW LEVEL SECURITY;
+CREATE POLICY IF NOT EXISTS "Public read service addons" ON service_addons FOR SELECT USING (true);
+GRANT ALL ON service_addons TO authenticated;` + '</pre>';
+            }
+        }
+    </script>
+</body>
+</html>

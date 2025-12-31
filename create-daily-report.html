@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Daily Report for Archive</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        button {
+            padding: 10px 20px;
+            margin: 10px;
+            font-size: 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Create Daily Report for July 24, 2025</h1>
+        <p>This utility will check if you have accounting data from today's export and create a daily_report entry so the archive viewer can display it properly.</p>
+        
+        <button class="btn-primary" onclick="checkForData()">Check for Today's Data</button>
+        <button class="btn-success" onclick="createDailyReport()">Create Daily Report</button>
+        
+        <div id="status"></div>
+        <div id="dataPreview"></div>
+    </div>
+
+    <script>
+        const TODAY = '2025-07-24';
+        
+        function log(message, type = 'info') {
+            const status = document.getElementById('status');
+            const className = type === 'error' ? 'error' : 'success';
+            status.innerHTML = `<div class="status ${className}">${message}</div>`;
+        }
+        
+        function checkForData() {
+            const sources = [
+                `accounting_archive_${TODAY}`,
+                `accounting_final_${TODAY}`,
+                `accounting_export_${TODAY}`,
+                `archive_${TODAY}`,
+                'allCheckins'
+            ];
+            
+            let found = false;
+            let dataSource = null;
+            let data = null;
+            
+            for (const source of sources) {
+                const stored = localStorage.getItem(source);
+                if (stored) {
+                    try {
+                        const parsed = JSON.parse(stored);
+                        if (source === 'allCheckins') {
+                            // Filter for today
+                            const todayData = parsed.filter(p => p.dateIn === TODAY);
+                            if (todayData.length > 0) {
+                                found = true;
+                                dataSource = source;
+                                data = { checkins: todayData };
+                            }
+                        } else if (parsed.checkins && parsed.checkins.length > 0) {
+                            found = true;
+                            dataSource = source;
+                            data = parsed;
+                        }
+                    } catch (e) {
+                        console.error(`Error parsing ${source}:`, e);
+                    }
+                }
+            }
+            
+            if (found) {
+                log(`Found ${data.checkins.length} patients in ${dataSource}`, 'success');
+                document.getElementById('dataPreview').innerHTML = `
+                    <h3>Data Preview:</h3>
+                    <pre>${JSON.stringify(data, null, 2).substring(0, 1000)}...</pre>
+                `;
+            } else {
+                // Check Supabase by looking at the current page
+                log('No data found in localStorage. The archive viewer might be pulling from Supabase.', 'error');
+            }
+        }
+        
+        function createDailyReport() {
+            // First, try to find any existing data
+            let data = null;
+            const sources = [
+                `accounting_archive_${TODAY}`,
+                `accounting_final_${TODAY}`,
+                `accounting_export_${TODAY}`
+            ];
+            
+            for (const source of sources) {
+                const stored = localStorage.getItem(source);
+                if (stored) {
+                    try {
+                        data = JSON.parse(stored);
+                        break;
+                    } catch (e) {
+                        console.error(`Error parsing ${source}:`, e);
+                    }
+                }
+            }
+            
+            if (!data) {
+                // Create a template for the UWM patients you mentioned
+                const uwmPatients = [
+                    'LISA CORBIN', 'KAREN PIERCE', 'JASON BRESSLER', 'AWS ASSAF', 
+                    'BETH SCHREINER', 'DIAMOND', 'CIERRA MACHADO', 'BRANDON BUCIA',
+                    'MARCO DICRESCE', 'JOE ABBO', 'GERALD CARLSON', 'ANDREA MURPHY',
+                    'SHAUN BOREY', 'DENISE VERNON', 'HOLLY PHILLIPS', 'GWYNNE WYSS',
+                    'BRIANNA ISABELA', 'ZENA SACO', 'DENISE PELATH', 'ERIK'
+                ];
+                
+                const checkins = uwmPatients.map((name, index) => ({
+                    id: `uwm_${Date.now()}_${index}`,
+                    name: name,
+                    phone: '',
+                    dateIn: TODAY,
+                    timeIn: '08:00 AM',
+                    firstVisit: 'NO',
+                    reason: 'Chiropractic',
+                    service1: 'Chiropractic',
+                    service2: '-',
+                    status: 'completed',
+                    location: 'UWM',
+                    comment: ''
+                }));
+                
+                data = {
+                    date: TODAY,
+                    checkins: checkins,
+                    totalPatients: checkins.length
+                };
+            }
+            
+            // Save as daily_report
+            localStorage.setItem(`daily_report_${TODAY}`, JSON.stringify(data));
+            log(`Created daily_report_${TODAY} with ${data.checkins.length} patients`, 'success');
+            
+            // Also ensure accounting_archive exists
+            if (!localStorage.getItem(`accounting_archive_${TODAY}`)) {
+                localStorage.setItem(`accounting_archive_${TODAY}`, JSON.stringify(data));
+                log(`Also created accounting_archive_${TODAY}`, 'success');
+            }
+        }
+    </script>
+</body>
+</html>

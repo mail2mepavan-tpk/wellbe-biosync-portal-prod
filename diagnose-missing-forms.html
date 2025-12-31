@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Missing Forms</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #333;
+        }
+        .form-row {
+            background: #f8f8f8;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            border-left: 4px solid #A47C5B;
+        }
+        .success {
+            color: green;
+        }
+        .error {
+            color: red;
+        }
+        .warning {
+            color: orange;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .patient-name {
+            font-weight: bold;
+            color: #A47C5B;
+        }
+        .missing {
+            background: #ffebee;
+        }
+        .found {
+            background: #e8f5e9;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f0f0f0;
+        }
+    </style>
+</head>
+<body>
+    <h1>Diagnose Missing Forms - Megan Blackwell Case Study</h1>
+    
+    <div class="section">
+        <h2>Search Parameters</h2>
+        <input type="text" id="searchName" placeholder="Enter patient name (e.g., Megan Blackwell)" style="width: 300px; padding: 8px;">
+        <button onclick="searchPatient()">Search Patient Forms</button>
+        <button onclick="checkAllChiroForms()">Check All Chiropractic Forms</button>
+    </div>
+
+    <div id="results"></div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+
+        function log(message, data = null, type = 'info') {
+            const color = type === 'error' ? 'red' : type === 'success' ? 'green' : type === 'warning' ? 'orange' : 'black';
+            console.log(`%c${message}`, `color: ${color}`, data);
+        }
+
+        async function searchPatient() {
+            const searchName = document.getElementById('searchName').value || 'Megan Blackwell';
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Loading...</h2>';
+
+            try {
+                let html = `<div class="section">`;
+                html += `<h2>Searching for: ${searchName}</h2>`;
+
+                // Step 1: Check master_patients table
+                html += `<h3>1. Checking master_patients table</h3>`;
+                const nameParts = searchName.split(' ');
+                const firstName = nameParts[0];
+                const lastName = nameParts.slice(1).join(' ');
+
+                const { data: patients, error: pError } = await supabaseClient
+                    .from('master_patients')
+                    .select('*')
+                    .ilike('first_name', `%${firstName}%`)
+                    .ilike('last_name', `%${lastName}%`);
+
+                if (pError) {
+                    html += `<p class="error">Error: ${pError.message}</p>`;
+                } else if (patients.length === 0) {
+                    html += `<p class="warning">No patient found with name: ${searchName}</p>`;
+                } else {
+                    html += `<p class="success">Found ${patients.length} patient(s):</p>`;
+                    patients.forEach(p => {
+                        html += `<div class="form-row found">
+                            <strong>Patient ID:</strong> ${p.id}<br>
+                            <strong>Name:</strong> ${p.first_name} ${p.last_name}<br>
+                            <strong>Email:</strong> ${p.email}<br>
+                            <strong>Client ID:</strong> ${p.client_id}
+                        </div>`;
+                    });
+
+                    // Step 2: Check patient_forms table for each patient
+                    html += `<h3>2. Checking patient_forms table</h3>`;
+                    for (const patient of patients) {
+                        const { data: forms, error: fError } = await supabaseClient
+                            .from('patient_forms')
+                            .select('*')
+                            .eq('patient_id', patient.id);
+
+                        if (fError) {
+                            html += `<p class="error">Error querying forms: ${fError.message}</p>`;
+                        } else {
+                            html += `<p>Forms for ${patient.first_name} ${patient.last_name} (${forms.length} total):</p>`;
+                            
+                            if (forms.length === 0) {
+                                html += `<div class="form-row missing">No forms found</div>`;
+                            } else {
+                                html += `<table>
+                                    <thead>
+                                        <tr>
+                                            <th>Form ID</th>
+                                            <th>Form Type</th>
+                                            <th>Submitted At</th>
+                                            <th>Patient Name Field</th>
+                                            <th>Form Data Names</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>`;
+                                
+                                forms.forEach(form => {
+                                    const formData = form.form_data || {};
+                                    const extractedFirstName = formData.first_name || formData.firstName || formData['First Name'] || '';
+                                    const extractedLastName = formData.last_name || formData.lastName || formData['Last Name'] || '';
+                                    const extractedName = `${extractedFirstName} ${extractedLastName}`.trim();
+                                    
+                                    html += `<tr class="${form.form_type.includes('chiropractic') ? 'found' : ''}">
+                                        <td>${form.id}</td>
+                                        <td>${form.form_type}</td>
+                                        <td>${new Date(form.submitted_at).toLocaleString()}</td>
+                                        <td>${form.patient_name || 'NULL'}</td>
+                                        <td>${extractedName || 'No name in form_data'}</td>
+                                    </tr>`;
+                                });
+                                html += `</tbody></table>`;
+                            }
+                        }
+                    }
+
+                    // Step 3: Query using patient-forms-list-unified logic
+                    html += `<h3>3. Testing patient-forms-list-unified logic</h3>`;
+                    html += `<p>This is how the patient-intake-forms viewer queries forms:</p>`;
+                    
+                    const { data: allForms } = await supabaseClient
+                        .from('patient_forms')
+                        .select('*');
+
+                    const matchingForms = allForms.filter(form => {
+                        // Try to extract patient name from various sources
+                        let patientName = form.patient_name;
+                        
+                        if (!patientName && (form.first_name || form.last_name)) {
+                            patientName = `${form.first_name || ''} ${form.last_name || ''}`.trim();
+                        }
+                        
+                        if (!patientName && form.form_data) {
+                            const formData = form.form_data;
+                            const firstName = formData.first_name || formData.firstName || formData['First Name'] || '';
+                            const lastName = formData.last_name || formData.lastName || formData['Last Name'] || '';
+                            if (firstName || lastName) {
+                                patientName = `${firstName} ${lastName}`.trim();
+                            }
+                        }
+                        
+                        return patientName && patientName.toLowerCase().includes(searchName.toLowerCase());
+                    });
+
+                    html += `<p>Forms that would match "${searchName}" in patient-intake-forms viewer: <strong>${matchingForms.length}</strong></p>`;
+                    
+                    if (matchingForms.length === 0) {
+                        html += `<div class="form-row missing">
+                            <strong>⚠️ This explains why the form is not visible!</strong><br>
+                            The form exists in the database but the name extraction logic is not finding it.
+                        </div>`;
+                    }
+                }
+
+                html += `</div>`;
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="section error">
+                    <h2>Error</h2>
+                    <p>${error.message}</p>
+                </div>`;
+            }
+        }
+
+        async function checkAllChiroForms() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Analyzing all chiropractic forms...</h2>';
+
+            try {
+                // Get all chiropractic forms
+                const { data: chiroForms, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .or('form_type.eq.chiropractic-intake,form_type.eq.chiropractic_intake');
+
+                if (error) throw error;
+
+                let html = `<div class="section">`;
+                html += `<h2>Chiropractic Forms Analysis</h2>`;
+                html += `<p>Total chiropractic forms found: <strong>${chiroForms.length}</strong></p>`;
+
+                let visibleCount = 0;
+                let invisibleCount = 0;
+                const invisibleForms = [];
+
+                html += `<table>
+                    <thead>
+                        <tr>
+                            <th>Form ID</th>
+                            <th>Form Type</th>
+                            <th>Submitted</th>
+                            <th>patient_name field</th>
+                            <th>Extracted Name</th>
+                            <th>Visible?</th>
+                        </tr>
+                    </thead>
+                    <tbody>`;
+
+                for (const form of chiroForms) {
+                    // Extract name using same logic as patient-forms-list-unified
+                    let extractedName = form.patient_name;
+                    
+                    if (!extractedName && (form.first_name || form.last_name)) {
+                        extractedName = `${form.first_name || ''} ${form.last_name || ''}`.trim();
+                    }
+                    
+                    if (!extractedName && form.form_data) {
+                        const formData = form.form_data;
+                        const firstName = formData.first_name || formData.firstName || formData['First Name'] || '';
+                        const lastName = formData.last_name || formData.lastName || formData['Last Name'] || '';
+                        if (firstName || lastName) {
+                            extractedName = `${firstName} ${lastName}`.trim();
+                        }
+                    }
+
+                    const isVisible = extractedName && extractedName !== 'Unknown Patient';
+                    if (isVisible) {
+                        visibleCount++;
+                    } else {
+                        invisibleCount++;
+                        invisibleForms.push(form);
+                    }
+
+                    html += `<tr class="${isVisible ? '' : 'missing'}">
+                        <td>${form.id}</td>
+                        <td>${form.form_type}</td>
+                        <td>${new Date(form.submitted_at).toLocaleDateString()}</td>
+                        <td>${form.patient_name || 'NULL'}</td>
+                        <td>${extractedName || 'CANNOT EXTRACT'}</td>
+                        <td>${isVisible ? '✅ Yes' : '❌ No'}</td>
+                    </tr>`;
+                }
+
+                html += `</tbody></table>`;
+
+                html += `<div class="form-row ${invisibleCount > 0 ? 'warning' : 'success'}">
+                    <h3>Summary</h3>
+                    <p>Visible forms: <strong>${visibleCount}</strong></p>
+                    <p>Invisible forms: <strong>${invisibleCount}</strong></p>
+                    ${invisibleCount > 0 ? '<p><strong>⚠️ Some forms are not visible in patient-intake-forms viewer!</strong></p>' : ''}
+                </div>`;
+
+                if (invisibleForms.length > 0) {
+                    html += `<h3>Solution</h3>`;
+                    html += `<p>The following forms need to have their patient_name field populated or their form_data structure fixed:</p>`;
+                    html += `<pre>${JSON.stringify(invisibleForms.map(f => ({
+                        id: f.id,
+                        patient_id: f.patient_id,
+                        form_data_keys: Object.keys(f.form_data || {})
+                    })), null, 2)}</pre>`;
+                }
+
+                html += `</div>`;
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="section error">
+                    <h2>Error</h2>
+                    <p>${error.message}</p>
+                </div>`;
+            }
+        }
+
+        // Run search for Megan Blackwell on load
+        window.addEventListener('DOMContentLoaded', () => {
+            searchPatient();
+        });
+    </script>
+</body>
+</html>

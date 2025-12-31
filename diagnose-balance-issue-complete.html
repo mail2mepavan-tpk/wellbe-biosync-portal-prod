@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complete Balance Diagnostic - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        h2 { color: #3E5B3D; }
+        h3 { color: #666; margin-top: 20px; }
+        .code {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            overflow-x: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            padding: 8px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+        th { background: #f8f9fa; }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+        .info { color: #17a2b8; }
+        .highlight { background: #fff3cd; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Complete Balance Issue Diagnostic</h1>
+    
+    <div class="section">
+        <h2>1. Checking appointments table structure & data</h2>
+        <div id="appointments-check"></div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Checking patient_check_ins table (actual balance source)</h2>
+        <div id="checkins-check"></div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Checking master_patients table</h2>
+        <div id="patients-check"></div>
+    </div>
+    
+    <div class="section">
+        <h2>4. Patient ID Analysis</h2>
+        <div id="patient-id-analysis"></div>
+    </div>
+    
+    <div class="section">
+        <h2>5. Specific Patient Lookup: 221ca795-d1f6-469c-a58e-7dfe69e9ec99</h2>
+        <div id="specific-patient"></div>
+    </div>
+    
+    <div class="section">
+        <h2>6. Recommendations</h2>
+        <div id="recommendations"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        async function diagnose() {
+            // 1. Check appointments table
+            const appointmentsDiv = document.getElementById('appointments-check');
+            try {
+                // Check if balance_due column exists
+                const { data: columns, error: colError } = await supabase
+                    .rpc('get_table_columns', { table_name: 'appointments' });
+                
+                let html = '<h3>Appointments Table Structure:</h3>';
+                if (columns) {
+                    const hasBalanceDue = columns.some(col => col.column_name === 'balance_due');
+                    html += hasBalanceDue 
+                        ? '<p class="success">✅ balance_due column exists in appointments table</p>'
+                        : '<p class="error">❌ balance_due column NOT found in appointments table</p>';
+                }
+                
+                // Check appointments with balance_due
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .gt('balance_due', 0)
+                    .limit(5);
+                
+                if (error) {
+                    html += `<p class="error">Error querying appointments: ${error.message}</p>`;
+                } else if (appointments && appointments.length > 0) {
+                    html += `<p class="info">Found ${appointments.length} appointments with balance_due > 0</p>`;
+                    html += '<table><tr><th>ID</th><th>Patient ID</th><th>Patient Name</th><th>Balance Due</th><th>Location</th></tr>';
+                    appointments.forEach(apt => {
+                        html += `<tr><td>${apt.id}</td><td>${apt.patient_id || 'NULL'}</td><td>${apt.patient_name}</td><td>$${apt.balance_due}</td><td>${apt.location || 'N/A'}</td></tr>`;
+                    });
+                    html += '</table>';
+                } else {
+                    html += '<p class="warning">⚠️ No appointments found with balance_due > 0</p>';
+                }
+                
+                appointmentsDiv.innerHTML = html;
+            } catch (error) {
+                appointmentsDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+            
+            // 2. Check patient_check_ins table
+            const checkinsDiv = document.getElementById('checkins-check');
+            try {
+                let html = '<h3>Patient Check-ins Table (Actual Payment Source):</h3>';
+                
+                // Check for patients with balance_due
+                const { data: checkins, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .gt('balance_due', 0)
+                    .limit(10);
+                
+                if (error) {
+                    html += `<p class="error">Error querying patient_check_ins: ${error.message}</p>`;
+                } else if (checkins && checkins.length > 0) {
+                    html += `<p class="success">✅ Found ${checkins.length} check-ins with balance_due > 0</p>`;
+                    html += '<table><tr><th>ID</th><th>Patient ID</th><th>Patient Name</th><th>Balance Due</th><th>Location</th><th>Date</th></tr>';
+                    checkins.forEach(checkin => {
+                        html += `<tr class="${!checkin.patient_id ? 'highlight' : ''}">`;
+                        html += `<td>${checkin.id}</td>`;
+                        html += `<td>${checkin.patient_id || '<span class="error">NULL</span>'}</td>`;
+                        html += `<td>${checkin.patient_name || '-'}</td>`;
+                        html += `<td>$${checkin.balance_due}</td>`;
+                        html += `<td>${checkin.location || '-'}</td>`;
+                        html += `<td>${checkin.date_in || '-'}</td>`;
+                        html += `</tr>`;
+                    });
+                    html += '</table>';
+                    
+                    // Count NULL patient_ids
+                    const nullCount = checkins.filter(c => !c.patient_id).length;
+                    if (nullCount > 0) {
+                        html += `<p class="error">❌ ${nullCount} check-ins have NULL patient_id!</p>`;
+                    }
+                } else {
+                    html += '<p class="info">No check-ins found with balance_due > 0</p>';
+                }
+                
+                checkinsDiv.innerHTML = html;
+            } catch (error) {
+                checkinsDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+            
+            // 3. Check master_patients
+            const patientsDiv = document.getElementById('patients-check');
+            try {
+                let html = '<h3>Master Patients with Balances:</h3>';
+                
+                // Check for patients with current_balance
+                const { data: patients, error } = await supabase
+                    .from('master_patients')
+                    .select('id, patient_name, current_balance, preferred_location')
+                    .gt('current_balance', 0)
+                    .limit(10);
+                
+                if (error) {
+                    html += `<p class="error">Error: ${error.message}</p>`;
+                } else if (patients && patients.length > 0) {
+                    html += `<p class="success">✅ Found ${patients.length} patients with current_balance > 0</p>`;
+                    html += '<table><tr><th>ID</th><th>Name</th><th>Current Balance</th><th>Location</th></tr>';
+                    patients.forEach(p => {
+                        html += `<tr><td>${p.id}</td><td>${p.patient_name}</td><td>$${p.current_balance || 0}</td><td>${p.preferred_location || '-'}</td></tr>`;
+                    });
+                    html += '</table>';
+                } else {
+                    html += '<p class="warning">⚠️ No patients found with current_balance > 0</p>';
+                }
+                
+                patientsDiv.innerHTML = html;
+            } catch (error) {
+                patientsDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+            
+            // 4. Patient ID Analysis
+            const analysisDiv = document.getElementById('patient-id-analysis');
+            try {
+                let html = '<h3>Analyzing Patient ID Consistency:</h3>';
+                
+                // Get unique patient_ids from check_ins with balances
+                const { data: checkinsWithBalance, error: ciError } = await supabase
+                    .from('patient_check_ins')
+                    .select('patient_id')
+                    .gt('balance_due', 0)
+                    .not('patient_id', 'is', null);
+                
+                if (!ciError && checkinsWithBalance) {
+                    const uniqueIds = [...new Set(checkinsWithBalance.map(c => c.patient_id))];
+                    html += `<p>Found ${uniqueIds.length} unique patient IDs in check_ins with balances</p>`;
+                    
+                    // Check how many exist in master_patients
+                    const { data: existingPatients, error: mpError } = await supabase
+                        .from('master_patients')
+                        .select('id')
+                        .in('id', uniqueIds);
+                    
+                    if (!mpError && existingPatients) {
+                        const existingIds = new Set(existingPatients.map(p => p.id));
+                        const missingIds = uniqueIds.filter(id => !existingIds.has(id));
+                        
+                        html += `<p class="${existingPatients.length === uniqueIds.length ? 'success' : 'warning'}">`;
+                        html += `${existingPatients.length} / ${uniqueIds.length} patient IDs exist in master_patients</p>`;
+                        
+                        if (missingIds.length > 0) {
+                            html += '<p class="error">Missing patient IDs:</p>';
+                            html += '<div class="code">' + missingIds.join('<br>') + '</div>';
+                        }
+                    }
+                }
+                
+                analysisDiv.innerHTML = html;
+            } catch (error) {
+                analysisDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+            
+            // 5. Specific patient lookup
+            const specificDiv = document.getElementById('specific-patient');
+            const targetId = '221ca795-d1f6-469c-a58e-7dfe69e9ec99';
+            try {
+                let html = `<h3>Looking up patient ID: ${targetId}</h3>`;
+                
+                // Check in master_patients
+                const { data: patient, error: pError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('id', targetId)
+                    .single();
+                
+                if (pError) {
+                    html += `<p class="error">❌ Patient not found in master_patients: ${pError.message}</p>`;
+                } else if (patient) {
+                    html += '<p class="success">✅ Patient found in master_patients:</p>';
+                    html += `<div class="code">Name: ${patient.patient_name}<br>`;
+                    html += `Current Balance: $${patient.current_balance || 0}<br>`;
+                    html += `Location: ${patient.preferred_location || 'Not set'}</div>`;
+                }
+                
+                // Check in patient_check_ins
+                const { data: checkins, error: cError } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .eq('patient_id', targetId)
+                    .gt('balance_due', 0);
+                
+                if (!cError && checkins && checkins.length > 0) {
+                    html += `<p class="info">Found ${checkins.length} check-ins with balance for this patient:</p>`;
+                    html += '<table><tr><th>Date</th><th>Location</th><th>Balance Due</th><th>Service</th></tr>';
+                    checkins.forEach(c => {
+                        html += `<tr><td>${c.date_in}</td><td>${c.location}</td><td>$${c.balance_due}</td><td>${c.reason || '-'}</td></tr>`;
+                    });
+                    html += '</table>';
+                }
+                
+                specificDiv.innerHTML = html;
+            } catch (error) {
+                specificDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+            
+            // 6. Recommendations
+            const recDiv = document.getElementById('recommendations');
+            let html = '<h3>🔧 Recommendations to Fix the Issue:</h3>';
+            html += '<ol>';
+            html += '<li><strong>The patient balances page is querying the wrong table.</strong><br>';
+            html += 'It\'s looking at <code>appointments.balance_due</code> but the actual balance data is in <code>patient_check_ins.balance_due</code></li>';
+            html += '<li><strong>Update the patient-balances.html page to query patient_check_ins instead of appointments</strong></li>';
+            html += '<li><strong>Some check-ins may have NULL patient_id values</strong><br>';
+            html += 'These need to be linked to the correct patient records</li>';
+            html += '<li><strong>Consider creating a view that combines data from both tables</strong></li>';
+            html += '</ol>';
+            
+            html += '<h3>Quick Fix SQL:</h3>';
+            html += '<div class="code">';
+            html += '-- Create a view that shows all patient balances<br>';
+            html += 'CREATE OR REPLACE VIEW patient_balances_view AS<br>';
+            html += 'SELECT <br>';
+            html += '&nbsp;&nbsp;mp.id as patient_id,<br>';
+            html += '&nbsp;&nbsp;mp.patient_name,<br>';
+            html += '&nbsp;&nbsp;mp.phone,<br>';
+            html += '&nbsp;&nbsp;mp.email,<br>';
+            html += '&nbsp;&nbsp;mp.preferred_location as location,<br>';
+            html += '&nbsp;&nbsp;COALESCE(SUM(pc.balance_due), 0) as total_balance,<br>';
+            html += '&nbsp;&nbsp;MAX(pc.updated_at) as last_updated<br>';
+            html += 'FROM master_patients mp<br>';
+            html += 'LEFT JOIN patient_check_ins pc ON mp.id = pc.patient_id<br>';
+            html += 'WHERE pc.balance_due > 0<br>';
+            html += 'GROUP BY mp.id, mp.patient_name, mp.phone, mp.email, mp.preferred_location<br>';
+            html += 'HAVING COALESCE(SUM(pc.balance_due), 0) > 0;';
+            html += '</div>';
+            
+            recDiv.innerHTML = html;
+        }
+        
+        // Add RPC function check
+        async function checkRPCFunction() {
+            try {
+                // Try to create the RPC function if it doesn't exist
+                const { error } = await supabase.rpc('exec_sql', {
+                    sql: `
+                    CREATE OR REPLACE FUNCTION get_table_columns(table_name text)
+                    RETURNS TABLE(column_name text, data_type text) AS $$
+                    BEGIN
+                        RETURN QUERY
+                        SELECT c.column_name::text, c.data_type::text
+                        FROM information_schema.columns c
+                        WHERE c.table_name = $1
+                        AND c.table_schema = 'public';
+                    END;
+                    $$ LANGUAGE plpgsql SECURITY DEFINER;
+                    `
+                });
+                
+                if (error) {
+                    console.log('Could not create RPC function, will proceed without column check');
+                }
+            } catch (e) {
+                console.log('RPC function setup skipped');
+            }
+        }
+        
+        // Run diagnosis on load
+        checkRPCFunction().then(() => diagnose());
+    </script>
+</body>
+</html>

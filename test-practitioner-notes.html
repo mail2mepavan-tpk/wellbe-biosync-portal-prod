@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Practitioner Notes</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 20px;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        .success {
+            color: #28a745;
+            font-weight: 600;
+        }
+        .error {
+            color: #dc3545;
+            font-weight: 600;
+        }
+        .code {
+            background: #e9ecef;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            overflow-x: auto;
+            margin: 10px 0;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>BioSync Practitioner Notes - Test Page</h1>
+        <p>This page tests the new practitioner notes functionality.</p>
+        
+        <div class="test-section">
+            <h2>SQL to Run in Supabase</h2>
+            <p>Copy and paste this SQL into your Supabase SQL editor:</p>
+            <div class="code">${`-- Add practitioner notes columns
+ALTER TABLE public.biosync_reports 
+ADD COLUMN IF NOT EXISTS practitioner_notes TEXT,
+ADD COLUMN IF NOT EXISTS notes_updated_by TEXT,
+ADD COLUMN IF NOT EXISTS notes_updated_at TIMESTAMPTZ;
+
+-- Test by adding a sample note
+UPDATE public.biosync_reports 
+SET 
+    practitioner_notes = 'Test note: Patient shows improvement. Continue current treatment plan.',
+    notes_updated_by = 'Test User',
+    notes_updated_at = NOW()
+WHERE id = (SELECT id FROM biosync_reports LIMIT 1);
+
+-- Verify the update
+SELECT id, patient_name, practitioner_notes, notes_updated_by, notes_updated_at 
+FROM biosync_reports 
+WHERE practitioner_notes IS NOT NULL 
+LIMIT 5;`}</div>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test Connection</h2>
+            <button onclick="testConnection()">Test Supabase Connection</button>
+            <button onclick="testNotesUpdate()">Test Notes Update</button>
+            <div id="testResults"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>Instructions</h2>
+            <ol>
+                <li>First, run the SQL above in your Supabase dashboard</li>
+                <li>Click "Test Supabase Connection" to verify connectivity</li>
+                <li>Click "Test Notes Update" to test updating a report with notes</li>
+                <li>Check the BioSync Reports page to see the notes appear</li>
+            </ol>
+        </div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function testConnection() {
+            const results = document.getElementById('testResults');
+            results.innerHTML = '<p>Testing connection...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('biosync_reports')
+                    .select('id, patient_name')
+                    .limit(1);
+                
+                if (error) throw error;
+                
+                results.innerHTML = '<p class="success">✅ Connection successful! Found ' + (data?.length || 0) + ' reports.</p>';
+            } catch (error) {
+                results.innerHTML = '<p class="error">❌ Connection failed: ' + error.message + '</p>';
+            }
+        }
+        
+        async function testNotesUpdate() {
+            const results = document.getElementById('testResults');
+            results.innerHTML = '<p>Testing notes update...</p>';
+            
+            try {
+                // First get a report
+                const { data: reports, error: fetchError } = await supabase
+                    .from('biosync_reports')
+                    .select('id, patient_name')
+                    .limit(1);
+                
+                if (fetchError) throw fetchError;
+                if (!reports || reports.length === 0) throw new Error('No reports found');
+                
+                const reportId = reports[0].id;
+                const testNote = 'Test note added on ' + new Date().toLocaleString();
+                
+                // Update with practitioner notes
+                const { data, error } = await supabase
+                    .from('biosync_reports')
+                    .update({
+                        practitioner_notes: testNote,
+                        notes_updated_by: 'Test System',
+                        notes_updated_at: new Date().toISOString()
+                    })
+                    .eq('id', reportId)
+                    .select();
+                
+                if (error) throw error;
+                
+                results.innerHTML = `
+                    <p class="success">✅ Notes update successful!</p>
+                    <p>Updated report: ${reports[0].patient_name}</p>
+                    <p>Note: "${testNote}"</p>
+                    <p>Check the BioSync Reports page to see the update.</p>
+                `;
+            } catch (error) {
+                results.innerHTML = '<p class="error">❌ Notes update failed: ' + error.message + '</p>';
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Staff Cleanup Tool</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1a472a;
+            margin-bottom: 20px;
+        }
+        .section {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+        button {
+            padding: 10px 20px;
+            background: #1a472a;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #2a5a3a;
+        }
+        .delete-btn {
+            background: #dc3545;
+        }
+        .delete-btn:hover {
+            background: #c82333;
+        }
+        input {
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 300px;
+            margin-right: 10px;
+        }
+        .staff-card {
+            background: #f8f9fa;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+        }
+        .inactive {
+            background: #ffebee;
+            border-color: #ffcdd2;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.9em;
+            margin-left: 10px;
+        }
+        .active {
+            background: #d4edda;
+            color: #155724;
+        }
+        .inactive-badge {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        #status {
+            margin: 20px 0;
+            padding: 10px;
+            border-radius: 4px;
+            display: none;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .loading {
+            background: #cce5ff;
+            color: #004085;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧹 Staff Cleanup Tool</h1>
+        
+        <div class="section">
+            <h3>Find Staff by Email</h3>
+            <input type="email" id="emailSearch" placeholder="silvio@bewelllifestylecenters.com" value="silvio@bewelllifestylecenters.com">
+            <button onclick="searchByEmail()">Search</button>
+            <button onclick="showAllStaff()">Show All Staff</button>
+        </div>
+
+        <div id="status"></div>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const API_URL = '/.netlify/functions/find-duplicate-staff';
+
+        function showStatus(message, type) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = type;
+            status.style.display = 'block';
+            
+            if (type === 'success' || type === 'error') {
+                setTimeout(() => {
+                    status.style.display = 'none';
+                }, 5000);
+            }
+        }
+
+        async function searchByEmail() {
+            const email = document.getElementById('emailSearch').value.trim();
+            if (!email) {
+                showStatus('Please enter an email address', 'error');
+                return;
+            }
+
+            showStatus('Searching...', 'loading');
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'search', email })
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    displayResults(result.data, result.message);
+                    showStatus(result.message, 'success');
+                } else {
+                    showStatus(`Error: ${result.error}`, 'error');
+                }
+            } catch (error) {
+                showStatus(`Network error: ${error.message}`, 'error');
+            }
+        }
+
+        async function showAllStaff() {
+            showStatus('Loading all staff...', 'loading');
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'list-all' })
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    displayResults(result.data, result.message);
+                    showStatus(result.message, 'success');
+                } else {
+                    showStatus(`Error: ${result.error}`, 'error');
+                }
+            } catch (error) {
+                showStatus(`Network error: ${error.message}`, 'error');
+            }
+        }
+
+        function displayResults(staffList, message) {
+            const results = document.getElementById('results');
+            
+            if (!staffList || staffList.length === 0) {
+                results.innerHTML = '<p>No staff found.</p>';
+                return;
+            }
+
+            let html = `<h3>${message}</h3>`;
+            
+            // Group by email to easily see duplicates
+            const byEmail = {};
+            staffList.forEach(staff => {
+                if (!byEmail[staff.email]) {
+                    byEmail[staff.email] = [];
+                }
+                byEmail[staff.email].push(staff);
+            });
+
+            // Display grouped results
+            Object.entries(byEmail).forEach(([email, entries]) => {
+                if (entries.length > 1) {
+                    html += `<h4 style="color: #dc3545;">⚠️ Duplicate Email: ${email} (${entries.length} entries)</h4>`;
+                }
+                
+                entries.forEach(staff => {
+                    const isActive = staff.active !== false;
+                    html += `
+                        <div class="staff-card ${!isActive ? 'inactive' : ''}">
+                            <strong>Username:</strong> ${staff.username}
+                            <span class="status-badge ${isActive ? 'active' : 'inactive-badge'}">
+                                ${isActive ? '✅ Active' : '❌ Inactive'}
+                            </span><br>
+                            <strong>Email:</strong> ${staff.email}<br>
+                            <strong>Name:</strong> ${staff.full_name || 'N/A'}<br>
+                            <strong>Role:</strong> ${staff.role}<br>
+                            <strong>Created:</strong> ${new Date(staff.created_at).toLocaleString()}<br>
+                            <strong>Database ID:</strong> ${staff.id}<br>
+                            <button class="delete-btn" onclick="deleteStaff('${staff.username}', '${staff.email}')">
+                                Permanently Delete
+                            </button>
+                        </div>
+                    `;
+                });
+            });
+            
+            results.innerHTML = html;
+        }
+
+        async function deleteStaff(username, email) {
+            if (!confirm(`Are you ABSOLUTELY SURE you want to permanently delete:\n\nUsername: ${username}\nEmail: ${email}\n\nThis action cannot be undone!`)) {
+                return;
+            }
+
+            showStatus('Deleting...', 'loading');
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'delete', username })
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    showStatus(result.message, 'success');
+                    // Refresh the current view
+                    const email = document.getElementById('emailSearch').value;
+                    if (email) {
+                        setTimeout(() => searchByEmail(), 1000);
+                    } else {
+                        setTimeout(() => showAllStaff(), 1000);
+                    }
+                } else {
+                    showStatus(`Error: ${result.error}`, 'error');
+                }
+            } catch (error) {
+                showStatus(`Network error: ${error.message}`, 'error');
+            }
+        }
+
+        // Auto-search on load
+        window.addEventListener('load', () => {
+            searchByEmail();
+        });
+    </script>
+</body>
+</html>

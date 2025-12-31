@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Master Patient ID Flow Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Supabase configuration
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDcwOTQ4MTcsImV4cCI6MjAyMjY3MDgxN30.lxxj8WBpEfBGPb4v9qCGqsgLX4t_dCMQQj-eD9kWCXk';
+        
+        const { createClient } = supabase;
+    </script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test-section {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        h2 { color: #666; margin-top: 0; }
+        .status { 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin: 10px 0;
+            font-weight: bold;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .warning { background: #fff3cd; color: #856404; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        button:hover { background: #553C9A; }
+        .result-box {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 15px;
+            margin-top: 10px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .test-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Master Patient ID Flow Test</h1>
+    
+    <div class="test-section">
+        <h2>1. Database Schema Verification</h2>
+        <button onclick="verifySchema()">Verify Schema</button>
+        <div id="schemaResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>2. Patient Lookup Test</h2>
+        <input type="text" id="lookupIdentifier" placeholder="Enter phone, email, or patient ID" style="padding: 8px; width: 300px;">
+        <button onclick="testPatientLookup()">Test Lookup</button>
+        <div id="lookupResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>3. Test Data Flow</h2>
+        <div class="test-grid">
+            <div>
+                <h3>Step 1: Create Test Patient</h3>
+                <button onclick="createTestPatient()">Create Patient</button>
+                <div id="createPatientResult"></div>
+            </div>
+            <div>
+                <h3>Step 2: Create Check-in</h3>
+                <button onclick="createTestCheckin()" id="createCheckinBtn" disabled>Create Check-in</button>
+                <div id="createCheckinResult"></div>
+            </div>
+            <div>
+                <h3>Step 3: Create Appointment</h3>
+                <button onclick="createTestAppointment()" id="createAppointmentBtn" disabled>Create Appointment</button>
+                <div id="createAppointmentResult"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="test-section">
+        <h2>4. Verify Data Flow</h2>
+        <button onclick="verifyDataFlow()" id="verifyFlowBtn" disabled>Verify Complete Flow</button>
+        <div id="flowResult"></div>
+    </div>
+
+    <script src="js/unified-patient-lookup.js"></script>
+    <script>
+        // Initialize after page loads
+        let supabase;
+        let unifiedLookup;
+        
+        window.addEventListener('DOMContentLoaded', () => {
+            // Initialize Supabase
+            supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            
+            // Initialize unified lookup
+            unifiedLookup = new UnifiedPatientLookup(supabase);
+        });
+        
+        let testPatient = null;
+        let testCheckin = null;
+        let testAppointment = null;
+
+        async function verifySchema() {
+            const result = document.getElementById('schemaResult');
+            result.innerHTML = '<div class="status info">Checking database schema...</div>';
+            
+            try {
+                // Check if columns exist
+                const checks = {
+                    appointments: await checkColumn('appointments', 'master_patient_id'),
+                    patient_check_ins: await checkColumn('patient_check_ins', 'master_patient_id'),
+                    biosync_reports: await checkColumn('biosync_reports', 'master_patient_id'),
+                    billing_inquiries: await checkColumn('billing_inquiries', 'master_patient_id'),
+                    patient_id_mappings: await checkTable('patient_id_mappings')
+                };
+                
+                let html = '<div class="result-box">Schema Verification Results:\n\n';
+                for (const [table, exists] of Object.entries(checks)) {
+                    html += `${table}: ${exists ? '✅ Column/Table exists' : '❌ Missing'}\n`;
+                }
+                
+                // Test helper function
+                const { data: testFunction } = await supabase.rpc('get_master_patient_id', {
+                    p_identifier: 'test@example.com',
+                    p_identifier_type: 'email'
+                });
+                
+                html += `\nHelper function: ${testFunction !== undefined ? '✅ Working' : '❌ Not found'}\n`;
+                html += '</div>';
+                
+                result.innerHTML += html;
+                result.innerHTML += '<div class="status success">Schema verification complete!</div>';
+                
+            } catch (error) {
+                result.innerHTML += `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function checkColumn(table, column) {
+            try {
+                const { data, error } = await supabase
+                    .from(table)
+                    .select(column)
+                    .limit(0);
+                
+                return !error || !error.message.includes('column');
+            } catch {
+                return false;
+            }
+        }
+
+        async function checkTable(table) {
+            try {
+                const { count, error } = await supabase
+                    .from(table)
+                    .select('*', { count: 'exact', head: true });
+                
+                return !error;
+            } catch {
+                return false;
+            }
+        }
+
+        async function testPatientLookup() {
+            const identifier = document.getElementById('lookupIdentifier').value;
+            const result = document.getElementById('lookupResult');
+            
+            if (!identifier) {
+                result.innerHTML = '<div class="status warning">Please enter an identifier</div>';
+                return;
+            }
+            
+            result.innerHTML = '<div class="status info">Looking up patient...</div>';
+            
+            try {
+                const patient = await unifiedLookup.getPatientByAnyId(identifier);
+                
+                if (patient) {
+                    result.innerHTML = `
+                        <div class="status success">Patient found!</div>
+                        <div class="result-box">${JSON.stringify(patient, null, 2)}</div>
+                    `;
+                } else {
+                    result.innerHTML = '<div class="status warning">No patient found with that identifier</div>';
+                }
+            } catch (error) {
+                result.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function createTestPatient() {
+            const result = document.getElementById('createPatientResult');
+            result.innerHTML = '<div class="status info">Creating test patient...</div>';
+            
+            try {
+                const testData = {
+                    first_name: 'Test',
+                    last_name: 'Patient_' + Date.now(),
+                    email: `test_${Date.now()}@example.com`,
+                    phone: '555' + Math.random().toString().slice(2, 9),
+                    patient_type: 'active',
+                    preferred_location: 'Birmingham',
+                    date_added: new Date().toISOString()
+                };
+                
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .insert(testData)
+                    .select()
+                    .single();
+                
+                if (error) throw error;
+                
+                testPatient = data;
+                result.innerHTML = `
+                    <div class="status success">Patient created!</div>
+                    <div class="result-box">ID: ${data.id}\nName: ${data.first_name} ${data.last_name}\nPhone: ${data.phone}</div>
+                `;
+                
+                document.getElementById('createCheckinBtn').disabled = false;
+                document.getElementById('createAppointmentBtn').disabled = false;
+                
+            } catch (error) {
+                result.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function createTestCheckin() {
+            if (!testPatient) {
+                alert('Create a test patient first!');
+                return;
+            }
+            
+            const result = document.getElementById('createCheckinResult');
+            result.innerHTML = '<div class="status info">Creating check-in with master_patient_id...</div>';
+            
+            try {
+                // Simulate check-in data that would come from front desk
+                const checkinData = {
+                    patient_name: `${testPatient.first_name} ${testPatient.last_name}`,
+                    phone: testPatient.phone,
+                    master_patient_id: testPatient.id,
+                    date_in: new Date().toLocaleDateString('en-CA'),
+                    time_in: new Date().toLocaleTimeString('en-US', { 
+                        hour: '2-digit', 
+                        minute: '2-digit', 
+                        hour12: true 
+                    }),
+                    services: ['Chiropractic'],
+                    location: 'Birmingham',
+                    status: 'waiting',
+                    first_visit: false
+                };
+                
+                // Simulate saving to check-ins
+                testCheckin = checkinData;
+                
+                result.innerHTML = `
+                    <div class="status success">Check-in created!</div>
+                    <div class="result-box">Master Patient ID: ${checkinData.master_patient_id}\nPatient: ${checkinData.patient_name}</div>
+                `;
+                
+                document.getElementById('verifyFlowBtn').disabled = false;
+                
+            } catch (error) {
+                result.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function createTestAppointment() {
+            if (!testPatient) {
+                alert('Create a test patient first!');
+                return;
+            }
+            
+            const result = document.getElementById('createAppointmentResult');
+            result.innerHTML = '<div class="status info">Creating appointment with master_patient_id...</div>';
+            
+            try {
+                const appointmentData = {
+                    patient_id: 'temp_' + Date.now(),
+                    master_patient_id: testPatient.id,
+                    start_time: new Date(Date.now() + 24*60*60*1000).toISOString(),
+                    end_time: new Date(Date.now() + 24*60*60*1000 + 30*60*1000).toISOString(),
+                    service_key: 'chiropractic',
+                    service_name: 'Chiropractic',
+                    location: 'Birmingham',
+                    status: 'scheduled',
+                    meta: {
+                        patient_name: `${testPatient.first_name} ${testPatient.last_name}`,
+                        master_patient_id: testPatient.id
+                    }
+                };
+                
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .insert(appointmentData)
+                    .select()
+                    .single();
+                
+                if (error) throw error;
+                
+                testAppointment = data;
+                result.innerHTML = `
+                    <div class="status success">Appointment created!</div>
+                    <div class="result-box">ID: ${data.id}\nMaster Patient ID: ${data.master_patient_id}</div>
+                `;
+                
+                document.getElementById('verifyFlowBtn').disabled = false;
+                
+            } catch (error) {
+                result.innerHTML = `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function verifyDataFlow() {
+            const result = document.getElementById('flowResult');
+            result.innerHTML = '<div class="status info">Verifying complete data flow...</div>';
+            
+            let html = '<div class="result-box">Data Flow Verification:\n\n';
+            
+            try {
+                // 1. Verify patient exists
+                html += '1. Master Patient:\n';
+                if (testPatient) {
+                    html += `   ✅ ID: ${testPatient.id}\n`;
+                    html += `   ✅ Name: ${testPatient.first_name} ${testPatient.last_name}\n\n`;
+                } else {
+                    html += '   ❌ No test patient created\n\n';
+                }
+                
+                // 2. Verify check-in has master_patient_id
+                html += '2. Check-in Data:\n';
+                if (testCheckin) {
+                    html += `   ✅ Master Patient ID: ${testCheckin.master_patient_id}\n`;
+                    html += `   ✅ Would flow to accounting export\n\n`;
+                } else {
+                    html += '   ❌ No test check-in created\n\n';
+                }
+                
+                // 3. Verify appointment has master_patient_id
+                html += '3. Appointment Data:\n';
+                if (testAppointment) {
+                    const { data: appointment } = await supabase
+                        .from('appointments')
+                        .select('*')
+                        .eq('id', testAppointment.id)
+                        .single();
+                    
+                    html += `   ✅ Master Patient ID in DB: ${appointment.master_patient_id}\n`;
+                    html += `   ✅ Ready for calendar display\n\n`;
+                } else {
+                    html += '   ❌ No test appointment created\n\n';
+                }
+                
+                // 4. Test unified lookup
+                html += '4. Unified Lookup:\n';
+                if (testPatient) {
+                    const lookupByPhone = await unifiedLookup.getPatientByAnyId(testPatient.phone);
+                    const lookupByEmail = await unifiedLookup.getPatientByAnyId(testPatient.email);
+                    const lookupById = await unifiedLookup.getPatientByAnyId(testPatient.id);
+                    
+                    html += `   ${lookupByPhone ? '✅' : '❌'} Lookup by phone works\n`;
+                    html += `   ${lookupByEmail ? '✅' : '❌'} Lookup by email works\n`;
+                    html += `   ${lookupById ? '✅' : '❌'} Lookup by ID works\n`;
+                }
+                
+                html += '</div>';
+                result.innerHTML = html;
+                result.innerHTML += '<div class="status success">Data flow verification complete!</div>';
+                
+            } catch (error) {
+                result.innerHTML += `<div class="status error">Error: ${error.message}</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Unified Dashboard - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .debug-section {
+            background: white;
+            padding: 20px;
+            margin: 10px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .error {
+            color: red;
+            background: #fee2e2;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .success {
+            color: green;
+            background: #d1fae5;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .sql-block {
+            background: #f8f8f8;
+            border: 1px solid #e0e0e0;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            font-family: monospace;
+            font-size: 13px;
+            white-space: pre-wrap;
+            overflow-x: auto;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #5a3ab0;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Unified Dashboard Debug Tool</h1>
+    
+    <div class="debug-section">
+        <h2>1. Database Connection Test</h2>
+        <button onclick="testConnection()">Test Supabase Connection</button>
+        <div id="connectionResult"></div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>2. Check Required Tables</h2>
+        <button onclick="checkAllTables()">Check All Tables</button>
+        <div id="tablesResult"></div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>3. Check Appointments Table Structure</h2>
+        <button onclick="checkAppointments()">Check Appointments Table</button>
+        <div id="appointmentsResult"></div>
+        
+        <h3>Fix: Add balance_due to appointments</h3>
+        <div class="sql-block">-- Add balance_due column to appointments table
+ALTER TABLE appointments 
+ADD COLUMN IF NOT EXISTS balance_due DECIMAL(10,2) DEFAULT 0;
+
+-- Create index for performance
+CREATE INDEX IF NOT EXISTS idx_appointments_balance_due ON appointments(balance_due) WHERE balance_due > 0;</div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>4. Check patient_check_ins Table</h2>
+        <button onclick="checkPatientCheckIns()">Check Patient Check-Ins</button>
+        <div id="checkInsResult"></div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>5. Check Activity Logs Table</h2>
+        <button onclick="checkActivityLogs()">Check Activity Logs</button>
+        <div id="activityResult"></div>
+        
+        <h3>Fix: Create activity_logs table</h3>
+        <div class="sql-block">-- Create activity_logs table
+CREATE TABLE IF NOT EXISTS activity_logs (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    patient_id UUID REFERENCES master_patients(id),
+    patient_name VARCHAR(255),
+    action VARCHAR(100) NOT NULL,
+    details TEXT,
+    created_by VARCHAR(255),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    location VARCHAR(100),
+    meta JSONB DEFAULT '{}'
+);
+
+-- Create indexes
+CREATE INDEX IF NOT EXISTS idx_activity_logs_patient ON activity_logs(patient_id);
+CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs(created_at DESC);
+
+-- Grant permissions
+GRANT ALL ON activity_logs TO anon;</div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>6. Check Missing Dashboards</h2>
+        <button onclick="checkMissingFiles()">Check Missing Dashboard Files</button>
+        <div id="missingFilesResult"></div>
+    </div>
+    
+    <div class="debug-section">
+        <h2>7. Test Unified Dashboard</h2>
+        <button onclick="testUnifiedDashboard()">Open Unified Dashboard</button>
+        <button onclick="window.open('/staff/unified-dashboard.html', '_blank')">Open in New Tab</button>
+        <div id="unifiedResult"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function testConnection() {
+            const resultDiv = document.getElementById('connectionResult');
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('count')
+                    .limit(1);
+                
+                if (error) {
+                    resultDiv.innerHTML = `<div class="error">Connection Error: ${error.message}</div>`;
+                } else {
+                    resultDiv.innerHTML = '<div class="success">✅ Supabase connection successful!</div>';
+                }
+            } catch (err) {
+                resultDiv.innerHTML = `<div class="error">Error: ${err.message}</div>`;
+            }
+        }
+        
+        async function checkAllTables() {
+            const resultDiv = document.getElementById('tablesResult');
+            const tables = [
+                'master_patients',
+                'appointments',
+                'patient_check_ins',
+                'activity_logs',
+                'billing_inquiries',
+                'warm_leads'
+            ];
+            
+            let html = '<h3>Table Status:</h3><ul>';
+            
+            for (const table of tables) {
+                try {
+                    const { data, error } = await supabase
+                        .from(table)
+                        .select('count')
+                        .limit(1);
+                    
+                    if (error && error.code === '42P01') {
+                        html += `<li>❌ ${table}: <span style="color: red;">Table does not exist</span></li>`;
+                    } else if (error) {
+                        html += `<li>⚠️ ${table}: ${error.message}</li>`;
+                    } else {
+                        html += `<li>✅ ${table}: Exists and accessible</li>`;
+                    }
+                } catch (err) {
+                    html += `<li>❌ ${table}: ${err.message}</li>`;
+                }
+            }
+            
+            html += '</ul>';
+            resultDiv.innerHTML = html;
+        }
+        
+        async function checkAppointments() {
+            const resultDiv = document.getElementById('appointmentsResult');
+            try {
+                // Check if table exists and get columns
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .limit(1);
+                
+                if (error && error.code === '42P01') {
+                    resultDiv.innerHTML = '<div class="error">❌ Appointments table does not exist!</div>';
+                    return;
+                } else if (error) {
+                    resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                    return;
+                }
+                
+                if (data && data.length > 0) {
+                    const columns = Object.keys(data[0]);
+                    const hasBalanceDue = columns.includes('balance_due');
+                    
+                    resultDiv.innerHTML = `
+                        <div class="${hasBalanceDue ? 'success' : 'error'}">
+                            ${hasBalanceDue ? '✅' : '❌'} balance_due column: ${hasBalanceDue ? 'EXISTS' : 'MISSING'}
+                        </div>
+                        <h4>Current columns:</h4>
+                        <pre>${JSON.stringify(columns, null, 2)}</pre>
+                    `;
+                } else {
+                    resultDiv.innerHTML = '<div class="success">✅ Table exists but is empty</div>';
+                }
+            } catch (err) {
+                resultDiv.innerHTML = `<div class="error">Error: ${err.message}</div>`;
+            }
+        }
+        
+        async function checkPatientCheckIns() {
+            const resultDiv = document.getElementById('checkInsResult');
+            try {
+                const { data, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .limit(1);
+                
+                if (error && error.code === '42P01') {
+                    resultDiv.innerHTML = '<div class="error">❌ patient_check_ins table does not exist!</div>';
+                } else if (error) {
+                    resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                } else {
+                    const columns = data && data.length > 0 ? Object.keys(data[0]) : [];
+                    resultDiv.innerHTML = `
+                        <div class="success">✅ patient_check_ins table exists</div>
+                        ${columns.length > 0 ? `<h4>Columns:</h4><pre>${JSON.stringify(columns, null, 2)}</pre>` : ''}
+                    `;
+                }
+            } catch (err) {
+                resultDiv.innerHTML = `<div class="error">Error: ${err.message}</div>`;
+            }
+        }
+        
+        async function checkActivityLogs() {
+            const resultDiv = document.getElementById('activityResult');
+            try {
+                const { data, error } = await supabase
+                    .from('activity_logs')
+                    .select('*')
+                    .limit(1);
+                
+                if (error && error.code === '42P01') {
+                    resultDiv.innerHTML = '<div class="error">❌ activity_logs table does not exist! Use the SQL above to create it.</div>';
+                } else if (error) {
+                    resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                } else {
+                    resultDiv.innerHTML = '<div class="success">✅ activity_logs table exists</div>';
+                }
+            } catch (err) {
+                resultDiv.innerHTML = `<div class="error">Error: ${err.message}</div>`;
+            }
+        }
+        
+        async function checkMissingFiles() {
+            const resultDiv = document.getElementById('missingFilesResult');
+            const files = [
+                { path: '/staff/unified-dashboard.html', name: 'Unified Dashboard' },
+                { path: '/staff/front-desk-dashboard.html', name: 'Front Desk Dashboard' },
+                { path: '/staff/recent-client-activity.html', name: 'Activity Dashboard' },
+                { path: '/staff/patient-calendar.html', name: 'Patient Calendar' },
+                { path: '/staff/billing-inquiries.html', name: 'Billing Inquiries' },
+                { path: '/staff/potential-new-clients.html', name: 'Potential Clients' },
+                { path: '/staff/marketing-rd/index.html', name: 'Marketing Dashboard' }
+            ];
+            
+            let html = '<h3>Dashboard Files:</h3><ul>';
+            
+            for (const file of files) {
+                try {
+                    const response = await fetch(file.path, { method: 'HEAD' });
+                    if (response.ok) {
+                        html += `<li>✅ ${file.name}: <a href="${file.path}" target="_blank">Open</a></li>`;
+                    } else {
+                        html += `<li>❌ ${file.name}: Missing (${response.status})</li>`;
+                    }
+                } catch (err) {
+                    html += `<li>❌ ${file.name}: Error checking</li>`;
+                }
+            }
+            
+            html += '</ul>';
+            resultDiv.innerHTML = html;
+        }
+        
+        function testUnifiedDashboard() {
+            const resultDiv = document.getElementById('unifiedResult');
+            resultDiv.innerHTML = `
+                <iframe src="/staff/unified-dashboard.html" 
+                        style="width: 100%; height: 600px; border: 1px solid #ddd; border-radius: 8px; margin-top: 10px;">
+                </iframe>
+            `;
+        }
+        
+        // Run initial checks
+        window.onload = async () => {
+            await testConnection();
+            await checkAllTables();
+        };
+    </script>
+</body>
+</html>

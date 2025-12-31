@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Kiosk Order</title>
+    <style>
+        body { 
+            font-family: Arial; 
+            padding: 20px; 
+            max-width: 800px; 
+            margin: 0 auto;
+        }
+        button { 
+            padding: 10px 20px; 
+            font-size: 16px; 
+            margin: 10px 0;
+            cursor: pointer;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        pre { 
+            background: #f5f5f5; 
+            padding: 10px; 
+            overflow: auto;
+            border-radius: 5px;
+        }
+        .section {
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Kiosk Order Creation</h1>
+    
+    <div class="section">
+        <h2>Test Data</h2>
+        <p>This test will create an order with:</p>
+        <ul>
+            <li>Location: UWM</li>
+            <li>Item: Chicken on a Bun (using actual item ID from catalog)</li>
+            <li>Customer: Kiosk Customer</li>
+        </ul>
+    </div>
+
+    <div class="section">
+        <h2>Step 1: Get Catalog & Find Item</h2>
+        <button onclick="getCatalog()">Get UWM Catalog</button>
+        <div id="catalogResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>Step 2: Create Order</h2>
+        <button onclick="createOrder()" id="createOrderBtn" disabled>Create Test Order</button>
+        <div id="orderResult"></div>
+    </div>
+
+    <div class="section">
+        <h2>Step 3: Compare Request Formats</h2>
+        <button onclick="showComparison()">Show Kiosk vs POS Format</button>
+        <div id="comparison"></div>
+    </div>
+
+    <script>
+        let chickenItemId = null;
+
+        async function getCatalog() {
+            const resultDiv = document.getElementById('catalogResult');
+            resultDiv.innerHTML = '<p>Loading catalog...</p>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=UWM');
+                const data = await response.json();
+                
+                // Find Chicken on a Bun item
+                const chickenItem = data.all_items.find(item => 
+                    item.name.toLowerCase().includes('chicken') && 
+                    item.name.toLowerCase().includes('bun')
+                );
+                
+                if (chickenItem) {
+                    chickenItemId = chickenItem.id;
+                    document.getElementById('createOrderBtn').disabled = false;
+                    resultDiv.innerHTML = `
+                        <div class="success">✓ Found "Chicken on a Bun"</div>
+                        <pre>Item ID: ${chickenItem.id}
+Name: ${chickenItem.name}
+Price: $${(chickenItem.price_cents / 100).toFixed(2)}
+Category: ${chickenItem.category_id}</pre>
+                    `;
+                } else {
+                    resultDiv.innerHTML = '<div class="error">Could not find "Chicken on a Bun" in catalog</div>';
+                }
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function createOrder() {
+            if (!chickenItemId) {
+                alert('Please get catalog first');
+                return;
+            }
+            
+            const resultDiv = document.getElementById('orderResult');
+            resultDiv.innerHTML = '<p>Creating order...</p>';
+            
+            // This is the FIXED format (using itemId instead of id)
+            const orderData = {
+                location: 'UWM',
+                items: [{
+                    item_id: chickenItemId,  // Using the actual menu item ID
+                    quantity: 1,
+                    modifiers: [],
+                    special_instructions: ''
+                }],
+                customer: {
+                    name: 'Kiosk Test Customer'
+                },
+                channel: 'kiosk',
+                service_type: 'for_here'
+            };
+            
+            try {
+                console.log('Sending order data:', orderData);
+                
+                const response = await fetch('/.netlify/functions/cafe-pos-order-create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(orderData)
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    resultDiv.innerHTML = `
+                        <div class="success">✓ Order created successfully!</div>
+                        <pre>${JSON.stringify(result, null, 2)}</pre>
+                    `;
+                } else {
+                    resultDiv.innerHTML = `
+                        <div class="error">✗ Order creation failed</div>
+                        <pre>Status: ${response.status}
+Error: ${JSON.stringify(result, null, 2)}</pre>
+                    `;
+                }
+                
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="error">✗ Request failed</div>
+                    <pre>${error.message}</pre>
+                `;
+            }
+        }
+
+        function showComparison() {
+            const compDiv = document.getElementById('comparison');
+            
+            const kioskFormat = {
+                location: 'UWM',
+                items: [{
+                    item_id: 'ACTUAL_MENU_ITEM_ID', // ✓ FIXED: Now uses actual menu item ID
+                    quantity: 1,
+                    modifiers: [],
+                    special_instructions: ''
+                }],
+                customer: { name: 'Kiosk Customer' },
+                channel: 'kiosk',
+                service_type: 'for_here'
+            };
+            
+            const posFormat = {
+                location: 'UWM',
+                items: [{
+                    item_id: 'ACTUAL_MENU_ITEM_ID', // ✓ POS already uses correct ID
+                    quantity: 1,
+                    modifiers: []
+                }],
+                customer: { name: 'POS Customer', phone: '555-1234' },
+                notes: 'Order notes',
+                service_type: 'for_here',
+                preparation_time: 'now',
+                prep_time_display: 'Prepare Now',
+                channel: 'pos'
+            };
+            
+            compDiv.innerHTML = `
+                <h3>Kiosk Format (Fixed)</h3>
+                <pre>${JSON.stringify(kioskFormat, null, 2)}</pre>
+                
+                <h3>POS Format</h3>
+                <pre>${JSON.stringify(posFormat, null, 2)}</pre>
+                
+                <h3>Key Fix</h3>
+                <p class="success">The kiosk was using <code>item.id</code> (cart item's unique ID from Date.now()) instead of <code>item.itemId</code> (actual menu item ID).</p>
+            `;
+        }
+    </script>
+</body>
+</html>

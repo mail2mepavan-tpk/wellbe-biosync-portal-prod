@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Check Modifier Issue</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #1e1e1e;
+            color: #fff;
+        }
+        .result {
+            background: #2d2d2d;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        h3 {
+            color: #58a6ff;
+        }
+        pre {
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+    </style>
+</head>
+<body>
+    <h1>Modifier Filtering Debug</h1>
+    <div id="results"></div>
+
+    <script>
+        const supabaseUrl = 'https://rkoqgdveaztoozpuchep.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJrb3FnZHZlYXp0b296cHVjaGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzE4OTcxODMsImV4cCI6MjA0NzQ3MzE4M30.0TW-mj5t-dMFixx5mjL6O9_d5BU3lNVJyOHhtv52o5Q';
+        const supabase = supabase.createClient(supabaseUrl, supabaseKey);
+
+        const results = document.getElementById('results');
+
+        async function runTests() {
+            // Test 1: Check if cafe_item_modifier_groups has data
+            const { data: linkCount, error: linkError } = await supabase
+                .from('cafe_item_modifier_groups')
+                .select('*', { count: 'exact', head: true });
+
+            results.innerHTML += `
+                <div class="result">
+                    <h3>Test 1: cafe_item_modifier_groups count</h3>
+                    <pre>Total records: ${linkCount || 0}</pre>
+                    ${linkError ? `<pre>Error: ${JSON.stringify(linkError, null, 2)}</pre>` : ''}
+                </div>
+            `;
+
+            // Test 2: Check Acai Bowl assignments
+            const { data: acaiItem, error: acaiError } = await supabase
+                .from('cafe_items')
+                .select('id, name')
+                .like('name', '%Acai%')
+                .single();
+
+            if (acaiItem) {
+                const { data: assignments, error: assignError } = await supabase
+                    .from('cafe_item_modifier_groups')
+                    .select(`
+                        *,
+                        cafe_modifier_groups(*)
+                    `)
+                    .eq('item_id', acaiItem.id);
+
+                results.innerHTML += `
+                    <div class="result">
+                        <h3>Test 2: Acai Bowl assignments</h3>
+                        <pre>Item: ${acaiItem.name} (ID: ${acaiItem.id})</pre>
+                        <pre>Assignments: ${JSON.stringify(assignments, null, 2)}</pre>
+                        ${assignError ? `<pre>Error: ${JSON.stringify(assignError, null, 2)}</pre>` : ''}
+                    </div>
+                `;
+            }
+
+            // Test 3: Check modifier groups
+            const { data: modGroups, error: modGroupError } = await supabase
+                .from('cafe_modifier_groups')
+                .select('*')
+                .in('name', ['Add-On Bowl Topper', 'Bowl Base Add-Ins', 'Superfood Add-In']);
+
+            results.innerHTML += `
+                <div class="result">
+                    <h3>Test 3: Modifier Groups</h3>
+                    <pre>${JSON.stringify(modGroups, null, 2)}</pre>
+                    ${modGroupError ? `<pre>Error: ${JSON.stringify(modGroupError, null, 2)}</pre>` : ''}
+                </div>
+            `;
+
+            // Test 4: Check modifiers in those groups
+            const { data: modifiers, error: modError } = await supabase
+                .from('cafe_modifiers')
+                .select('*')
+                .in('group_name', ['Add-On Bowl Topper', 'Bowl Base Add-Ins', 'Superfood Add-In']);
+
+            results.innerHTML += `
+                <div class="result">
+                    <h3>Test 4: Modifiers in Bowl Groups</h3>
+                    <pre>Count: ${modifiers?.length || 0}</pre>
+                    <pre>${JSON.stringify(modifiers?.slice(0, 5), null, 2)}</pre>
+                    ${modError ? `<pre>Error: ${JSON.stringify(modError, null, 2)}</pre>` : ''}
+                </div>
+            `;
+
+            // Test 5: Simulate API call
+            const response = await fetch('/.netlify/functions/cafe-catalog?location=Birmingham');
+            const catalogData = await response.json();
+            
+            const acaiItemFromCatalog = catalogData.all_items?.find(item => 
+                item.name.toLowerCase().includes('acai')
+            );
+
+            results.innerHTML += `
+                <div class="result">
+                    <h3>Test 5: API Response for Acai Bowl</h3>
+                    <pre>Modifier Groups Count: ${Object.keys(acaiItemFromCatalog?.modifier_groups || {}).length}</pre>
+                    <pre>Groups: ${Object.keys(acaiItemFromCatalog?.modifier_groups || {}).join(', ')}</pre>
+                    <details>
+                        <summary>Full Item Data</summary>
+                        <pre>${JSON.stringify(acaiItemFromCatalog, null, 2)}</pre>
+                    </details>
+                </div>
+            `;
+        }
+
+        runTests();
+    </script>
+</body>
+</html>

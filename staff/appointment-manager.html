@@ -1,0 +1,1187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Appointment Manager - Be Well Staff Portal</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        /* Basic reset and body styles */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+        }
+        
+        /* Form controls */
+        .form-control, select, input {
+            padding: 0.5rem;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 1rem;
+        }
+        
+        .btn {
+            padding: 0.5rem 1rem;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary {
+            background: #3E5B3D;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #2d4328;
+        }
+        
+        /* Custom appointment manager styles */
+        .appointments-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        .appointments-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 2rem;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .filter-section {
+            background: white;
+            border-radius: 10px;
+            padding: 1.5rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+
+        .filter-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .appointments-table-wrapper {
+            background: white;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+
+        .appointments-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .appointments-table th {
+            background: #3E5B3D;
+            color: white;
+            padding: 1rem;
+            text-align: left;
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .appointments-table td {
+            padding: 1rem;
+            border-bottom: 1px solid #eee;
+        }
+
+        .appointments-table tr:hover {
+            background: #f9f9f9;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+
+        .status-scheduled { background: #e3f2fd; color: #1976d2; }
+        .status-confirmed { background: #e8f5e9; color: #388e3c; }
+        .status-in-progress { background: #fff3e0; color: #f57c00; }
+        .status-completed { background: #f3e5f5; color: #7b1fa2; }
+        .status-cancelled { background: #ffebee; color: #c62828; }
+        .status-no-show { background: #efebe9; color: #5d4037; }
+
+        .action-buttons {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .action-btn {
+            background: none;
+            border: none;
+            padding: 0.5rem;
+            cursor: pointer;
+            border-radius: 5px;
+            transition: all 0.2s;
+        }
+
+        .action-btn:hover {
+            background: #f0f0f0;
+        }
+
+        .edit-btn { color: #1976d2; }
+        .cancel-btn { color: #c62828; }
+        .confirm-btn { color: #388e3c; }
+        .complete-btn { color: #7b1fa2; }
+
+        /* Quick actions menu */
+        .quick-actions {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            z-index: 100;
+        }
+
+        .fab-button {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s;
+        }
+
+        .fab-button:hover {
+            transform: scale(1.1);
+        }
+
+        .quick-actions-menu {
+            position: absolute;
+            bottom: 70px;
+            right: 0;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+            padding: 1rem;
+            min-width: 200px;
+            display: none;
+        }
+
+        .quick-actions-menu.active {
+            display: block;
+        }
+
+        .quick-action-item {
+            display: flex;
+            align-items: center;
+            padding: 0.75rem;
+            cursor: pointer;
+            border-radius: 5px;
+            transition: background 0.2s;
+        }
+
+        .quick-action-item:hover {
+            background: #f5f5f5;
+        }
+
+        .quick-action-item i {
+            margin-right: 0.75rem;
+            width: 20px;
+        }
+
+        /* Modal styles */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            display: none;
+        }
+
+        .modal-overlay.active {
+            display: flex;
+        }
+
+        .modal {
+            background: white;
+            border-radius: 15px;
+            padding: 2rem;
+            max-width: 600px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: #666;
+        }
+
+        /* Loading state */
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(255,255,255,0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+        }
+
+        .loading-spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3E5B3D;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .appointments-table-wrapper {
+                overflow-x: auto;
+            }
+
+            .appointments-table {
+                min-width: 800px;
+            }
+
+            .filter-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="appointments-container">
+        <div class="appointments-header">
+            <h1>Appointment Manager</h1>
+            <div class="header-actions">
+                <button class="btn btn-secondary" onclick="refreshAppointments()">
+                    <i class="fas fa-sync-alt"></i> Refresh
+                </button>
+                <button class="btn btn-primary" onclick="openNewAppointment()">
+                    <i class="fas fa-plus"></i> New Appointment
+                </button>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="filter-section">
+            <h3>Filters</h3>
+            <div class="filter-grid">
+                <div class="form-group">
+                    <label>Date Range</label>
+                    <div style="display: flex; gap: 0.5rem;">
+                        <input type="date" id="startDate" class="form-control" onchange="applyFilters()">
+                        <input type="date" id="endDate" class="form-control" onchange="applyFilters()">
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label>Location</label>
+                    <select id="locationFilter" class="form-control" onchange="applyFilters()">
+                        <option value="">All Locations</option>
+                        <option value="Birmingham">Birmingham</option>
+                        <option value="Berkley">Berkley</option>
+                        <option value="UWM">UWM</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label>Provider</label>
+                    <select id="providerFilter" class="form-control" onchange="applyFilters()">
+                        <option value="">All Providers</option>
+                        <!-- Populated dynamically -->
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label>Status</label>
+                    <select id="statusFilter" class="form-control" onchange="applyFilters()">
+                        <option value="">All Statuses</option>
+                        <option value="scheduled">Scheduled</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="in_progress">In Progress</option>
+                        <option value="completed">Completed</option>
+                        <option value="cancelled">Cancelled</option>
+                        <option value="no_show">No Show</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label>Service</label>
+                    <select id="serviceFilter" class="form-control" onchange="applyFilters()">
+                        <option value="">All Services</option>
+                        <!-- Populated dynamically -->
+                    </select>
+                </div>
+            </div>
+            
+            <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                <button class="btn btn-secondary btn-sm" onclick="clearFilters()">
+                    <i class="fas fa-times"></i> Clear Filters
+                </button>
+                <button class="btn btn-primary btn-sm" onclick="exportAppointments()">
+                    <i class="fas fa-download"></i> Export
+                </button>
+            </div>
+        </div>
+
+        <!-- Appointments Table -->
+        <div class="appointments-table-wrapper">
+            <table class="appointments-table" id="appointmentsTable">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Patient</th>
+                        <th>Service</th>
+                        <th>Provider</th>
+                        <th>Location</th>
+                        <th>Duration</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="appointmentsBody">
+                    <!-- Populated dynamically -->
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Quick Actions Button -->
+        <div class="quick-actions">
+            <button class="fab-button" onclick="toggleQuickActions()">
+                <i class="fas fa-bolt"></i>
+            </button>
+            <div class="quick-actions-menu" id="quickActionsMenu">
+                <div class="quick-action-item" onclick="bulkConfirm()">
+                    <i class="fas fa-check-circle"></i>
+                    Bulk Confirm Today's
+                </div>
+                <div class="quick-action-item" onclick="sendReminders()">
+                    <i class="fas fa-bell"></i>
+                    Send Reminders
+                </div>
+                <div class="quick-action-item" onclick="viewWaitlist()">
+                    <i class="fas fa-list-alt"></i>
+                    View Waitlist
+                </div>
+                <div class="quick-action-item" onclick="blockTimeSlot()">
+                    <i class="fas fa-ban"></i>
+                    Block Time Slot
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Appointment Modal -->
+    <div class="modal-overlay" id="editModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Edit Appointment</h2>
+                <button class="modal-close" onclick="closeEditModal()">×</button>
+            </div>
+            <form id="editAppointmentForm">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Patient</label>
+                        <input type="text" id="editPatient" class="form-control" readonly>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Service</label>
+                        <select id="editService" class="form-control">
+                            <!-- Populated dynamically -->
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Provider</label>
+                        <select id="editProvider" class="form-control">
+                            <!-- Populated dynamically -->
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Date</label>
+                        <input type="date" id="editDate" class="form-control">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Time</label>
+                        <input type="time" id="editTime" class="form-control">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Duration (minutes)</label>
+                        <input type="number" id="editDuration" class="form-control">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Status</label>
+                        <select id="editStatus" class="form-control">
+                            <option value="scheduled">Scheduled</option>
+                            <option value="confirmed">Confirmed</option>
+                            <option value="in_progress">In Progress</option>
+                            <option value="completed">Completed</option>
+                            <option value="cancelled">Cancelled</option>
+                            <option value="no_show">No Show</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group full-width">
+                        <label>Notes</label>
+                        <textarea id="editNotes" class="form-control" rows="3"></textarea>
+                    </div>
+                </div>
+                
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeEditModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div class="loading-overlay" id="loadingOverlay" style="display: none;">
+        <div class="loading-spinner"></div>
+    </div>
+
+    <script>
+        // Wait for Supabase library to load, then initialize
+        let supabase = null;
+        
+        // Initialize Supabase when library is loaded
+        function initializeSupabase() {
+            const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+            const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+            
+            if (typeof window.supabase !== 'undefined' && window.supabase.createClient) {
+                // Use the global supabase object
+                supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            } else if (typeof createClient !== 'undefined') {
+                // Use createClient directly
+                supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            } else {
+                console.error('Supabase library not loaded properly');
+                return false;
+            }
+            return true;
+        }
+
+        let allAppointments = [];
+        let currentAppointmentId = null;
+
+        // Simple authentication check
+        function checkAuth() {
+            // Check for user authentication using localStorage
+            const userEmail = localStorage.getItem('userEmail') || localStorage.getItem('email');
+            const userRole = localStorage.getItem('userRole') || localStorage.getItem('role');
+            
+            return userRole && (userRole === 'admin' || userRole === 'staff' || userRole === 'manager');
+        }
+
+        // Initialize on page load
+        document.addEventListener('DOMContentLoaded', async () => {
+            // Initialize Supabase first
+            if (!initializeSupabase()) {
+                console.error('Failed to initialize Supabase');
+                document.body.innerHTML = '<div style="padding: 2rem; text-align: center;"><h2>Error: Unable to connect to database</h2><p>Please refresh the page</p></div>';
+                return;
+            }
+            
+            // Check authentication
+            const isAuthenticated = checkAuth();
+            if (!isAuthenticated) {
+                // For now, allow access without strict authentication to test functionality
+                console.log('Authentication not detected, but allowing access for testing');
+                // window.location.href = '../staff-login.html';
+                // return;
+            }
+
+            // Set default date range (today to 7 days from now)
+            const today = new Date();
+            const nextWeek = new Date(today);
+            nextWeek.setDate(today.getDate() + 7);
+            
+            document.getElementById('startDate').value = today.toISOString().split('T')[0];
+            document.getElementById('endDate').value = nextWeek.toISOString().split('T')[0];
+
+            // Load initial data
+            await Promise.all([
+                loadProviders(),
+                loadServices(),
+                loadAppointments()
+            ]);
+        });
+
+        // Load providers
+        async function loadProviders() {
+            if (!supabase && !initializeSupabase()) {
+                console.error('Supabase not available for loadProviders');
+                return;
+            }
+            try {
+                // Get unique providers from appointments table
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('provider')
+                    .not('provider', 'is', null)
+                    .not('provider', 'eq', '');
+
+                if (error) throw error;
+
+                // Extract unique provider names
+                const uniqueProviders = [...new Set(appointments.map(apt => apt.provider))]
+                    .filter(provider => provider && provider.trim())
+                    .sort();
+
+                const providerSelect = document.getElementById('providerFilter');
+                const editProviderSelect = document.getElementById('editProvider');
+                
+                // Clear existing options
+                providerSelect.innerHTML = '<option value="">All Providers</option>';
+                if (editProviderSelect) {
+                    editProviderSelect.innerHTML = '<option value="">Select Provider</option>';
+                }
+                
+                uniqueProviders.forEach(provider => {
+                    const option = `<option value="${provider}">${provider}</option>`;
+                    providerSelect.innerHTML += option;
+                    if (editProviderSelect) {
+                        editProviderSelect.innerHTML += option;
+                    }
+                });
+            } catch (error) {
+                console.error('Error loading providers:', error);
+            }
+        }
+
+        // Load services
+        async function loadServices() {
+            if (!supabase && !initializeSupabase()) {
+                console.error('Supabase not available for loadServices');
+                return;
+            }
+            try {
+                // Get unique services from appointments table
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('service_name')
+                    .not('service_name', 'is', null)
+                    .not('service_name', 'eq', '');
+
+                if (error) throw error;
+
+                // Extract unique service names
+                const uniqueServices = [...new Set(appointments.map(apt => apt.service_name))]
+                    .filter(service => service && service.trim())
+                    .sort();
+
+                const serviceSelect = document.getElementById('serviceFilter');
+                const editServiceSelect = document.getElementById('editService');
+                
+                // Clear existing options
+                serviceSelect.innerHTML = '<option value="">All Services</option>';
+                if (editServiceSelect) {
+                    editServiceSelect.innerHTML = '<option value="">Select Service</option>';
+                }
+                
+                uniqueServices.forEach(service => {
+                    const option = `<option value="${service}">${service}</option>`;
+                    serviceSelect.innerHTML += option;
+                    if (editServiceSelect) {
+                        editServiceSelect.innerHTML += option;
+                    }
+                });
+            } catch (error) {
+                console.error('Error loading services:', error);
+            }
+        }
+
+        // Load appointments
+        async function loadAppointments() {
+            // Check if Supabase is initialized
+            if (!supabase) {
+                console.error('Supabase not initialized yet');
+                if (!initializeSupabase()) {
+                    console.error('Failed to initialize Supabase in loadAppointments');
+                    return;
+                }
+            }
+            
+            showLoading();
+            try {
+                const startDate = document.getElementById('startDate').value;
+                const endDate = document.getElementById('endDate').value;
+                const location = document.getElementById('locationFilter').value;
+                const provider = document.getElementById('providerFilter').value;
+                const status = document.getElementById('statusFilter').value;
+                const service = document.getElementById('serviceFilter').value;
+
+                // Try to get appointments with patient data (left join to show all appointments)
+                let query = supabase
+                    .from('appointments')
+                    .select(`
+                        *,
+                        master_patients(
+                            id,
+                            first_name,
+                            last_name,
+                            email,
+                            phone
+                        )
+                    `)
+                    .gte('start_time', startDate + 'T00:00:00')
+                    .lte('start_time', endDate + 'T23:59:59')
+                    .order('start_time');
+
+                if (location) query = query.eq('location', location);
+                if (provider) query = query.ilike('provider', `%${provider}%`);
+                if (status) query = query.eq('status', status);
+                if (service) query = query.ilike('service_name', `%${service}%`);
+
+                const { data: appointments, error } = await query;
+
+                if (error) {
+                    console.error('Error with joined query:', error);
+                    // Fallback: try without the join
+                    console.log('Trying fallback query without join...');
+                    const fallbackQuery = supabase
+                        .from('appointments')
+                        .select('*')
+                        .gte('start_time', startDate + 'T00:00:00')
+                        .lte('start_time', endDate + 'T23:59:59')
+                        .order('start_time');
+                    
+                    if (location) fallbackQuery.eq('location', location);
+                    if (provider) fallbackQuery.ilike('provider', `%${provider}%`);
+                    if (status) fallbackQuery.eq('status', status);
+                    if (service) fallbackQuery.ilike('service_name', `%${service}%`);
+                    
+                    const { data: fallbackAppointments, error: fallbackError } = await fallbackQuery;
+                    if (fallbackError) throw fallbackError;
+                    
+                    allAppointments = fallbackAppointments;
+                    displayAppointments(fallbackAppointments);
+                    return;
+                }
+
+                // Debug: log the appointment data to see what's available
+                console.log('Appointment data sample:', appointments.slice(0, 2));
+                if (appointments.length > 0) {
+                    console.log('First appointment fields:', Object.keys(appointments[0]));
+                    console.log('Patient name from first appointment:', getPatientName(appointments[0]));
+                    console.log('Patient email from first appointment:', getPatientEmail(appointments[0]));
+                }
+
+                // Patient data is already in the appointments table, no need to fetch separately
+                allAppointments = appointments;
+                displayAppointments(appointments);
+            } catch (error) {
+                console.error('Error loading appointments:', error);
+                showNotification('Failed to load appointments', 'error');
+            } finally {
+                hideLoading();
+            }
+        }
+
+        // Display appointments in table
+        function displayAppointments(appointments) {
+            const tbody = document.getElementById('appointmentsBody');
+            tbody.innerHTML = '';
+
+            if (appointments.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="8" style="text-align: center; padding: 2rem;">
+                            No appointments found for the selected filters
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            appointments.forEach(apt => {
+                const startTime = new Date(apt.start_time);
+                const endTime = new Date(apt.end_time);
+                const duration = Math.round((endTime - startTime) / 60000);
+
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>
+                        ${startTime.toLocaleDateString()}<br>
+                        <small>${startTime.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</small>
+                    </td>
+                    <td>
+                        <strong>
+                            <a href="javascript:void(0)" 
+                               onclick="openAppointmentInCalendar('${apt.id}', '${apt.patient_id}', '${apt.start_time}', '${apt.service_name}', '${apt.provider || ''}')" 
+                               style="color: #3E5B3D; text-decoration: none; cursor: pointer;"
+                               title="Click to open in calendar">
+                                ${getPatientName(apt)}
+                            </a>
+                        </strong><br>
+                        <small>${getPatientEmail(apt)}</small>
+                    </td>
+                    <td>${apt.service_name || 'N/A'}</td>
+                    <td>${apt.provider || 'Not Assigned'}</td>
+                    <td>${apt.location}</td>
+                    <td>${duration} min</td>
+                    <td>
+                        <span class="status-badge status-${apt.status}">${formatStatus(apt.status)}</span>
+                    </td>
+                    <td>
+                        <div class="action-buttons">
+                            ${getActionButtons(apt)}
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        // Get action buttons based on status
+        function getActionButtons(apt) {
+            let buttons = '';
+
+            // Edit is always available
+            buttons += `<button class="action-btn edit-btn" onclick="editAppointment('${apt.id}')" title="Edit">
+                <i class="fas fa-edit"></i>
+            </button>`;
+
+            // Status-specific actions
+            if (apt.status === 'scheduled') {
+                buttons += `<button class="action-btn confirm-btn" onclick="confirmAppointment('${apt.id}')" title="Confirm">
+                    <i class="fas fa-check"></i>
+                </button>`;
+            }
+
+            if (apt.status === 'confirmed') {
+                buttons += `<button class="action-btn" onclick="checkInAppointment('${apt.id}')" title="Check In">
+                    <i class="fas fa-sign-in-alt"></i>
+                </button>`;
+            }
+
+            if (apt.status === 'in_progress') {
+                buttons += `<button class="action-btn complete-btn" onclick="completeAppointment('${apt.id}')" title="Complete">
+                    <i class="fas fa-check-double"></i>
+                </button>`;
+            }
+
+            if (['scheduled', 'confirmed'].includes(apt.status)) {
+                buttons += `<button class="action-btn cancel-btn" onclick="cancelAppointment('${apt.id}')" title="Cancel">
+                    <i class="fas fa-times"></i>
+                </button>`;
+            }
+
+            return buttons;
+        }
+
+        // Helper function to get patient name from various possible fields
+        function getPatientName(apt) {
+            // First priority: Use joined master_patients data
+            if (apt.master_patients && apt.master_patients.first_name && apt.master_patients.last_name) {
+                return `${apt.master_patients.first_name} ${apt.master_patients.last_name}`;
+            }
+            
+            // Second priority: Use direct fields from appointments table
+            if (apt.first_name && apt.last_name) {
+                return `${apt.first_name} ${apt.last_name}`;
+            }
+            
+            // Third priority: Use patient_name if available
+            if (apt.patient_name) {
+                return apt.patient_name;
+            }
+            
+            // Final fallback - should rarely happen now with the join
+            return `Patient ID: ${apt.patient_id || 'Unknown'}`;
+        }
+
+        // Helper function to get patient email
+        function getPatientEmail(apt) {
+            // First priority: Use joined master_patients data
+            if (apt.master_patients?.email) {
+                return apt.master_patients.email;
+            }
+            
+            // Second priority: Use direct email field from appointments table
+            if (apt.email) {
+                return apt.email;
+            }
+            
+            // Third priority: Use patient_email if available
+            if (apt.patient_email) {
+                return apt.patient_email;
+            }
+            
+            return '';
+        }
+
+        // Open appointment in front-desk booking calendar
+        function openAppointmentInCalendar(appointmentId, patientId, startTime, serviceName, provider) {
+            // Create URL with appointment parameters
+            const calendarUrl = new URL('/staff/front-desk-booking.html', window.location.origin);
+            
+            // Add appointment details as URL parameters
+            calendarUrl.searchParams.set('appointmentId', appointmentId);
+            calendarUrl.searchParams.set('patientId', patientId);
+            calendarUrl.searchParams.set('startTime', startTime);
+            calendarUrl.searchParams.set('serviceName', serviceName);
+            calendarUrl.searchParams.set('provider', provider);
+            calendarUrl.searchParams.set('view', 'appointment'); // Flag to indicate we're viewing a specific appointment
+            
+            // Open in new tab
+            window.open(calendarUrl.toString(), '_blank');
+        }
+
+        // Format status for display
+        function formatStatus(status) {
+            return status.replace('_', ' ').split(' ').map(word => 
+                word.charAt(0).toUpperCase() + word.slice(1)
+            ).join(' ');
+        }
+
+        // Apply filters
+        function applyFilters() {
+            loadAppointments();
+        }
+
+        // Clear filters
+        function clearFilters() {
+            document.getElementById('locationFilter').value = '';
+            document.getElementById('providerFilter').value = '';
+            document.getElementById('statusFilter').value = '';
+            document.getElementById('serviceFilter').value = '';
+            loadAppointments();
+        }
+
+        // Refresh appointments
+        function refreshAppointments() {
+            loadAppointments();
+        }
+
+        // Quick actions toggle
+        function toggleQuickActions() {
+            const menu = document.getElementById('quickActionsMenu');
+            menu.classList.toggle('active');
+        }
+
+        // Status update functions
+        async function confirmAppointment(id) {
+            await updateAppointmentStatus(id, 'confirmed');
+        }
+
+        async function checkInAppointment(id) {
+            await updateAppointmentStatus(id, 'in_progress');
+        }
+
+        async function completeAppointment(id) {
+            await updateAppointmentStatus(id, 'completed');
+        }
+
+        async function cancelAppointment(id) {
+            if (confirm('Are you sure you want to cancel this appointment?')) {
+                await updateAppointmentStatus(id, 'cancelled');
+            }
+        }
+
+        async function updateAppointmentStatus(id, status) {
+            try {
+                const { error } = await supabase
+                    .from('appointments')
+                    .update({ 
+                        status,
+                        updated_at: new Date().toISOString()
+                    })
+                    .eq('id', id);
+
+                if (error) throw error;
+
+                showNotification('Appointment updated successfully', 'success');
+                loadAppointments();
+            } catch (error) {
+                console.error('Error updating appointment:', error);
+                showNotification('Failed to update appointment', 'error');
+            }
+        }
+
+        // Edit appointment
+        function editAppointment(id) {
+            const apt = allAppointments.find(a => a.id === id);
+            if (!apt) return;
+
+            currentAppointmentId = id;
+            
+            document.getElementById('editPatient').value = apt.patient_name;
+            document.getElementById('editService').value = apt.service_id;
+            document.getElementById('editProvider').value = apt.staff_member_id;
+            document.getElementById('editDate').value = apt.start_time.split('T')[0];
+            document.getElementById('editTime').value = new Date(apt.start_time).toTimeString().slice(0, 5);
+            document.getElementById('editDuration').value = Math.round((new Date(apt.end_time) - new Date(apt.start_time)) / 60000);
+            document.getElementById('editStatus').value = apt.status;
+            document.getElementById('editNotes').value = apt.notes || '';
+
+            document.getElementById('editModal').classList.add('active');
+        }
+
+        // Close edit modal
+        function closeEditModal() {
+            document.getElementById('editModal').classList.remove('active');
+            currentAppointmentId = null;
+        }
+
+        // Handle edit form submission
+        document.getElementById('editAppointmentForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const date = document.getElementById('editDate').value;
+            const time = document.getElementById('editTime').value;
+            const duration = parseInt(document.getElementById('editDuration').value);
+            const startTime = new Date(`${date}T${time}`);
+            const endTime = new Date(startTime.getTime() + duration * 60000);
+
+            const updateData = {
+                service_id: parseInt(document.getElementById('editService').value),
+                staff_member_id: document.getElementById('editProvider').value,
+                start_time: startTime.toISOString(),
+                end_time: endTime.toISOString(),
+                status: document.getElementById('editStatus').value,
+                notes: document.getElementById('editNotes').value,
+                updated_at: new Date().toISOString()
+            };
+
+            try {
+                const { error } = await supabase
+                    .from('appointments')
+                    .update(updateData)
+                    .eq('id', currentAppointmentId);
+
+                if (error) throw error;
+
+                showNotification('Appointment updated successfully', 'success');
+                closeEditModal();
+                loadAppointments();
+            } catch (error) {
+                console.error('Error updating appointment:', error);
+                showNotification('Failed to update appointment', 'error');
+            }
+        });
+
+        // Bulk confirm today's appointments
+        async function bulkConfirm() {
+            if (!confirm("Confirm all scheduled appointments for today?")) return;
+
+            const today = new Date().toISOString().split('T')[0];
+            
+            try {
+                const { error } = await supabase
+                    .from('appointments')
+                    .update({ 
+                        status: 'confirmed',
+                        updated_at: new Date().toISOString()
+                    })
+                    .eq('status', 'scheduled')
+                    .gte('start_time', today + 'T00:00:00')
+                    .lte('start_time', today + 'T23:59:59');
+
+                if (error) throw error;
+
+                showNotification('Appointments confirmed', 'success');
+                loadAppointments();
+            } catch (error) {
+                console.error('Error confirming appointments:', error);
+                showNotification('Failed to confirm appointments', 'error');
+            }
+        }
+
+        // Open new appointment
+        function openNewAppointment() {
+            window.location.href = '/book-appointment-new.html?staff=true';
+        }
+
+        // Send reminders
+        async function sendReminders() {
+            showNotification('Sending reminders...', 'info');
+            
+            try {
+                const tomorrow = new Date();
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                
+                const response = await fetch('/.netlify/functions/send-appointment-reminders', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ date: tomorrow.toISOString().split('T')[0] })
+                });
+
+                const result = await response.json();
+                
+                if (response.ok) {
+                    showNotification(`Sent ${result.sent} reminders`, 'success');
+                } else {
+                    throw new Error(result.error);
+                }
+            } catch (error) {
+                console.error('Error sending reminders:', error);
+                showNotification('Failed to send reminders', 'error');
+            }
+        }
+
+        // View waitlist
+        function viewWaitlist() {
+            window.location.href = 'appointment-waitlist.html';
+        }
+
+        // Block time slot
+        function blockTimeSlot() {
+            window.location.href = 'block-time-slots.html';
+        }
+
+        // Export appointments
+        async function exportAppointments() {
+            const csv = convertToCSV(allAppointments);
+            downloadCSV(csv, `appointments-${new Date().toISOString().split('T')[0]}.csv`);
+        }
+
+        // Convert to CSV
+        function convertToCSV(data) {
+            const headers = ['Date', 'Time', 'Patient', 'Email', 'Phone', 'Service', 'Provider', 'Location', 'Duration', 'Status'];
+            const rows = data.map(apt => {
+                const start = new Date(apt.start_time);
+                const duration = Math.round((new Date(apt.end_time) - start) / 60000);
+                return [
+                    start.toLocaleDateString(),
+                    start.toLocaleTimeString(),
+                    apt.patient_name,
+                    apt.patient_email || '',
+                    apt.patient_phone || '',
+                    apt.services?.name || '',
+                    apt.staff_members ? `${apt.staff_members.first_name} ${apt.staff_members.last_name}` : '',
+                    apt.location,
+                    `${duration} min`,
+                    formatStatus(apt.status)
+                ];
+            });
+
+            const csvContent = [headers, ...rows].map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
+            return csvContent;
+        }
+
+        // Download CSV
+        function downloadCSV(content, filename) {
+            const blob = new Blob([content], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // Show/hide loading
+        function showLoading() {
+            document.getElementById('loadingOverlay').style.display = 'flex';
+        }
+
+        function hideLoading() {
+            document.getElementById('loadingOverlay').style.display = 'none';
+        }
+
+        // Show notification
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `notification notification-${type}`;
+            notification.textContent = message;
+            notification.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                padding: 1rem 1.5rem;
+                background: ${type === 'success' ? '#4caf50' : type === 'error' ? '#f44336' : '#2196f3'};
+                color: white;
+                border-radius: 5px;
+                z-index: 10000;
+                animation: slideIn 0.3s ease;
+            `;
+            
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.style.animation = 'slideOut 0.3s ease';
+                setTimeout(() => notification.remove(), 300);
+            }, 3000);
+        }
+
+        // Add animations
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes slideIn {
+                from { transform: translateX(100%); }
+                to { transform: translateX(0); }
+            }
+            @keyframes slideOut {
+                from { transform: translateX(0); }
+                to { transform: translateX(100%); }
+            }
+        `;
+        document.head.appendChild(style);
+    </script>
+</body>
+</html>

@@ -1,0 +1,1510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Archive Viewer - Be Well LifeStyle Centers</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="auth-system.js?v=3.8.8"></script>
+    <script src="/secure-auth-client.js?v=3.8.8"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="fix-archive-system.js?v=3.8.8"></script>
+    <script src="archive-bucket-manager.js?v=3.8.0"></script>
+    <style>
+        .archive-container {
+            min-height: 100vh;
+            background: var(--bg-color);
+            padding: 20px;
+        }
+        
+        .archive-header {
+            background: var(--card-bg);
+            padding: 20px 30px;
+            border-radius: 12px;
+            margin-bottom: 30px;
+            border: 1px solid rgba(164, 124, 91, 0.2);
+        }
+        
+        .archive-header h1 {
+            color: var(--primary-color);
+            font-size: 2rem;
+            margin: 0 0 20px 0;
+        }
+        
+        .date-selector {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        
+        .date-input {
+            padding: 10px 15px;
+            border: 2px solid var(--primary-color);
+            border-radius: 6px;
+            background: var(--card-bg);
+            color: var(--text-color);
+            font-size: 1rem;
+        }
+        
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: var(--transition);
+            color: white;
+        }
+        
+        .btn-primary {
+            background: var(--primary-color);
+        }
+        
+        .btn-primary:hover {
+            background: var(--secondary-color);
+            transform: translateY(-1px);
+        }
+        
+        .btn-secondary {
+            background: #6b7280;
+        }
+        
+        .btn-secondary:hover {
+            background: #4b5563;
+        }
+        
+        .btn-success {
+            background: #16a34a;
+        }
+        
+        .btn-success:hover {
+            background: #15803d;
+        }
+        
+        .archive-content {
+            background: var(--card-bg);
+            padding: 30px;
+            border-radius: 12px;
+            border: 1px solid rgba(164, 124, 91, 0.2);
+            margin-bottom: 20px;
+        }
+        
+        .no-data {
+            text-align: center;
+            color: #6b7280;
+            font-size: 1.1rem;
+            padding: 40px;
+        }
+        
+        .patients-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        
+        .patients-table th {
+            background: rgba(164, 124, 91, 0.1);
+            padding: 15px;
+            text-align: left;
+            font-weight: 600;
+            color: var(--primary-color);
+            border-bottom: 2px solid rgba(164, 124, 91, 0.2);
+        }
+        
+        .patients-table td {
+            padding: 12px 15px;
+            border-bottom: 1px solid rgba(164, 124, 91, 0.1);
+        }
+        
+        .patients-table tr:hover {
+            background: rgba(164, 124, 91, 0.05);
+        }
+        
+        .location-filter {
+            margin-left: auto;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        
+        .archive-info {
+            background: rgba(164, 124, 91, 0.1);
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        
+        .archive-info h3 {
+            margin: 0 0 10px 0;
+            color: var(--primary-color);
+        }
+        
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        
+        .status-waiting {
+            background: rgba(245, 158, 11, 0.2);
+            color: #f59e0b;
+        }
+        
+        .status-active {
+            background: rgba(34, 197, 94, 0.2);
+            color: #22c55e;
+        }
+        
+        .status-completed {
+            background: rgba(107, 114, 128, 0.2);
+            color: #6b7280;
+        }
+    </style>
+</head>
+<body>
+    <div class="archive-container">
+        <div class="archive-header">
+            <h1>Archive Viewer</h1>
+            <div class="date-selector">
+                <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 15px;">
+                    <label>From Date:</label>
+                    <input type="date" id="fromDate" class="date-input" style="width: 150px;">
+                    <label>To Date:</label>
+                    <input type="date" id="toDate" class="date-input" style="width: 150px;">
+                    <label>Location:</label>
+                    <select id="locationFilter" class="date-input" style="width: 150px;">
+                        <option value="Birmingham">Birmingham</option>
+                        <option value="Berkley">Berkley</option>
+                        <option value="UWM">UWM</option>
+                    </select>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center;">
+                    <button class="btn btn-primary" onclick="loadArchive()">Load Archive</button>
+                    <button class="btn btn-primary" onclick="createPDFFromTop()">Create PDF</button>
+                    <button class="btn btn-primary" onclick="printArchive()">Print Report</button>
+                    <button class="btn btn-success" onclick="showAvailableDates()">Show Available Dates</button>
+                    <button class="btn btn-secondary" onclick="showCloudStatus()" title="Check cloud storage status">
+                        <i class="fas fa-cloud"></i> Cloud Status
+                    </button>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center; margin-top: 10px;">
+                    <span style="margin-right: 10px;">Quick Select:</span>
+                    <button class="btn btn-secondary" onclick="setToday()">Today</button>
+                    <button class="btn btn-secondary" onclick="setYesterday()">Yesterday</button>
+                    <button class="btn btn-secondary" onclick="setThisWeek()">This Week</button>
+                    <button class="btn btn-secondary" onclick="setLastWeek()">Last Week</button>
+                    <button class="btn btn-secondary" onclick="setThisMonth()">This Month</button>
+                    <button class="btn btn-secondary" onclick="setLastMonth()">Last Month</button>
+                </div>
+            </div>
+        </div>
+        
+        <div id="archiveContent">
+            <div class="archive-content">
+                <div class="no-data">
+                    Select a date to view archived patient data
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // Practitioner name mapping
+        function getPractitionerDisplayName(practitionerId) {
+            const practitionerMap = {
+                'dr_silvio': 'Dr. Silvio Cozzetto',
+                'dr_kenneth': 'Dr. Kenneth Bahoora',
+                'dr_melanie': 'Dr. Melanie',
+                'pontip': 'PONTIP',
+                'dim': 'DIM',
+                'supranee': 'SUPRANEE',
+                'noi': 'NOI',
+                'silvio': 'Silvio',
+                'marisa': 'Marisa (Nurse)'
+            };
+            return practitionerMap[practitionerId] || practitionerId;
+        }
+
+        // Protect this page
+        document.addEventListener('DOMContentLoaded', async function() {
+            // Check authentication
+            if (window.authClient && window.authClient.isAuthenticated()) {
+                const isValid = await window.authClient.verifySession();
+                if (!isValid) {
+                    window.location.href = '/secure-login.html?type=staff';
+                    return;
+                }
+            } else {
+                if (!requireAuth('archive-viewer', ['read'])) {
+                    return;
+                }
+            }
+            
+            // Set default dates to today (using local timezone)
+            const today = new Date();
+            const year = today.getFullYear();
+            const month = String(today.getMonth() + 1).padStart(2, '0');
+            const day = String(today.getDate()).padStart(2, '0');
+            const todayStr = `${year}-${month}-${day}`;
+            document.getElementById('fromDate').value = todayStr;
+            document.getElementById('toDate').value = todayStr;
+        });
+        
+        
+        function getDateRange(fromDate, toDate) {
+            console.log('getDateRange() called with fromDate:', fromDate, 'toDate:', toDate);
+            const dates = [];
+            const start = new Date(fromDate + 'T00:00:00');
+            const end = new Date(toDate + 'T00:00:00');
+            
+            // Validate dates
+            if (start > end) {
+                alert('From Date cannot be after To Date');
+                return [];
+            }
+            
+            // Generate all dates in the range
+            const current = new Date(start);
+            while (current <= end) {
+                dates.push(current.toISOString().split('T')[0]);
+                current.setDate(current.getDate() + 1);
+            }
+            
+            console.log('Date range generated:', dates.length, 'dates');
+            return dates;
+        }
+        
+        async function loadArchive() {
+            const fromDateInput = document.getElementById('fromDate');
+            const toDateInput = document.getElementById('toDate');
+            const locationInput = document.getElementById('locationFilter');
+            
+            console.log('Date inputs found:', {
+                fromDateInput: !!fromDateInput,
+                toDateInput: !!toDateInput,
+                locationInput: !!locationInput
+            });
+            
+            const fromDate = fromDateInput ? fromDateInput.value : null;
+            const toDate = toDateInput ? toDateInput.value : null;
+            const selectedLocation = locationInput ? locationInput.value : null;
+            
+            console.log('loadArchive() called with:', {
+                fromDate,
+                toDate,
+                selectedLocation
+            });
+            
+            if (!fromDate || !toDate) {
+                alert('Please select both From and To dates');
+                console.error('Missing dates:', { fromDate, toDate });
+                return;
+            }
+            
+            // Get the date range
+            const dates = getDateRange(fromDate, toDate);
+            if (dates.length === 0) {
+                return; // Date validation failed
+            }
+            console.log('Date range returned:', dates);
+            
+            // Look for data in multiple possible locations
+            let combinedData = [];
+            const foundIn = [];
+            
+            // Load data for each date in the range
+            console.log(`Loading data for ${dates.length} dates`);
+            const datesWithData = [];
+            const processedPatientIds = new Set(); // Track unique patients to prevent duplicates
+            
+            for (const [index, dateKey] of dates.entries()) {
+                console.log(`Processing date ${index + 1}/${dates.length}: ${dateKey}`);
+                let foundDataForDate = false;
+                let dayData = [];
+                
+                // Priority 1: Try Supabase bucket first
+                let accountingArchiveData = null;
+                if (window.archiveBucketManager) {
+                    try {
+                        const bucketResult = await window.archiveBucketManager.getArchive(
+                            dateKey,
+                            selectedLocation,
+                            'accounting_export'
+                        );
+                        if (bucketResult.success) {
+                            console.log(`☁️ Found archive in Supabase bucket for ${dateKey}`);
+                            accountingArchiveData = JSON.stringify(bucketResult.data);
+                        }
+                    } catch (error) {
+                        console.error('Bucket load error:', error);
+                    }
+                }
+                
+                // Priority 2: Check localStorage accounting_archive_YYYY-MM-DD (most complete financial data)
+                if (!accountingArchiveData) {
+                    const accountingArchiveKey = `accounting_archive_${dateKey}`;
+                    accountingArchiveData = localStorage.getItem(accountingArchiveKey);
+                }
+                
+                if (accountingArchiveData) {
+                    try {
+                        const parsed = JSON.parse(accountingArchiveData);
+                        if (parsed.checkins && parsed.checkins.length > 0) {
+                            console.log(`Found ${parsed.checkins.length} records in accounting_archive_${dateKey} (PRIMARY SOURCE)`);
+                            foundDataForDate = true;
+                            // Convert accounting archive format to display format
+                            const converted = parsed.checkins.map((c, index) => {
+                                const patientRecord = {
+                                    id: c.id || `${dateKey}_acc_${index}`,
+                                    name: c.patient_name || c.name || '',
+                                    phone: c.phone || '',
+                                    dateIn: dateKey,
+                                    timeIn: c.check_in_time || c.timeIn || '',
+                                    firstVisit: c.is_new_patient ? 'YES' : 'NO',
+                                    reason: c.services && c.services[0] || c.reason || '',
+                                    subReason: c.services && c.services[1] || c.service2 || '-',
+                                    services: c.services || (c.reason ? [c.reason] : ['Unknown']), // IMPORTANT: Include services array
+                                    status: 'completed',
+                                    location: parsed.location_name || c.location || 'Unknown',
+                                    // Include financial data if available
+                                    payment_method: c.payment_method || null,
+                                    practitioner_assignments: c.practitioner_assignments || {},
+                                    service_amounts: c.service_amounts || {},
+                                    service_tips: c.service_tips || {},
+                                    service_payments: c.service_payments || {}, // THIS WAS MISSING!
+                                    source: 'accounting_archive' // Track source for debugging
+                                };
+                                processedPatientIds.add(patientRecord.id);
+                                return patientRecord;
+                            });
+                            dayData = converted;
+                            if (!foundIn.includes('accounting archive')) foundIn.push('accounting archive');
+                        }
+                    } catch (e) {
+                        console.error('Error parsing accounting archive data:', e);
+                    }
+                }
+                
+                // Only check other sources if no accounting archive was found
+                if (dayData.length === 0 && !accountingArchiveData) {
+                    // 2. Check archive_YYYY-MM-DD
+                    const archiveKey = `archive_${dateKey}`;
+                    const archiveData = localStorage.getItem(archiveKey);
+                    if (archiveData) {
+                        try {
+                            const parsed = JSON.parse(archiveData);
+                            let archiveDayData = [];
+                            if (Array.isArray(parsed)) {
+                                archiveDayData = parsed;
+                            } else if (parsed.checkins) {
+                                archiveDayData = parsed.checkins;
+                            }
+                            console.log(`Found ${archiveDayData.length} records in archive_${dateKey}`);
+                            if (archiveDayData.length > 0) {
+                                foundDataForDate = true;
+                                // Filter out already processed patients
+                                archiveDayData = archiveDayData.filter(patient => !processedPatientIds.has(patient.id));
+                                // Ensure payment fields are included
+                                archiveDayData = archiveDayData.map(patient => ({
+                                    ...patient,
+                                    service_amounts: patient.service_amounts || {},
+                                    service_tips: patient.service_tips || {},
+                                    service_payments: patient.service_payments || {}
+                                }));
+                                archiveDayData.forEach(patient => processedPatientIds.add(patient.id));
+                                dayData = dayData.concat(archiveDayData);
+                            }
+                            if (!foundIn.includes('archive')) foundIn.push('archive');
+                        } catch (e) {
+                            console.error('Error parsing archive data:', e);
+                        }
+                    }
+                
+                    // 3. Check other sources only if needed
+                    const sourcesToCheck = [
+                        {
+                            key: `daily_report_${dateKey}`,
+                            name: 'daily report',
+                            parser: (parsed) => {
+                                const checkins = parsed.checkins || [];
+                                // Ensure payment fields are included
+                                return checkins.map(c => ({
+                                    ...c,
+                                    service_amounts: c.service_amounts || {},
+                                    service_tips: c.service_tips || {},
+                                    service_payments: c.service_payments || {}
+                                }));
+                            }
+                        },
+                        {
+                            key: `accounting_export_${dateKey}`,
+                            name: 'accounting export',
+                            parser: (parsed) => {
+                                if (parsed.patients) {
+                                    // Ensure payment fields are included
+                                    return parsed.patients.map(p => ({
+                                        ...p,
+                                        service_amounts: p.service_amounts || {},
+                                        service_tips: p.service_tips || {},
+                                        service_payments: p.service_payments || {}
+                                    }));
+                                }
+                                if (parsed.checkins) {
+                                    // Convert accounting export format
+                                    return parsed.checkins.map((c, index) => ({
+                                        id: c.id || `${dateKey}_exp_${index}`,
+                                        name: c.patient_name || '',
+                                        phone: c.phone || '',
+                                        dateIn: dateKey,
+                                        timeIn: c.check_in_time || '',
+                                        firstVisit: c.is_new_patient ? 'YES' : 'NO',
+                                        reason: c.services && c.services[0] || '',
+                                        subReason: c.services && c.services[1] || '-',
+                                        services: c.services || (c.reason ? [c.reason] : ['Unknown']), // IMPORTANT: Include services array
+                                        status: 'completed',
+                                        location: parsed.location_id === '1' ? 'Birmingham' : 
+                                                parsed.location_id === '2' ? 'Berkley' : 
+                                                parsed.location_id === '3' ? 'UWM' : 'Unknown',
+                                        // Include payment fields
+                                        service_amounts: c.service_amounts || {},
+                                        service_tips: c.service_tips || {},
+                                        service_payments: c.service_payments || {},
+                                        payment_method: c.payment_method || null
+                                    }));
+                                }
+                                return [];
+                            }
+                        },
+                        {
+                            key: `accounting_final_${dateKey}`,
+                            name: 'final accounting',
+                            parser: (parsed) => {
+                                const patients = parsed.patients || [];
+                                // Ensure payment fields are included
+                                return patients.map(p => ({
+                                    ...p,
+                                    service_amounts: p.service_amounts || {},
+                                    service_tips: p.service_tips || {},
+                                    service_payments: p.service_payments || {}
+                                }));
+                            }
+                        }
+                    ];
+                    
+                    // Check each source and add non-duplicate data
+                    for (const source of sourcesToCheck) {
+                        const sourceData = localStorage.getItem(source.key);
+                        if (sourceData) {
+                            try {
+                                const parsed = JSON.parse(sourceData);
+                                const records = source.parser(parsed);
+                                if (records.length > 0) {
+                                    console.log(`Found ${records.length} records in ${source.name}_${dateKey}`);
+                                    const uniqueRecords = records.filter(record => !processedPatientIds.has(record.id));
+                                    if (uniqueRecords.length > 0) {
+                                        foundDataForDate = true;
+                                        uniqueRecords.forEach(record => processedPatientIds.add(record.id));
+                                        dayData = dayData.concat(uniqueRecords);
+                                        if (!foundIn.includes(source.name)) foundIn.push(source.name);
+                                    }
+                                }
+                            } catch (e) {
+                                console.error(`Error parsing ${source.name} data:`, e);
+                            }
+                        }
+                    }
+                    
+                    // 4. Finally check current allCheckins for that date
+                    const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                    const dateCheckins = allCheckins.filter(c => c.dateIn === dateKey || c.date_in === dateKey);
+                    
+                    // Add any checkins that aren't already processed
+                    const uniqueCurrentCheckins = dateCheckins.filter(checkin => !processedPatientIds.has(checkin.id));
+                    if (uniqueCurrentCheckins.length > 0) {
+                        foundDataForDate = true;
+                        // Ensure payment fields are included
+                        const checkinsWithPaymentFields = uniqueCurrentCheckins.map(checkin => ({
+                            ...checkin,
+                            service_amounts: checkin.service_amounts || {},
+                            service_tips: checkin.service_tips || {},
+                            service_payments: checkin.service_payments || {}
+                        }));
+                        checkinsWithPaymentFields.forEach(checkin => processedPatientIds.add(checkin.id));
+                        dayData = dayData.concat(checkinsWithPaymentFields);
+                        if (!foundIn.includes('current data')) foundIn.push('current data');
+                    }
+                }
+                
+                // Add all day data to combined data
+                combinedData = combinedData.concat(dayData);
+                
+                if (foundDataForDate) {
+                    datesWithData.push(dateKey);
+                }
+            }
+            
+            console.log(`Summary: Found data for ${datesWithData.length} out of ${dates.length} dates`);
+            console.log('Dates with data:', datesWithData);
+            
+            // Filter by location
+            combinedData = combinedData.filter(c => c.location === selectedLocation);
+            
+            console.log(`Data found in: ${foundIn.join(', ') || 'none'}`);
+            console.log(`Total records found: ${combinedData.length}`);
+            console.log('Combined data sample:', combinedData.slice(0, 3));
+            
+            // Display the data
+            displayArchiveData(combinedData, dates, selectedLocation);
+        }
+        
+        function displayArchiveData(data, dates, location) {
+            const contentDiv = document.getElementById('archiveContent');
+            
+            // Determine view mode based on date range
+            let viewMode = 'custom';
+            if (dates.length === 1) {
+                viewMode = 'daily';
+            } else if (dates.length === 7) {
+                viewMode = 'weekly';
+            } else if (dates.length >= 28 && dates.length <= 31) {
+                viewMode = 'monthly';
+            }
+            
+            if (!data || data.length === 0) {
+                let dateDisplay = '';
+                if (dates.length === 1) {
+                    dateDisplay = new Date(dates[0] + 'T00:00:00').toLocaleDateString('en-US', {
+                        weekday: 'long',
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric'
+                    });
+                } else {
+                    const start = new Date(dates[0] + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                    const end = new Date(dates[dates.length - 1] + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                    dateDisplay = `${start} - ${end}`;
+                }
+                
+                contentDiv.innerHTML = `
+                    <div class="archive-content">
+                        <div class="no-data">
+                            No archived data found for ${dateDisplay} at ${location}
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+            
+            // Calculate statistics
+            const stats = {
+                total: data.length,
+                waiting: data.filter(c => c.status === 'waiting').length,
+                active: data.filter(c => c.status === 'active').length,
+                completed: data.filter(c => c.status === 'completed').length
+            };
+            
+            // Build table rows
+            const tableRows = data.map(patient => {
+                const statusClass = patient.status === 'waiting' ? 'status-waiting' : 
+                                  patient.status === 'active' ? 'status-active' : 'status-completed';
+                const statusText = patient.status === 'waiting' ? 'Waiting' :
+                                  patient.status === 'active' ? 'Being Seen' : 'Completed';
+                
+                // Calculate total amount and tips
+                let totalAmount = 0;
+                let totalTips = 0;
+                let practitioners = [];
+                
+                if (patient.service_amounts) {
+                    for (const [service, amount] of Object.entries(patient.service_amounts)) {
+                        totalAmount += parseFloat(amount) || 0;
+                    }
+                }
+                
+                if (patient.service_tips) {
+                    for (const [service, tip] of Object.entries(patient.service_tips)) {
+                        totalTips += parseFloat(tip) || 0;
+                    }
+                }
+                
+                if (patient.practitioner_assignments) {
+                    practitioners = Object.values(patient.practitioner_assignments)
+                        .filter(p => p)
+                        .map(p => getPractitionerDisplayName(p));
+                }
+                
+                return `
+                    <tr>
+                        <td>${patient.name || ''}</td>
+                        <td>${patient.phone || ''}</td>
+                        <td>${patient.timeIn || ''}</td>
+                        <td>${patient.firstVisit === 'YES' ? 
+                            '<span style="color: #22c55e; font-weight: 600;">YES</span>' : 
+                            '<span style="color: #6b7280;">NO</span>'}</td>
+                        <td>${patient.reason || ''}</td>
+                        <td>${patient.subReason || '-'}</td>
+                        <td>${practitioners.join(', ') || '-'}</td>
+                        <td>${patient.payment_method || '-'}</td>
+                        <td>${totalAmount > 0 ? '$' + totalAmount.toFixed(2) : '-'}</td>
+                        <td>${totalTips > 0 ? '$' + totalTips.toFixed(2) : '-'}</td>
+                        <td><span class="status-badge ${statusClass}">${statusText}</span></td>
+                        <td>${patient.location || ''}</td>
+                    </tr>
+                `;
+            }).join('');
+            
+            // Format date for display
+            let dateDisplay = '';
+            let reportType = '';
+            if (dates.length === 1) {
+                dateDisplay = new Date(dates[0] + 'T00:00:00').toLocaleDateString('en-US', {
+                    weekday: 'long',
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric'
+                });
+                reportType = 'Daily';
+            } else {
+                const start = new Date(dates[0] + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                const end = new Date(dates[dates.length - 1] + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                dateDisplay = `${start} - ${end}`;
+                
+                if (dates.length === 7) {
+                    reportType = 'Weekly';
+                } else if (dates.length >= 28 && dates.length <= 31) {
+                    reportType = 'Monthly';
+                } else {
+                    reportType = `${dates.length} Day`;
+                }
+            }
+            
+            // Sort data by date and time
+            data.sort((a, b) => {
+                const dateCompare = (a.dateIn || '').localeCompare(b.dateIn || '');
+                if (dateCompare !== 0) return dateCompare;
+                return (a.timeIn || '').localeCompare(b.timeIn || '');
+            });
+            
+            // Generate summary report for all views
+            let summaryHTML = '';
+            if (true) { // Show summary for all view modes including daily
+                // Group data by service
+                const serviceStats = {};
+                const dailyStats = {};
+                const locationStats = {};
+                const paymentStats = {};
+                const practitionerStats = {};
+                let totalRevenue = 0;
+                let totalTips = 0;
+                
+                data.forEach(patient => {
+                    // Count by service
+                    const service = patient.reason || patient.service1 || 'Unknown';
+                    serviceStats[service] = (serviceStats[service] || 0) + 1;
+                    
+                    // Count by date
+                    const date = patient.dateIn || patient.date_in || '';
+                    if (date) {
+                        if (!dailyStats[date]) {
+                            dailyStats[date] = { 
+                                total: 0, 
+                                firstTime: 0, 
+                                returning: 0,
+                                revenue: 0,
+                                tips: 0
+                            };
+                        }
+                        dailyStats[date].total++;
+                        if (patient.firstVisit === 'YES') {
+                            dailyStats[date].firstTime++;
+                        } else {
+                            dailyStats[date].returning++;
+                        }
+                        
+                        // Add financial data
+                        if (patient.service_amounts) {
+                            for (const amount of Object.values(patient.service_amounts)) {
+                                const val = parseFloat(amount) || 0;
+                                dailyStats[date].revenue += val;
+                                totalRevenue += val;
+                            }
+                        }
+                        if (patient.service_tips) {
+                            for (const tip of Object.values(patient.service_tips)) {
+                                const val = parseFloat(tip) || 0;
+                                dailyStats[date].tips += val;
+                                totalTips += val;
+                            }
+                        }
+                    }
+                    
+                    // Count by location
+                    const loc = patient.location || 'Birmingham';
+                    locationStats[loc] = (locationStats[loc] || 0) + 1;
+                    
+                    // Sum payment amounts by payment method
+                    if (patient.service_payments && patient.service_amounts) {
+                        Object.entries(patient.service_payments).forEach(([service, paymentMethod]) => {
+                            const amount = parseFloat(patient.service_amounts[service]) || 0;
+                            const tip = patient.service_tips && patient.service_tips[service] ? parseFloat(patient.service_tips[service]) : 0;
+                            const total = amount + tip;
+                            
+                            if (!paymentStats[paymentMethod]) {
+                                paymentStats[paymentMethod] = 0;
+                            }
+                            paymentStats[paymentMethod] += total;
+                        });
+                    }
+                    
+                    // Count by practitioner
+                    if (patient.practitioner_assignments) {
+                        for (const practitioner of Object.values(patient.practitioner_assignments)) {
+                            if (practitioner) {
+                                if (!practitionerStats[practitioner]) {
+                                    practitionerStats[practitioner] = { count: 0, revenue: 0, tips: 0 };
+                                }
+                                practitionerStats[practitioner].count++;
+                            }
+                        }
+                    }
+                });
+                
+                // Sort services by count
+                const sortedServices = Object.entries(serviceStats).sort((a, b) => b[1] - a[1]);
+                
+                // Sort dates
+                const sortedDates = Object.keys(dailyStats).sort();
+                
+                summaryHTML = `
+                    <div style="background: #f9f9f9; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+                        <h3>${reportType} Summary Report</h3>
+                        
+                        <!-- Financial Summary -->
+                        <div style="background: #f0f9ff; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 2px solid #0ea5e9;">
+                            <h4 style="margin: 0 0 15px 0; color: #0369a1;">Financial Summary</h4>
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
+                                <div>
+                                    <span style="color: #64748b; font-size: 14px;">Total Revenue:</span>
+                                    <div style="font-size: 24px; font-weight: bold; color: #0369a1;">$${totalRevenue.toFixed(2)}</div>
+                                </div>
+                                <div>
+                                    <span style="color: #64748b; font-size: 14px;">Total Tips:</span>
+                                    <div style="font-size: 24px; font-weight: bold; color: #059669;">$${totalTips.toFixed(2)}</div>
+                                </div>
+                                <div>
+                                    <span style="color: #64748b; font-size: 14px;">Grand Total:</span>
+                                    <div style="font-size: 24px; font-weight: bold; color: #333;">$${(totalRevenue + totalTips).toFixed(2)}</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin-top: 20px;">
+                            <!-- Service Breakdown -->
+                            <div style="background: white; padding: 15px; border-radius: 6px; border: 1px solid #ddd;">
+                                <h4 style="margin: 0 0 15px 0; color: #A47C5B;">Services Provided</h4>
+                                ${sortedServices.map(([service, count]) => `
+                                    <div style="display: flex; justify-content: space-between; margin: 5px 0;">
+                                        <span style="color: #333;">${service}:</span>
+                                        <strong style="color: #333;">${count}</strong>
+                                    </div>
+                                `).join('')}
+                            </div>
+                            
+                            <!-- Payment Methods -->
+                            <div style="background: white; padding: 15px; border-radius: 6px; border: 1px solid #ddd;">
+                                <h4 style="margin: 0 0 15px 0; color: #A47C5B;">Payment Methods</h4>
+                                ${(() => {
+                                    // Initialize all payment types
+                                    const allPayments = {
+                                        'Card': 0,
+                                        'HSA': 0,
+                                        'Cash': 0,
+                                        'Insurance': 0,
+                                        'N/A': 0
+                                    };
+                                    
+                                    // Add amounts from paymentStats
+                                    Object.entries(paymentStats).forEach(([method, amount]) => {
+                                        if (allPayments.hasOwnProperty(method)) {
+                                            allPayments[method] = amount;
+                                        }
+                                    });
+                                    
+                                    // Check if we have any payment method data
+                                    const hasPaymentData = Object.keys(paymentStats).length > 0;
+                                    
+                                    // If no payment method data but we have revenue, show a message
+                                    if (!hasPaymentData && totalRevenue > 0) {
+                                        return `
+                                            <div style="color: #666; font-style: italic; padding: 10px 0;">
+                                                Payment methods not recorded for this archive.
+                                                <br>
+                                                <span style="font-size: 12px;">Total revenue: $${totalRevenue.toFixed(2)}</span>
+                                            </div>
+                                        `;
+                                    }
+                                    
+                                    // Display all payment methods with amounts
+                                    return Object.entries(allPayments).map(([payment, amount]) => `
+                                        <div style="display: flex; justify-content: space-between; margin: 5px 0;">
+                                            <span style="color: #333;">${payment}:</span>
+                                            <strong style="color: #333;">$${amount.toFixed(2)}</strong>
+                                        </div>
+                                    `).join('');
+                                })()}
+                            </div>
+                            
+                            <!-- Location Breakdown -->
+                            <div style="background: white; padding: 15px; border-radius: 6px; border: 1px solid #ddd;">
+                                <h4 style="margin: 0 0 15px 0; color: #A47C5B;">By Location</h4>
+                                ${Object.entries(locationStats).map(([loc, count]) => `
+                                    <div style="display: flex; justify-content: space-between; margin: 5px 0;">
+                                        <span style="color: #333;">${loc}:</span>
+                                        <strong style="color: #333;">${count}</strong>
+                                    </div>
+                                `).join('')}
+                            </div>
+                            
+                            <!-- New vs Returning -->
+                            <div style="background: white; padding: 15px; border-radius: 6px; border: 1px solid #ddd;">
+                                <h4 style="margin: 0 0 15px 0; color: #A47C5B;">Patient Types</h4>
+                                <div style="display: flex; justify-content: space-between; margin: 5px 0;">
+                                    <span style="color: #333;">First Time Visitors:</span>
+                                    <strong style="color: #22c55e;">${data.filter(p => p.firstVisit === 'YES').length}</strong>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; margin: 5px 0;">
+                                    <span style="color: #333;">Returning Patients:</span>
+                                    <strong style="color: #333;">${data.filter(p => p.firstVisit !== 'YES').length}</strong>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Daily Breakdown -->
+                        <div style="margin-top: 20px; background: white; padding: 15px; border-radius: 6px; border: 1px solid #ddd;">
+                            <h4 style="margin: 0 0 15px 0; color: #A47C5B;">Daily Breakdown</h4>
+                            <table style="width: 100%; border-collapse: collapse;">
+                                <thead>
+                                    <tr style="background: #f5f5f5;">
+                                        <th style="padding: 8px; text-align: left; border-bottom: 2px solid #ddd; color: #333;">Date</th>
+                                        <th style="padding: 8px; text-align: center; border-bottom: 2px solid #ddd; color: #333;">Total</th>
+                                        <th style="padding: 8px; text-align: center; border-bottom: 2px solid #ddd; color: #333;">First Time</th>
+                                        <th style="padding: 8px; text-align: center; border-bottom: 2px solid #ddd; color: #333;">Returning</th>
+                                        <th style="padding: 8px; text-align: right; border-bottom: 2px solid #ddd; color: #333;">Revenue</th>
+                                        <th style="padding: 8px; text-align: right; border-bottom: 2px solid #ddd; color: #333;">Tips</th>
+                                        <th style="padding: 8px; text-align: right; border-bottom: 2px solid #ddd; color: #333;">Daily Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${sortedDates.map(date => {
+                                        const dayData = dailyStats[date];
+                                        const formattedDate = new Date(date + 'T00:00:00').toLocaleDateString('en-US', { 
+                                            weekday: 'short', 
+                                            month: 'short', 
+                                            day: 'numeric' 
+                                        });
+                                        return `
+                                            <tr>
+                                                <td style="padding: 8px; border-bottom: 1px solid #eee; color: #333;">${formattedDate}</td>
+                                                <td style="padding: 8px; text-align: center; border-bottom: 1px solid #eee; color: #333;"><strong>${dayData.total}</strong></td>
+                                                <td style="padding: 8px; text-align: center; border-bottom: 1px solid #eee; color: #22c55e;">${dayData.firstTime}</td>
+                                                <td style="padding: 8px; text-align: center; border-bottom: 1px solid #eee; color: #333;">${dayData.returning}</td>
+                                                <td style="padding: 8px; text-align: right; border-bottom: 1px solid #eee; color: #333;">$${dayData.revenue.toFixed(2)}</td>
+                                                <td style="padding: 8px; text-align: right; border-bottom: 1px solid #eee; color: #059669;">$${dayData.tips.toFixed(2)}</td>
+                                                <td style="padding: 8px; text-align: right; border-bottom: 1px solid #eee; color: #333; font-weight: bold;">$${(dayData.revenue + dayData.tips).toFixed(2)}</td>
+                                            </tr>
+                                        `;
+                                    }).join('')}
+                                </tbody>
+                                <tfoot>
+                                    <tr style="background: #f5f5f5; font-weight: bold;">
+                                        <td style="padding: 8px; border-top: 2px solid #ddd; color: #333;">TOTAL</td>
+                                        <td style="padding: 8px; text-align: center; border-top: 2px solid #ddd; color: #333;">${stats.total}</td>
+                                        <td style="padding: 8px; text-align: center; border-top: 2px solid #ddd; color: #22c55e;">${data.filter(p => p.firstVisit === 'YES').length}</td>
+                                        <td style="padding: 8px; text-align: center; border-top: 2px solid #ddd; color: #333;">${data.filter(p => p.firstVisit !== 'YES').length}</td>
+                                        <td style="padding: 8px; text-align: right; border-top: 2px solid #ddd; color: #333;">$${totalRevenue.toFixed(2)}</td>
+                                        <td style="padding: 8px; text-align: right; border-top: 2px solid #ddd; color: #059669;">$${totalTips.toFixed(2)}</td>
+                                        <td style="padding: 8px; text-align: right; border-top: 2px solid #ddd; color: #333;">$${(totalRevenue + totalTips).toFixed(2)}</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            contentDiv.innerHTML = `
+                <div class="archive-content">
+                    <div class="archive-info">
+                        <h3>${reportType} Archive</h3>
+                        <div style="font-size: 20px; font-weight: bold; color: #007bff; margin: 10px 0;">
+                            ${dateDisplay}
+                        </div>
+                        <p>Total Patients: ${stats.total} | 
+                           Waiting: ${stats.waiting} | 
+                           Being Seen: ${stats.active} | 
+                           Completed: ${stats.completed}</p>
+                        <p><strong>Location: ${location}</strong></p>
+                    </div>
+                    
+                    ${summaryHTML}
+                    
+                    <table class="patients-table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Phone</th>
+                                <th>Time In</th>
+                                <th>1st Visit</th>
+                                <th>Service 1</th>
+                                <th>Service 2</th>
+                                <th>Practitioner</th>
+                                <th>Payment</th>
+                                <th>Amount</th>
+                                <th>Tip</th>
+                                <th>Status</th>
+                                <th>Location</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${tableRows}
+                        </tbody>
+                    </table>
+                    
+                    ${stats.waiting > 0 ? `
+                        <div class="action-buttons">
+                            <button class="btn btn-secondary" onclick="markAllCompleted('${dates[0]}')">
+                                Mark All as Completed
+                            </button>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }
+        
+        function printArchive() {
+            window.print();
+        }
+        
+        function markAllCompleted(date) {
+            if (!confirm('Mark all patients as completed for this date?')) {
+                return;
+            }
+            
+            // Get all the data sources and update them
+            const locationFilter = document.getElementById('locationFilter').value;
+            
+            // Update archive data if exists
+            const archiveKey = `archive_${date}`;
+            const archiveData = localStorage.getItem(archiveKey);
+            if (archiveData) {
+                try {
+                    const parsed = JSON.parse(archiveData);
+                    if (Array.isArray(parsed)) {
+                        parsed.forEach(p => p.status = 'completed');
+                        localStorage.setItem(archiveKey, JSON.stringify(parsed));
+                    } else if (parsed.checkins) {
+                        parsed.checkins.forEach(p => p.status = 'completed');
+                        localStorage.setItem(archiveKey, JSON.stringify(parsed));
+                    }
+                } catch (e) {
+                    console.error('Error updating archive data:', e);
+                }
+            }
+            
+            // Update daily report if exists
+            const reportKey = `daily_report_${date}`;
+            const reportData = localStorage.getItem(reportKey);
+            if (reportData) {
+                try {
+                    const parsed = JSON.parse(reportData);
+                    if (parsed.checkins) {
+                        parsed.checkins.forEach(p => p.status = 'completed');
+                        localStorage.setItem(reportKey, JSON.stringify(parsed));
+                    }
+                } catch (e) {
+                    console.error('Error updating report data:', e);
+                }
+            }
+            
+            // Update accounting export if exists
+            const exportKey = `accounting_export_${date}`;
+            const exportData = localStorage.getItem(exportKey);
+            if (exportData) {
+                try {
+                    const parsed = JSON.parse(exportData);
+                    if (parsed.patients) {
+                        parsed.patients.forEach(p => p.status = 'completed');
+                        localStorage.setItem(exportKey, JSON.stringify(parsed));
+                    }
+                } catch (e) {
+                    console.error('Error updating export data:', e);
+                }
+            }
+            
+            // Update current allCheckins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            let updated = false;
+            allCheckins.forEach(checkin => {
+                if ((checkin.dateIn === date || checkin.date_in === date) && 
+                    (locationFilter === 'all' || checkin.location === locationFilter)) {
+                    checkin.status = 'completed';
+                    updated = true;
+                }
+            });
+            if (updated) {
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            }
+            
+            alert('All patients marked as completed');
+            loadArchive(); // Reload the display
+        }
+        
+        function createPDF(dates, viewMode) {
+            // Get the current displayed data
+            const contentDiv = document.getElementById('archiveContent');
+            const archiveContent = contentDiv.querySelector('.archive-content');
+            
+            if (!archiveContent) {
+                alert('No data to export to PDF');
+                return;
+            }
+            
+            // Create a new window for PDF generation
+            const pdfWindow = window.open('', '_blank');
+            if (!pdfWindow) {
+                alert('Popup blocked! Please allow popups to create PDF.');
+                return;
+            }
+            
+            // Get the location
+            const location = document.getElementById('locationFilter').value;
+            const locationText = location;
+            
+            // Format date for display
+            let displayDate = '';
+            if (viewMode === 'daily') {
+                displayDate = new Date(dates[0] + 'T00:00:00').toLocaleDateString('en-US', {
+                    weekday: 'long',
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric'
+                });
+            } else if (viewMode === 'weekly') {
+                const start = new Date(dates[0] + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                const end = new Date(dates[dates.length - 1] + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                displayDate = `Week of ${start} - ${end}`;
+            } else if (viewMode === 'monthly') {
+                const monthDate = new Date(dates[0] + 'T00:00:00');
+                displayDate = monthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+            }
+            
+            // Write the PDF content
+            pdfWindow.document.write(`
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <title>Patient Archive - ${displayDate}</title>
+                    <style>
+                        body {
+                            font-family: Arial, sans-serif;
+                            margin: 20px;
+                            color: #333;
+                        }
+                        h1 {
+                            color: #A47C5B;
+                            margin-bottom: 10px;
+                        }
+                        h2 {
+                            color: #666;
+                            font-size: 18px;
+                            margin-bottom: 20px;
+                        }
+                        .info {
+                            background: #f5f5f5;
+                            padding: 15px;
+                            margin-bottom: 20px;
+                            border-radius: 5px;
+                        }
+                        table {
+                            width: 100%;
+                            border-collapse: collapse;
+                            margin-top: 20px;
+                        }
+                        th {
+                            background: #A47C5B;
+                            color: white;
+                            padding: 10px;
+                            text-align: left;
+                            font-size: 14px;
+                        }
+                        td {
+                            padding: 8px;
+                            border-bottom: 1px solid #ddd;
+                            font-size: 13px;
+                        }
+                        tr:nth-child(even) {
+                            background: #f9f9f9;
+                        }
+                        .status-completed {
+                            color: #22c55e;
+                            font-weight: 600;
+                        }
+                        .status-waiting {
+                            color: #f59e0b;
+                            font-weight: 600;
+                        }
+                        @media print {
+                            body { margin: 0; }
+                            .no-print { display: none; }
+                        }
+                    </style>
+                </head>
+                <body>
+                    <h1>Be Well LifeStyle Centers</h1>
+                    <h2>Patient Archive Report - ${locationText}</h2>
+                    <div style="text-align: center; margin: 20px 0;">
+                        <div style="font-size: 24px; font-weight: bold; color: #007bff;">${displayDate}</div>
+                    </div>
+                    <div class="info">
+                        <strong>Report Type:</strong> ${viewMode.charAt(0).toUpperCase() + viewMode.slice(1)} Archive<br>
+                        <strong>Location:</strong> ${locationText}<br>
+                        <strong>Generated:</strong> ${new Date().toLocaleString()}
+                    </div>
+                    ${archiveContent.innerHTML}
+                </body>
+                </html>
+            `);
+            
+            // Close the document and trigger print
+            pdfWindow.document.close();
+            
+            // Give it a moment to render, then print
+            setTimeout(() => {
+                pdfWindow.print();
+            }, 500);
+        }
+        
+        function createPDFFromTop() {
+            const fromDate = document.getElementById('fromDate').value;
+            const toDate = document.getElementById('toDate').value;
+            
+            if (!fromDate || !toDate) {
+                alert('Please select dates and load the archive first');
+                return;
+            }
+            
+            // Check if data is loaded
+            const contentDiv = document.getElementById('archiveContent');
+            const hasData = contentDiv.querySelector('.patients-table');
+            
+            if (!hasData) {
+                alert('Please load archive data first');
+                return;
+            }
+            
+            const dates = getDateRange(fromDate, toDate);
+            
+            // Determine view mode based on date range
+            let viewMode = 'custom';
+            if (dates.length === 1) {
+                viewMode = 'daily';
+            } else if (dates.length === 7) {
+                viewMode = 'weekly';
+            } else if (dates.length >= 28 && dates.length <= 31) {
+                viewMode = 'monthly';
+            }
+            
+            createPDF(dates, viewMode);
+        }
+        
+        // Helper function to format date without timezone issues
+        function getLocalDateString(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+        
+        function setToday() {
+            const today = new Date();
+            const todayStr = getLocalDateString(today);
+            document.getElementById('fromDate').value = todayStr;
+            document.getElementById('toDate').value = todayStr;
+        }
+        
+        function setYesterday() {
+            const yesterday = new Date();
+            yesterday.setDate(yesterday.getDate() - 1);
+            const yesterdayStr = getLocalDateString(yesterday);
+            document.getElementById('fromDate').value = yesterdayStr;
+            document.getElementById('toDate').value = yesterdayStr;
+        }
+        
+        function setThisWeek() {
+            const today = new Date();
+            const dayOfWeek = today.getDay();
+            const sunday = new Date(today);
+            sunday.setDate(today.getDate() - dayOfWeek);
+            const saturday = new Date(sunday);
+            saturday.setDate(sunday.getDate() + 6);
+            
+            document.getElementById('fromDate').value = getLocalDateString(sunday);
+            document.getElementById('toDate').value = getLocalDateString(saturday);
+        }
+        
+        function setLastWeek() {
+            const today = new Date();
+            const dayOfWeek = today.getDay();
+            const lastSunday = new Date(today);
+            lastSunday.setDate(today.getDate() - dayOfWeek - 7);
+            const lastSaturday = new Date(lastSunday);
+            lastSaturday.setDate(lastSunday.getDate() + 6);
+            
+            document.getElementById('fromDate').value = getLocalDateString(lastSunday);
+            document.getElementById('toDate').value = getLocalDateString(lastSaturday);
+        }
+        
+        function setThisMonth() {
+            const today = new Date();
+            const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+            const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+            
+            document.getElementById('fromDate').value = getLocalDateString(firstDay);
+            document.getElementById('toDate').value = getLocalDateString(lastDay);
+        }
+        
+        function setLastMonth() {
+            const today = new Date();
+            const firstDay = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+            const lastDay = new Date(today.getFullYear(), today.getMonth(), 0);
+            
+            document.getElementById('fromDate').value = getLocalDateString(firstDay);
+            document.getElementById('toDate').value = getLocalDateString(lastDay);
+        }
+        
+        function showAvailableDates() {
+            console.log('showAvailableDates called');
+            const selectedLocation = document.getElementById('locationFilter').value;
+            const datesByLocation = {
+                'Birmingham': new Set(),
+                'Berkley': new Set(),
+                'UWM': new Set()
+            };
+            
+            const keys = Object.keys(localStorage);
+            console.log('Total localStorage keys:', keys.length);
+            console.log('Checking for location:', selectedLocation);
+            
+            // Check each key for actual data
+            keys.forEach(key => {
+                try {
+                    // Extract date from key
+                    let dateMatch = null;
+                    const dateRegex = /\d{4}-\d{2}-\d{2}/;
+                    const match = key.match(dateRegex);
+                    if (match) {
+                        dateMatch = match[0];
+                    }
+                    
+                    if (dateMatch) {
+                        // Get the data and check if it has actual patient records
+                        const data = localStorage.getItem(key);
+                        if (data) {
+                            const parsed = JSON.parse(data);
+                            const checkins = parsed.checkins || parsed.patients || (Array.isArray(parsed) ? parsed : []);
+                            
+                            if (checkins.length > 0) {
+                                // Check which locations have data
+                                checkins.forEach(checkin => {
+                                    const location = checkin.location || parsed.location_name || 'Unknown';
+                                    if (datesByLocation[location]) {
+                                        datesByLocation[location].add(dateMatch);
+                                    }
+                                });
+                                
+                                // If location is specified in the archive metadata
+                                if (parsed.location_name && datesByLocation[parsed.location_name]) {
+                                    datesByLocation[parsed.location_name].add(dateMatch);
+                                }
+                                
+                                console.log(`Found ${checkins.length} patients in ${key} for date ${dateMatch}`);
+                            }
+                        }
+                    }
+                } catch (e) {
+                    // Skip invalid JSON
+                }
+            });
+            
+            // Also check allCheckins
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                allCheckins.forEach(checkin => {
+                    const date = checkin.dateIn || checkin.date_in;
+                    const location = checkin.location;
+                    if (date && date.match(/^\d{4}-\d{2}-\d{2}$/) && location && datesByLocation[location]) {
+                        datesByLocation[location].add(date);
+                    }
+                });
+            } catch (e) {
+                console.error('Error checking allCheckins:', e);
+            }
+            
+            // Build the message
+            let message = `Available dates with actual patient data:\n\n`;
+            
+            // Show dates for selected location
+            const locationDates = Array.from(datesByLocation[selectedLocation] || []).sort((a, b) => b.localeCompare(a));
+            
+            message += `${selectedLocation}:\n`;
+            if (locationDates.length > 0) {
+                message += locationDates.map(date => `  • ${date}`).join('\n');
+            } else {
+                message += '  No data found';
+            }
+            
+            message += '\n\n';
+            
+            // Show summary for other locations
+            message += 'Other locations:\n';
+            Object.entries(datesByLocation).forEach(([loc, dates]) => {
+                if (loc !== selectedLocation) {
+                    const sortedDates = Array.from(dates).sort((a, b) => b.localeCompare(a));
+                    message += `${loc}: ${sortedDates.length > 0 ? sortedDates.length + ' dates available' : 'No data'}\n`;
+                }
+            });
+            
+            alert(message);
+        }
+        
+        async function showCloudStatus() {
+            if (!window.archiveBucketManager) {
+                alert('Cloud storage is not available. Archives are stored locally only.');
+                return;
+            }
+            
+            // Check if we can connect to Supabase
+            try {
+                const testResult = await window.archiveBucketManager.getAvailableDates(
+                    document.getElementById('locationFilter').value
+                );
+                
+                if (testResult.success) {
+                    const cloudDates = testResult.dates || [];
+                    
+                    // Count local archives
+                    const keys = Object.keys(localStorage);
+                    const archiveKeys = keys.filter(key => 
+                        key.includes('accounting_archive_') || 
+                        key.includes('archive_')
+                    );
+                    
+                    let message = `☁️ Cloud Storage Status\n\n`;
+                    message += `✅ Connected to Supabase\n`;
+                    message += `📊 Cloud archives for ${document.getElementById('locationFilter').value}: ${cloudDates.length}\n`;
+                    message += `💾 Local archives: ${archiveKeys.length}\n\n`;
+                    
+                    if (archiveKeys.length > cloudDates.length) {
+                        message += `⚠️ ${archiveKeys.length - cloudDates.length} local archives not yet in cloud.\n`;
+                        message += `\nWould you like to migrate local archives to cloud storage?`;
+                        
+                        if (confirm(message)) {
+                            migrateToCloud();
+                        }
+                    } else {
+                        message += `✅ All archives are backed up to cloud storage.`;
+                        alert(message);
+                    }
+                } else {
+                    alert(`❌ Cloud storage error: ${testResult.error}`);
+                }
+            } catch (error) {
+                alert(`❌ Could not connect to cloud storage: ${error.message}`);
+            }
+        }
+        
+        async function migrateToCloud() {
+            if (!window.archiveBucketManager) {
+                alert('Cloud storage is not available.');
+                return;
+            }
+            
+            const confirmMigrate = confirm(
+                'This will upload all local archives to cloud storage.\n\n' +
+                'This may take a few minutes depending on the number of archives.\n\n' +
+                'Continue?'
+            );
+            
+            if (!confirmMigrate) return;
+            
+            // Show progress
+            const contentDiv = document.getElementById('archiveContent');
+            const originalContent = contentDiv.innerHTML;
+            
+            contentDiv.innerHTML = `
+                <div class="archive-content">
+                    <div style="text-align: center; padding: 40px;">
+                        <h3>Migrating Archives to Cloud...</h3>
+                        <div style="margin: 20px 0;">
+                            <div style="font-size: 48px;">☁️</div>
+                            <div style="margin-top: 20px;">
+                                <div id="migrationProgress">Preparing migration...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            try {
+                const result = await window.archiveBucketManager.migrateLocalArchives();
+                
+                let message = `Migration Complete!\n\n`;
+                message += `✅ Successfully migrated: ${result.migrated} archives\n`;
+                
+                if (result.errors.length > 0) {
+                    message += `❌ Failed: ${result.errors.length} archives\n\n`;
+                    message += `Errors:\n`;
+                    result.errors.slice(0, 5).forEach(err => {
+                        message += `- ${err.key}: ${err.error}\n`;
+                    });
+                    if (result.errors.length > 5) {
+                        message += `... and ${result.errors.length - 5} more`;
+                    }
+                }
+                
+                alert(message);
+                
+                // Restore original content
+                contentDiv.innerHTML = originalContent;
+                
+            } catch (error) {
+                alert(`Migration failed: ${error.message}`);
+                contentDiv.innerHTML = originalContent;
+            }
+        }
+    </script>
+    
+    <!-- Version Display -->
+    <div style="position: fixed; bottom: 5px; left: 10px; font-size: 11px; color: rgba(0, 0, 0, 0.4); font-family: monospace; pointer-events: none; z-index: 9999;">
+        v3.4.20
+    </div>
+    
+    <!-- Be Well Archive Fix - Prevents location data loss -->
+    <script src="/bewell-archive-fix-implementation.js"></script>
+    
+    <!-- Fix for Archive Viewer Parameters -->
+    <script src="/fix-archive-viewer-params.js"></script>
+    
+    <!-- Fix for Date Range Loading -->
+    <script src="/archive-viewer-date-fix.js"></script>
+</body>
+</html>

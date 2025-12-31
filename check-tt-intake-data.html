@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check TT Intake Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .patient-card {
+            background: #f5f5f5;
+            padding: 1rem;
+            margin: 1rem 0;
+            border-radius: 8px;
+            border: 2px solid #e0e0e0;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .warning { color: orange; }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .json-display {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            overflow-x: auto;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>Check TT Intake Data</h1>
+    <p>This tool checks for TT intake records that might not be showing up properly.</p>
+    
+    <div id="results"></div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_SERVICE_KEY = prompt('Enter Supabase SERVICE KEY:');
+        
+        if (!SUPABASE_SERVICE_KEY) {
+            document.getElementById('results').innerHTML = '<div class="error">Service key required.</div>';
+        } else {
+            const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+            
+            async function checkIntakeData() {
+                const results = document.getElementById('results');
+                results.innerHTML = '<div>Loading...</div>';
+                
+                try {
+                    // First, get all TT enrolled patients
+                    const { data: patients, error: patientError } = await supabase
+                        .from('master_patients')
+                        .select('*')
+                        .not('tt_enrollment_status', 'is', null)
+                        .order('updated_at', { ascending: false });
+                    
+                    if (patientError) throw patientError;
+                    
+                    // Get all TT intakes
+                    const { data: intakes, error: intakeError } = await supabase
+                        .from('tt_intakes')
+                        .select('*')
+                        .order('created_at', { ascending: false });
+                    
+                    if (intakeError) throw intakeError;
+                    
+                    let html = '<h2>TT Enrollment Status</h2>';
+                    html += `<p>Found ${patients.length} TT enrolled patients and ${intakes.length} intake records.</p>`;
+                    
+                    // Check each patient
+                    patients.forEach(patient => {
+                        const patientIntakes = intakes.filter(i => i.patient_id === patient.id);
+                        
+                        html += `
+                            <div class="patient-card">
+                                <h3>${patient.first_name} ${patient.last_name} (${patient.email})</h3>
+                                <p><strong>Patient ID:</strong> ${patient.id}</p>
+                                <p><strong>TT Status:</strong> ${patient.tt_enrollment_status || 'N/A'}</p>
+                                <p><strong>TT Start Date:</strong> ${patient.tt_start_date || 'N/A'}</p>
+                                <p><strong>Intake Records:</strong> ${patientIntakes.length}</p>
+                        `;
+                        
+                        if (patientIntakes.length > 0) {
+                            patientIntakes.forEach((intake, index) => {
+                                html += `
+                                    <div style="margin-left: 20px; margin-top: 10px;">
+                                        <p class="success"><strong>Intake ${index + 1}:</strong></p>
+                                        <p><strong>ID:</strong> ${intake.id}</p>
+                                        <p><strong>Created:</strong> ${new Date(intake.created_at).toLocaleString()}</p>
+                                        <p><strong>Status:</strong> ${intake.processing_status || 'N/A'}</p>
+                                        <p><strong>Has Form Data:</strong> ${intake.form_data ? 'Yes' : 'No'}</p>
+                                        ${intake.form_data ? `
+                                            <button onclick="showFormData('${intake.id}')">Show Form Data</button>
+                                            <div id="form-data-${intake.id}" style="display:none;">
+                                                <div class="json-display">${JSON.stringify(intake.form_data, null, 2)}</div>
+                                            </div>
+                                        ` : '<p class="error">No form data found!</p>'}
+                                    </div>
+                                `;
+                            });
+                        } else {
+                            html += '<p class="warning">No intake records found for this patient!</p>';
+                        }
+                        
+                        // Check for recent form submissions by email
+                        html += `<button onclick="checkRecentSubmissions('${patient.email}')">Check Recent Form Submissions</button>`;
+                        html += `<div id="submissions-${patient.id}"></div>`;
+                        
+                        html += '</div>';
+                    });
+                    
+                    results.innerHTML = html;
+                    
+                } catch (error) {
+                    results.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                    console.error('Error:', error);
+                }
+            }
+            
+            window.showFormData = function(intakeId) {
+                const div = document.getElementById(`form-data-${intakeId}`);
+                div.style.display = div.style.display === 'none' ? 'block' : 'none';
+            }
+            
+            window.checkRecentSubmissions = async function(email) {
+                try {
+                    // Check netlify_form_submissions table
+                    const { data: submissions, error } = await supabase
+                        .from('netlify_form_submissions')
+                        .select('*')
+                        .ilike('data->email', `%${email}%`)
+                        .order('created_at', { ascending: false })
+                        .limit(5);
+                    
+                    const patientId = Array.from(document.querySelectorAll('.patient-card')).find(card => 
+                        card.innerHTML.includes(email)
+                    )?.querySelector('p')?.textContent?.match(/Patient ID: ([\w-]+)/)?.[1];
+                    
+                    const div = document.getElementById(`submissions-${patientId}`);
+                    
+                    if (error) {
+                        div.innerHTML = '<p class="error">Could not check form submissions table</p>';
+                        return;
+                    }
+                    
+                    if (submissions && submissions.length > 0) {
+                        let html = '<h4>Recent Form Submissions:</h4>';
+                        submissions.forEach(sub => {
+                            html += `
+                                <div style="background: #e8f5e9; padding: 10px; margin: 5px 0; border-radius: 5px;">
+                                    <p><strong>Form:</strong> ${sub.form_name}</p>
+                                    <p><strong>Submitted:</strong> ${new Date(sub.created_at).toLocaleString()}</p>
+                                    <p><strong>Status:</strong> ${sub.processing_status || 'pending'}</p>
+                                    <button onclick='showSubmissionData(${JSON.stringify(sub.data)})'>Show Data</button>
+                                </div>
+                            `;
+                        });
+                        div.innerHTML = html;
+                    } else {
+                        div.innerHTML = '<p class="warning">No recent form submissions found for this email</p>';
+                    }
+                } catch (error) {
+                    console.error('Error checking submissions:', error);
+                }
+            }
+            
+            window.showSubmissionData = function(data) {
+                alert(JSON.stringify(data, null, 2));
+            }
+            
+            // Load on page load
+            checkIntakeData();
+        }
+    </script>
+</body>
+</html>

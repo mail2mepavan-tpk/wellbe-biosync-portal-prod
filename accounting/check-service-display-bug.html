@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Service Display Bug</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .section { background: #f8f9fa; padding: 20px; margin: 20px 0; border-radius: 8px; }
+        .error { color: #dc3545; font-weight: bold; }
+        .success { color: #28a745; font-weight: bold; }
+        pre { background: #f1f1f1; padding: 10px; border-radius: 4px; overflow-x: auto; }
+        button { padding: 10px 20px; margin: 5px; border: none; border-radius: 5px; cursor: pointer; }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-danger { background: #dc3545; color: white; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 8px; border: 1px solid #ddd; text-align: left; }
+        th { background: #f8f9fa; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Service Display Bug Checker</h1>
+    
+    <div class="section">
+        <h2>Today's Accounting Data</h2>
+        <button class="btn-primary" onclick="checkTodayData()">Check Today's Data</button>
+        <button class="btn-success" onclick="fixServiceDisplay()">Fix Service Display</button>
+        <div id="todayResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>Recent Accounting Data</h2>
+        <button class="btn-primary" onclick="checkRecentData()">Check Last 7 Days</button>
+        <div id="recentResults"></div>
+    </div>
+    
+    <script>
+        // Check for Sept 6 data since that's what we were debugging earlier
+        const date = '2025-09-06'; // new Date().toLocaleDateString('en-CA');
+        
+        function checkTodayData() {
+            const results = document.getElementById('todayResults');
+            results.innerHTML = '<h3>Checking ' + date + '...</h3>';
+            
+            // Check all relevant keys
+            const keys = [
+                `accounting_export_${date}`,
+                `accounting_review_${date}`,
+                `accounting_final_${date}`
+            ];
+            
+            let html = '';
+            keys.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        html += `<h4>${key}:</h4>`;
+                        html += `<p>Total patients: ${parsed.checkins?.length || 0}</p>`;
+                        
+                        if (parsed.checkins && parsed.checkins.length > 0) {
+                            html += '<table>';
+                            html += '<tr><th>Patient</th><th>Services (Array)</th><th>Service Assignments</th><th>Service Amounts</th></tr>';
+                            
+                            parsed.checkins.forEach((checkin, idx) => {
+                                if (idx < 5) { // Show first 5 patients
+                                    html += '<tr>';
+                                    html += `<td>${checkin.patient_name}</td>`;
+                                    html += `<td>${JSON.stringify(checkin.services)}</td>`;
+                                    html += `<td>${JSON.stringify(checkin.practitioner_assignments || {})}</td>`;
+                                    html += `<td>${JSON.stringify(checkin.service_amounts || {})}</td>`;
+                                    html += '</tr>';
+                                }
+                            });
+                            html += '</table>';
+                            
+                            // Check for service display issues
+                            let hasIssue = false;
+                            parsed.checkins.forEach(checkin => {
+                                if (checkin.services) {
+                                    checkin.services.forEach(service => {
+                                        if (service === '1' || !isNaN(parseInt(service))) {
+                                            hasIssue = true;
+                                            html += `<p class="error">⚠️ Found numeric service: "${service}" for ${checkin.patient_name}</p>`;
+                                        }
+                                    });
+                                }
+                            });
+                            
+                            if (!hasIssue) {
+                                html += '<p class="success">✅ All services are properly named (no numeric values)</p>';
+                            }
+                        }
+                    } catch (e) {
+                        html += `<p class="error">Error parsing ${key}: ${e.message}</p>`;
+                    }
+                } else {
+                    html += `<p>${key}: No data found</p>`;
+                }
+            });
+            
+            results.innerHTML += html;
+        }
+        
+        function checkRecentData() {
+            const results = document.getElementById('recentResults');
+            results.innerHTML = '<h3>Checking recent data...</h3>';
+            
+            let html = '<table>';
+            html += '<tr><th>Date</th><th>Export</th><th>Final</th><th>Issues</th></tr>';
+            
+            for (let i = 0; i < 7; i++) {
+                const checkDate = new Date();
+                checkDate.setDate(checkDate.getDate() - i);
+                const dateStr = checkDate.toLocaleDateString('en-CA');
+                
+                const exportData = localStorage.getItem(`accounting_export_${dateStr}`);
+                const finalData = localStorage.getItem(`accounting_final_${dateStr}`);
+                
+                let issues = [];
+                
+                if (exportData) {
+                    try {
+                        const parsed = JSON.parse(exportData);
+                        parsed.checkins?.forEach(checkin => {
+                            checkin.services?.forEach(service => {
+                                if (service === '1' || !isNaN(parseInt(service))) {
+                                    issues.push(`Numeric service: ${service}`);
+                                }
+                            });
+                        });
+                    } catch (e) {}
+                }
+                
+                html += '<tr>';
+                html += `<td>${dateStr}</td>`;
+                html += `<td>${exportData ? '✓' : '-'}</td>`;
+                html += `<td>${finalData ? '✓' : '-'}</td>`;
+                html += `<td>${issues.length > 0 ? issues.join(', ') : '✅ OK'}</td>`;
+                html += '</tr>';
+            }
+            
+            html += '</table>';
+            results.innerHTML += html;
+        }
+        
+        function fixServiceDisplay() {
+            const results = document.getElementById('todayResults');
+            results.innerHTML = '<h3>Attempting to fix service display...</h3>';
+            
+            const keys = [
+                `accounting_export_${date}`,
+                `accounting_review_${date}`,
+                `accounting_final_${date}`
+            ];
+            
+            let fixCount = 0;
+            keys.forEach(key => {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    try {
+                        const parsed = JSON.parse(data);
+                        let modified = false;
+                        
+                        if (parsed.checkins) {
+                            parsed.checkins.forEach(checkin => {
+                                // Fix services array if it contains numbers
+                                if (checkin.services) {
+                                    checkin.services = checkin.services.map(service => {
+                                        if (service === '1' || service === 1) {
+                                            modified = true;
+                                            fixCount++;
+                                            // Try to get the service name from practitioner_assignments
+                                            const serviceNames = Object.keys(checkin.practitioner_assignments || {});
+                                            return serviceNames[0] || 'Chiropractic'; // Default to Chiropractic
+                                        }
+                                        return service;
+                                    });
+                                }
+                            });
+                        }
+                        
+                        if (modified) {
+                            localStorage.setItem(key, JSON.stringify(parsed));
+                            results.innerHTML += `<p class="success">✅ Fixed ${key}</p>`;
+                        }
+                    } catch (e) {
+                        results.innerHTML += `<p class="error">Error fixing ${key}: ${e.message}</p>`;
+                    }
+                }
+            });
+            
+            if (fixCount > 0) {
+                results.innerHTML += `<p class="success"><strong>Fixed ${fixCount} numeric service entries!</strong></p>`;
+                results.innerHTML += '<p>Please refresh the Daily Entry page to see the corrected service names.</p>';
+            } else {
+                results.innerHTML += '<p>No numeric service entries found to fix.</p>';
+            }
+            
+            // Show the data again
+            checkTodayData();
+        }
+        
+        // Auto-check on load
+        window.addEventListener('load', checkTodayData);
+    </script>
+</body>
+</html>

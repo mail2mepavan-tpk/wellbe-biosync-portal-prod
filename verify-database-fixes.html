@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Database Fixes - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            margin-bottom: 20px;
+        }
+        .check-item {
+            margin: 15px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border-left: 4px solid #ddd;
+        }
+        .check-item.success {
+            border-left-color: #28a745;
+            background: #d4edda;
+        }
+        .check-item.error {
+            border-left-color: #dc3545;
+            background: #f8d7da;
+        }
+        .btn {
+            background: #6B46C1;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 20px;
+        }
+        .btn:hover {
+            background: #5936A1;
+        }
+        .test-section {
+            margin-top: 30px;
+            padding: 20px;
+            background: #e9ecef;
+            border-radius: 8px;
+        }
+        .success-message {
+            color: #28a745;
+            font-size: 18px;
+            font-weight: bold;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Verify Database Fixes</h1>
+        
+        <p>Let's check if all database components are now working correctly:</p>
+
+        <div id="checkResults"></div>
+
+        <button class="btn" onclick="runFullCheck()">Run Complete Verification</button>
+
+        <div class="test-section" style="display: none;" id="testSection">
+            <h3>Test Note Creation</h3>
+            <p>Let's test if we can now save notes to the database:</p>
+            <button class="btn" onclick="testNoteCreation()">Test Note Save</button>
+            <div id="testResults" style="margin-top: 15px;"></div>
+        </div>
+
+        <div id="finalMessage"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = window.supabase;
+        const supabase = createClient(supabaseUrl, supabaseAnonKey);
+    </script>
+    <script>
+        async function runFullCheck() {
+            const resultsDiv = document.getElementById('checkResults');
+            const testSection = document.getElementById('testSection');
+            const finalMessage = document.getElementById('finalMessage');
+            
+            resultsDiv.innerHTML = '<p>Running verification...</p>';
+            finalMessage.innerHTML = '';
+            
+            let allChecks = {
+                notesColumn: false,
+                auditTable: false,
+                notesWritable: false,
+                auditWritable: false
+            };
+
+            // Check 1: Notes column exists
+            const notesCheck = document.createElement('div');
+            notesCheck.className = 'check-item';
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('id, notes')
+                    .limit(1);
+                
+                if (!error || !error.message.includes('column')) {
+                    allChecks.notesColumn = true;
+                    notesCheck.className += ' success';
+                    notesCheck.innerHTML = '✅ <strong>Notes column exists</strong> - Can read from master_patients.notes';
+                } else {
+                    notesCheck.className += ' error';
+                    notesCheck.innerHTML = '❌ <strong>Notes column missing</strong> - ' + error.message;
+                }
+            } catch (e) {
+                notesCheck.className += ' error';
+                notesCheck.innerHTML = '❌ <strong>Notes column check failed</strong> - ' + e.message;
+            }
+
+            // Check 2: Audit table exists
+            const auditCheck = document.createElement('div');
+            auditCheck.className = 'check-item';
+            try {
+                const { data, error } = await supabase
+                    .from('patient_audit_logs')
+                    .select('*')
+                    .limit(1);
+                
+                if (!error || (error.code !== '42P01' && !error.message.includes('relation'))) {
+                    allChecks.auditTable = true;
+                    auditCheck.className += ' success';
+                    auditCheck.innerHTML = '✅ <strong>Audit table exists</strong> - patient_audit_logs table is accessible';
+                } else {
+                    auditCheck.className += ' error';
+                    auditCheck.innerHTML = '❌ <strong>Audit table missing</strong> - ' + error.message;
+                }
+            } catch (e) {
+                auditCheck.className += ' error';
+                auditCheck.innerHTML = '❌ <strong>Audit table check failed</strong> - ' + e.message;
+            }
+
+            // Check 3: Can write to audit logs
+            const auditWriteCheck = document.createElement('div');
+            auditWriteCheck.className = 'check-item';
+            if (allChecks.auditTable) {
+                try {
+                    const testLog = {
+                        user: 'test-verification',
+                        action: 'verify-database',
+                        patientId: 'test',
+                        details: { test: true },
+                        ip: 'test',
+                        userAgent: navigator.userAgent,
+                        sessionId: 'test-session'
+                    };
+                    
+                    const { error } = await supabase
+                        .from('patient_audit_logs')
+                        .insert(testLog);
+                    
+                    if (!error) {
+                        allChecks.auditWritable = true;
+                        auditWriteCheck.className += ' success';
+                        auditWriteCheck.innerHTML = '✅ <strong>Audit logs writable</strong> - Can insert into patient_audit_logs';
+                        
+                        // Clean up test record
+                        await supabase
+                            .from('patient_audit_logs')
+                            .delete()
+                            .eq('user', 'test-verification');
+                    } else {
+                        auditWriteCheck.className += ' error';
+                        auditWriteCheck.innerHTML = '❌ <strong>Cannot write to audit logs</strong> - ' + error.message;
+                    }
+                } catch (e) {
+                    auditWriteCheck.className += ' error';
+                    auditWriteCheck.innerHTML = '❌ <strong>Audit write test failed</strong> - ' + e.message;
+                }
+            } else {
+                auditWriteCheck.className += ' error';
+                auditWriteCheck.innerHTML = '❌ <strong>Cannot test audit writes</strong> - Table does not exist';
+            }
+
+            resultsDiv.innerHTML = '';
+            resultsDiv.appendChild(notesCheck);
+            resultsDiv.appendChild(auditCheck);
+            resultsDiv.appendChild(auditWriteCheck);
+
+            // Show test section if basic checks pass
+            if (allChecks.notesColumn && allChecks.auditTable) {
+                testSection.style.display = 'block';
+                
+                if (allChecks.auditWritable) {
+                    finalMessage.innerHTML = '<p class="success-message">🎉 All database components are working! You can now use the notes feature.</p>';
+                }
+            } else {
+                finalMessage.innerHTML = '<p style="color: #dc3545; font-weight: bold;">Some components are still missing. Please check the SQL execution in Supabase.</p>';
+            }
+        }
+
+        async function testNoteCreation() {
+            const testResults = document.getElementById('testResults');
+            testResults.innerHTML = '<p>Testing note creation...</p>';
+
+            try {
+                // Get a patient to test with
+                const { data: patients, error: fetchError } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, notes')
+                    .limit(1);
+
+                if (fetchError || !patients || patients.length === 0) {
+                    testResults.innerHTML = '<p style="color: #dc3545;">No patients found to test with</p>';
+                    return;
+                }
+
+                const patient = patients[0];
+                const testNote = `[Test ${new Date().toLocaleString()}] System: Database verification test`;
+                const updatedNotes = patient.notes ? patient.notes + '\n' + testNote : testNote;
+
+                // Try to update notes
+                const { error: updateError } = await supabase
+                    .from('master_patients')
+                    .update({ notes: updatedNotes })
+                    .eq('id', patient.id);
+
+                if (updateError) {
+                    testResults.innerHTML = `<p style="color: #dc3545;">❌ Note update failed: ${updateError.message}</p>`;
+                } else {
+                    testResults.innerHTML = `<p style="color: #28a745;">✅ Successfully added test note to ${patient.first_name} ${patient.last_name}!</p>`;
+                    
+                    // Clean up - restore original notes
+                    await supabase
+                        .from('master_patients')
+                        .update({ notes: patient.notes || null })
+                        .eq('id', patient.id);
+                }
+
+            } catch (error) {
+                testResults.innerHTML = `<p style="color: #dc3545;">❌ Test failed: ${error.message}</p>`;
+            }
+        }
+
+        // Run check automatically on page load
+        window.onload = function() {
+            runFullCheck();
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Café Test - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test {
+            background: white;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            overflow-x: auto;
+            border-radius: 4px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <h1>Simple Café Database Test</h1>
+    
+    <div class="test">
+        <h3>Test 1: Basic Connection</h3>
+        <button onclick="testConnection()">Test Supabase Connection</button>
+        <div id="connection-result"></div>
+    </div>
+    
+    <div class="test">
+        <h3>Test 2: Simple Query</h3>
+        <button onclick="testSimpleQuery()">Query cafe_orders (no joins)</button>
+        <div id="simple-result"></div>
+    </div>
+    
+    <div class="test">
+        <h3>Test 3: Column Discovery</h3>
+        <button onclick="testColumns()">Get First Order (all columns)</button>
+        <div id="columns-result"></div>
+    </div>
+    
+    <div class="test">
+        <h3>Test 4: Location Query</h3>
+        <button onclick="testLocationQuery()">Test Location Filtering</button>
+        <div id="location-result"></div>
+    </div>
+    
+    <div class="test">
+        <h3>Test 5: Check Auth</h3>
+        <button onclick="checkAuth()">Check Authentication</button>
+        <div id="auth-result"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <script>
+        let supabase;
+        
+        // Initialize Supabase
+        function initializeSupabase() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                console.log('Supabase client created');
+            } else {
+                alert('Supabase configuration not found');
+            }
+        }
+        
+        async function testConnection() {
+            const result = document.getElementById('connection-result');
+            result.innerHTML = '<p>Testing connection...</p>';
+            
+            try {
+                if (!supabase) {
+                    result.innerHTML = '<p class="error">Supabase not initialized</p>';
+                    return;
+                }
+                
+                result.innerHTML = '<p class="success">✓ Supabase client initialized</p>';
+                result.innerHTML += '<pre>' + JSON.stringify({
+                    url: window.SUPABASE_URL,
+                    hasKey: !!window.SUPABASE_ANON_KEY
+                }, null, 2) + '</pre>';
+            } catch (error) {
+                result.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function testSimpleQuery() {
+            const result = document.getElementById('simple-result');
+            result.innerHTML = '<p>Querying cafe_orders...</p>';
+            
+            try {
+                // Most basic query possible
+                const { data, error, status, statusText } = await supabase
+                    .from('cafe_orders')
+                    .select('id')
+                    .limit(1);
+                
+                if (error) {
+                    result.innerHTML = `<p class="error">Query Error:</p>`;
+                    result.innerHTML += '<pre>' + JSON.stringify({
+                        error: error,
+                        status: status,
+                        statusText: statusText,
+                        code: error.code,
+                        message: error.message,
+                        details: error.details,
+                        hint: error.hint
+                    }, null, 2) + '</pre>';
+                    
+                    // Try without any columns
+                    console.log('Trying query without column selection...');
+                    const { error: error2 } = await supabase
+                        .from('cafe_orders')
+                        .select()
+                        .limit(1);
+                        
+                    if (error2) {
+                        result.innerHTML += '<p class="error">Even basic select() failed</p>';
+                    }
+                } else {
+                    result.innerHTML = '<p class="success">✓ Query successful!</p>';
+                    result.innerHTML += '<pre>' + JSON.stringify({
+                        rowsReturned: data ? data.length : 0,
+                        firstRow: data ? data[0] : null
+                    }, null, 2) + '</pre>';
+                }
+            } catch (error) {
+                result.innerHTML = `<p class="error">Exception: ${error.message}</p>`;
+            }
+        }
+        
+        async function testColumns() {
+            const result = document.getElementById('columns-result');
+            result.innerHTML = '<p>Getting column information...</p>';
+            
+            try {
+                // Get one full record to see all columns
+                const { data, error } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .limit(1);
+                
+                if (error) {
+                    result.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                } else if (data && data.length > 0) {
+                    const columns = Object.keys(data[0]);
+                    result.innerHTML = '<p class="success">✓ Found columns:</p>';
+                    result.innerHTML += '<ul>' + columns.map(col => `<li>${col}</li>`).join('') + '</ul>';
+                    result.innerHTML += '<p>Sample data:</p>';
+                    result.innerHTML += '<pre>' + JSON.stringify(data[0], null, 2) + '</pre>';
+                } else {
+                    result.innerHTML = '<p class="error">No data found in table</p>';
+                }
+            } catch (error) {
+                result.innerHTML = `<p class="error">Exception: ${error.message}</p>`;
+            }
+        }
+        
+        async function testLocationQuery() {
+            const result = document.getElementById('location-result');
+            result.innerHTML = '<p>Testing location queries...</p>';
+            
+            try {
+                // First get a sample to see what location fields exist
+                const { data: sample } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .limit(5);
+                    
+                if (sample && sample.length > 0) {
+                    // Check which location fields exist
+                    const locationFields = ['location', 'location_code', 'location_id', 'location_name']
+                        .filter(field => field in sample[0]);
+                        
+                    result.innerHTML = '<p>Found location fields: ' + locationFields.join(', ') + '</p>';
+                    
+                    // Show unique location values
+                    const locations = {};
+                    sample.forEach(order => {
+                        locationFields.forEach(field => {
+                            if (order[field]) {
+                                if (!locations[field]) locations[field] = new Set();
+                                locations[field].add(order[field]);
+                            }
+                        });
+                    });
+                    
+                    result.innerHTML += '<p>Location values found:</p>';
+                    result.innerHTML += '<pre>' + JSON.stringify(
+                        Object.fromEntries(
+                            Object.entries(locations).map(([field, values]) => [field, Array.from(values)])
+                        ), null, 2
+                    ) + '</pre>';
+                }
+            } catch (error) {
+                result.innerHTML = `<p class="error">Exception: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkAuth() {
+            const result = document.getElementById('auth-result');
+            result.innerHTML = '<p>Checking authentication...</p>';
+            
+            try {
+                // Check if we have any active session
+                const { data: { session }, error } = await supabase.auth.getSession();
+                
+                if (session) {
+                    result.innerHTML = '<p class="success">✓ Authenticated session found</p>';
+                    result.innerHTML += '<pre>' + JSON.stringify({
+                        user: session.user.email,
+                        expires: new Date(session.expires_at * 1000).toLocaleString()
+                    }, null, 2) + '</pre>';
+                } else {
+                    result.innerHTML = '<p>No authenticated session (using anon key)</p>';
+                }
+                
+                // Test anon key permissions
+                const { data: test, error: testError } = await supabase
+                    .from('cafe_locations')
+                    .select('*')
+                    .limit(1);
+                    
+                if (!testError) {
+                    result.innerHTML += '<p class="success">✓ Anon key can read cafe_locations</p>';
+                } else {
+                    result.innerHTML += '<p class="error">✗ Anon key cannot read cafe_locations</p>';
+                }
+                
+            } catch (error) {
+                result.innerHTML = `<p class="error">Exception: ${error.message}</p>`;
+            }
+        }
+        
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', () => {
+            initializeSupabase();
+        });
+    </script>
+</body>
+</html>

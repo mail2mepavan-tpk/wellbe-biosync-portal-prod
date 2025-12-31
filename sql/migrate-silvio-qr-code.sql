@@ -1,0 +1,60 @@
+-- Direct migration script for Silvio Cozzetto's QR code
+-- This will save the QR code to the database linked to the admin account
+
+-- First, ensure the qr_codes table exists (run create-qr-codes-table.sql if not)
+
+-- Insert Silvio's QR code
+INSERT INTO qr_codes (
+    type,
+    owner_type,
+    owner_id,
+    title,
+    name,
+    data,
+    vcard_text,
+    image_data,
+    created_by,
+    created_at
+) VALUES (
+    'vcard',
+    'staff',
+    'scozzetto', -- Your admin username from the staff management system
+    'Contact Card - Silvio Cozzetto',
+    'Silvio Cozzetto',
+    '{
+        "firstName": "Silvio",
+        "lastName": "Cozzetto",
+        "jobTitle": "Owner",
+        "company": "Be Well LifeStyle Centers",
+        "mobile": "2487222005",
+        "workPhone": "2487222005",
+        "email": "silvio@bewelllifestylecenters.com",
+        "website": "https://bewelllifestylecenters.com",
+        "specialsUrl": "https://bewelllifestylecenters.com/specials.html",
+        "linkedin": "",
+        "address": "",
+        "notes": "",
+        "employeeTracking": ""
+    }'::jsonb,
+    'BEGIN:VCARD
+VERSION:3.0
+FN:Silvio Cozzetto
+N:Cozzetto;Silvio;;;
+TITLE:Owner
+ORG:Be Well LifeStyle Centers
+TEL;TYPE=CELL:2487222005
+TEL;TYPE=WORK:2487222005
+EMAIL:silvio@bewelllifestylecenters.com
+URL:https://bewelllifestylecenters.com
+URL;TYPE=Specials:https://bewelllifestylecenters.com/specials.html
+END:VCARD',
+    'data:image/png;base64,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",
+    'scozzetto', -- Created by admin username
+    '2025-08-30 18:14:45'::timestamp with time zone
+)
+ON CONFLICT DO NOTHING; -- Prevents duplicate insertion if already exists
+
+-- Verify the insertion
+SELECT * FROM qr_codes 
+WHERE owner_id = 'scozzetto' 
+AND name = 'Silvio Cozzetto';

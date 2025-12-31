@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Café Database Deployment</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #333;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .warning {
+            background-color: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+        .info {
+            background-color: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #2196f3;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #1976d2;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .sql-script {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            font-family: 'Courier New', monospace;
+            white-space: pre-wrap;
+            font-size: 14px;
+            border-left: 4px solid #2196f3;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+        .progress {
+            width: 100%;
+            background-color: #f0f0f0;
+            border-radius: 5px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        .progress-bar {
+            height: 20px;
+            background-color: #2196f3;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🏪 Café Database Deployment Verification</h1>
+        <p>This tool verifies the deployment status of all café database tables in the production Supabase environment.</p>
+        
+        <div style="margin: 20px 0;">
+            <button onclick="verifyAllTables()" id="verifyBtn">🔍 Verify All Tables</button>
+            <button onclick="testTableOperations()" id="testBtn" disabled>🧪 Test Operations</button>
+            <button onclick="generateDeploymentSQL()" id="sqlBtn">📋 Generate Deployment SQL</button>
+            <button onclick="exportResults()" id="exportBtn" disabled>💾 Export Results</button>
+        </div>
+
+        <div class="progress">
+            <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <div id="progressText">Ready to verify...</div>
+
+        <div id="results"></div>
+        
+        <div class="test-section" id="tableSection" style="display: none;">
+            <h2>📊 Table Verification Results</h2>
+            <div id="tableResults"></div>
+        </div>
+
+        <div class="test-section" id="operationsSection" style="display: none;">
+            <h2>🔧 Operation Test Results</h2>
+            <div id="operationResults"></div>
+        </div>
+        
+        <div class="test-section" id="sqlSection" style="display: none;">
+            <h2>🛠️ Deployment SQL Scripts</h2>
+            <div id="sqlScripts"></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        let verificationResults = {};
+        
+        // Define all café tables that should exist
+        const CAFE_TABLES = {
+            'cafe_locations': {
+                required: true,
+                description: 'Location definitions (Birmingham, Berkley, UWM)',
+                keyColumns: ['id', 'code', 'name', 'is_active']
+            },
+            'cafe_categories': {
+                required: true,
+                description: 'Menu categories',
+                keyColumns: ['id', 'name', 'sort_index', 'is_active', 'kiosk_visible']
+            },
+            'cafe_items': {
+                required: true,
+                description: 'Menu items',
+                keyColumns: ['id', 'sku', 'name', 'description', 'base_image_url', 'is_active']
+            },
+            'cafe_item_category_map': {
+                required: true,
+                description: 'Item-category relationships',
+                keyColumns: ['id', 'item_id', 'category_id']
+            },
+            'cafe_item_locations': {
+                required: true,
+                description: 'Location-specific pricing and availability',
+                keyColumns: ['id', 'item_id', 'location_id', 'price_cents', 'is_available']
+            },
+            'cafe_modifiers': {
+                required: true,
+                description: 'Modifier options (sizes, add-ons)',
+                keyColumns: ['id', 'name', 'price_delta_cents', 'modifier_group_id', 'is_active']
+            },
+            'cafe_modifier_groups': {
+                required: true,
+                description: 'Modifier group definitions',
+                keyColumns: ['id', 'name', 'max_selections', 'is_required', 'is_active']
+            },
+            'cafe_item_modifier_groups': {
+                required: true,
+                description: 'Item-modifier group assignments',
+                keyColumns: ['id', 'item_id', 'modifier_group_id', 'is_required', 'max_selections']
+            },
+            'cafe_orders': {
+                required: true,
+                description: 'Customer orders',
+                keyColumns: ['id', 'order_number', 'payment_intent_id', 'location', 'items', 'total_cents', 'status']
+            },
+            'cafe_order_items': {
+                required: false,
+                description: 'Individual order items (if using normalized structure)',
+                keyColumns: ['id', 'order_id', 'item_id', 'quantity', 'unit_price_cents']
+            },
+            'cafe_order_item_mods': {
+                required: false,
+                description: 'Order item modifiers (if using normalized structure)',
+                keyColumns: ['id', 'order_item_id', 'modifier_id', 'price_delta_cents']
+            },
+            'customers': {
+                required: false,
+                description: 'Customer accounts and loyalty',
+                keyColumns: ['id', 'first_name', 'last_name', 'email', 'loyalty_points']
+            },
+            'customer_sessions': {
+                required: false,
+                description: 'Temporary customer sessions',
+                keyColumns: ['id', 'session_token', 'customer_id', 'cart_data']
+            },
+            'customer_favorites': {
+                required: false,
+                description: 'Customer favorite items',
+                keyColumns: ['id', 'customer_id', 'menu_item_id', 'customizations']
+            },
+            'loyalty_transactions': {
+                required: false,
+                description: 'Loyalty point transactions',
+                keyColumns: ['id', 'customer_id', 'transaction_type', 'points_amount']
+            },
+            'kitchen_display_orders': {
+                required: false,
+                description: 'Kitchen display integration',
+                keyColumns: ['id', 'order_id', 'kitchen_status', 'priority']
+            },
+            'cafe_audit': {
+                required: false,
+                description: 'Audit log for café operations',
+                keyColumns: ['id', 'user_info', 'action', 'created_at']
+            }
+        };
+
+        function updateProgress(percent, text) {
+            document.getElementById('progressBar').style.width = percent + '%';
+            document.getElementById('progressText').textContent = text;
+        }
+
+        function addResult(message, type = 'info', container = 'results') {
+            const containerDiv = document.getElementById(container);
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+            containerDiv.appendChild(statusDiv);
+        }
+
+        async function checkTableExists(tableName) {
+            try {
+                const { data, error } = await supabaseClient
+                    .from(tableName)
+                    .select('*')
+                    .limit(1);
+                
+                if (error) {
+                    if (error.code === 'PGRST204' || error.message.includes('does not exist')) {
+                        return { exists: false, error: error.message };
+                    }
+                    return { exists: false, error: error.message };
+                }
+                
+                return { exists: true, data: data };
+            } catch (err) {
+                return { exists: false, error: err.message };
+            }
+        }
+
+        async function getTableColumns(tableName) {
+            try {
+                const { data, error } = await supabaseClient
+                    .from(tableName)
+                    .select('*')
+                    .limit(1);
+                
+                if (error || !data || data.length === 0) {
+                    return [];
+                }
+                
+                return Object.keys(data[0]);
+            } catch (err) {
+                return [];
+            }
+        }
+
+        async function verifyAllTables() {
+            const resultsDiv = document.getElementById('results');
+            const tableResultsDiv = document.getElementById('tableResults');
+            const verifyBtn = document.getElementById('verifyBtn');
+            
+            resultsDiv.innerHTML = '';
+            tableResultsDiv.innerHTML = '';
+            verifyBtn.disabled = true;
+            
+            document.getElementById('tableSection').style.display = 'block';
+            
+            const tableNames = Object.keys(CAFE_TABLES);
+            let completed = 0;
+            
+            addResult('🔍 Starting café database verification...', 'info');
+            updateProgress(0, 'Initializing verification...');
+            
+            // Create results table
+            let tableHTML = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Table Name</th>
+                            <th>Status</th>
+                            <th>Description</th>
+                            <th>Required</th>
+                            <th>Columns Found</th>
+                            <th>Missing Columns</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            
+            verificationResults = {};
+            
+            for (const tableName of tableNames) {
+                const tableInfo = CAFE_TABLES[tableName];
+                updateProgress((completed / tableNames.length) * 100, `Checking ${tableName}...`);
+                
+                const result = await checkTableExists(tableName);
+                const columns = result.exists ? await getTableColumns(tableName) : [];
+                
+                const missingColumns = tableInfo.keyColumns.filter(col => !columns.includes(col));
+                const hasAllColumns = missingColumns.length === 0;
+                
+                verificationResults[tableName] = {
+                    exists: result.exists,
+                    required: tableInfo.required,
+                    description: tableInfo.description,
+                    columns: columns,
+                    missingColumns: missingColumns,
+                    hasAllColumns: hasAllColumns,
+                    error: result.error
+                };
+                
+                let statusClass = 'error';
+                let statusText = '❌ Missing';
+                
+                if (result.exists) {
+                    if (hasAllColumns) {
+                        statusClass = 'success';
+                        statusText = '✅ Complete';
+                    } else {
+                        statusClass = 'warning';
+                        statusText = '⚠️ Incomplete';
+                    }
+                } else if (!tableInfo.required) {
+                    statusClass = 'info';
+                    statusText = '➖ Optional';
+                }
+                
+                tableHTML += `
+                    <tr>
+                        <td><strong>${tableName}</strong></td>
+                        <td><span class="status ${statusClass}">${statusText}</span></td>
+                        <td>${tableInfo.description}</td>
+                        <td>${tableInfo.required ? '✅ Yes' : '➖ No'}</td>
+                        <td>${columns.length > 0 ? columns.join(', ') : 'None'}</td>
+                        <td>${missingColumns.length > 0 ? missingColumns.join(', ') : 'None'}</td>
+                    </tr>
+                `;
+                
+                completed++;
+            }
+            
+            tableHTML += `
+                    </tbody>
+                </table>
+            `;
+            
+            tableResultsDiv.innerHTML = tableHTML;
+            
+            // Summary
+            const totalTables = tableNames.length;
+            const existingTables = Object.values(verificationResults).filter(r => r.exists).length;
+            const requiredTables = Object.values(verificationResults).filter(r => r.required).length;
+            const existingRequiredTables = Object.values(verificationResults).filter(r => r.required && r.exists).length;
+            const completeTables = Object.values(verificationResults).filter(r => r.exists && r.hasAllColumns).length;
+            
+            updateProgress(100, 'Verification complete!');
+            
+            if (existingRequiredTables === requiredTables && completeTables >= existingRequiredTables) {
+                addResult(`🎉 All ${requiredTables} required tables exist and are complete! (${existingTables}/${totalTables} total tables found)`, 'success');
+                document.getElementById('testBtn').disabled = false;
+            } else {
+                addResult(`⚠️ Missing or incomplete tables found. Required: ${existingRequiredTables}/${requiredTables}, Complete: ${completeTables}/${existingTables}`, 'warning');
+            }
+            
+            addResult(`📊 Summary: ${existingTables}/${totalTables} tables exist, ${completeTables} are complete`, 'info');
+            
+            verifyBtn.disabled = false;
+            document.getElementById('exportBtn').disabled = false;
+        }
+
+        async function testTableOperations() {
+            const operationResultsDiv = document.getElementById('operationResults');
+            operationResultsDiv.innerHTML = '';
+            document.getElementById('operationsSection').style.display = 'block';
+            
+            addResult('🧪 Testing table operations...', 'info', 'operationResults');
+            
+            const tests = [
+                {
+                    name: 'Location Query Test',
+                    test: async () => {
+                        const { data, error } = await supabaseClient
+                            .from('cafe_locations')
+                            .select('*')
+                            .limit(5);
+                        return { success: !error, data: data, error: error?.message };
+                    }
+                },
+                {
+                    name: 'Category Query Test',
+                    test: async () => {
+                        const { data, error } = await supabaseClient
+                            .from('cafe_categories')
+                            .select('*')
+                            .eq('is_active', true)
+                            .limit(5);
+                        return { success: !error, data: data, error: error?.message };
+                    }
+                },
+                {
+                    name: 'Menu Items Query Test',
+                    test: async () => {
+                        const { data, error } = await supabaseClient
+                            .from('cafe_items')
+                            .select('id, name, description')
+                            .eq('is_active', true)
+                            .limit(5);
+                        return { success: !error, data: data, error: error?.message };
+                    }
+                },
+                {
+                    name: 'Complex Join Test (Items with Categories)',
+                    test: async () => {
+                        const { data, error } = await supabaseClient
+                            .from('cafe_items')
+                            .select(`
+                                id, name,
+                                cafe_item_category_map(
+                                    cafe_categories(name)
+                                )
+                            `)
+                            .limit(3);
+                        return { success: !error, data: data, error: error?.message };
+                    }
+                },
+                {
+                    name: 'Orders Query Test',
+                    test: async () => {
+                        const { data, error } = await supabaseClient
+                            .from('cafe_orders')
+                            .select('order_number, status, total_cents')
+                            .limit(5);
+                        return { success: !error, data: data, error: error?.message };
+                    }
+                }
+            ];
+
+            for (const test of tests) {
+                try {
+                    const result = await test.test();
+                    if (result.success) {
+                        addResult(`✅ ${test.name}: Passed (${result.data?.length || 0} records)`, 'success', 'operationResults');
+                    } else {
+                        addResult(`❌ ${test.name}: Failed - ${result.error}`, 'error', 'operationResults');
+                    }
+                } catch (err) {
+                    addResult(`❌ ${test.name}: Exception - ${err.message}`, 'error', 'operationResults');
+                }
+            }
+        }
+
+        function generateDeploymentSQL() {
+            const sqlDiv = document.getElementById('sqlScripts');
+            const sqlSection = document.getElementById('sqlSection');
+            
+            sqlDiv.innerHTML = '';
+            sqlSection.style.display = 'block';
+            
+            // Generate SQL for missing tables
+            const missingTables = Object.entries(verificationResults).filter(([name, info]) => !info.exists);
+            const incompleteTables = Object.entries(verificationResults).filter(([name, info]) => info.exists && !info.hasAllColumns);
+            
+            if (missingTables.length === 0 && incompleteTables.length === 0) {
+                sqlDiv.innerHTML = '<div class="status success">🎉 All tables are properly deployed! No SQL fixes needed.</div>';
+                return;
+            }
+            
+            let sqlContent = `-- Café Database Deployment SQL
+-- Generated: ${new Date().toLocaleString()}
+-- 
+-- This script will create missing tables and add missing columns
+-- Run this in your Supabase SQL Editor
+
+`;
+
+            if (missingTables.length > 0) {
+                sqlContent += `-- ==========================================
+-- MISSING TABLES (${missingTables.length})
+-- ==========================================
+
+`;
+                
+                missingTables.forEach(([tableName, info]) => {
+                    if (info.required) {
+                        sqlContent += `-- Create ${tableName} (REQUIRED)
+-- ${info.description}
+-- TODO: Add full CREATE TABLE statement for ${tableName}
+-- Columns needed: ${CAFE_TABLES[tableName].keyColumns.join(', ')}
+
+`;
+                    }
+                });
+            }
+
+            if (incompleteTables.length > 0) {
+                sqlContent += `-- ==========================================
+-- INCOMPLETE TABLES (${incompleteTables.length})
+-- ==========================================
+
+`;
+                
+                incompleteTables.forEach(([tableName, info]) => {
+                    sqlContent += `-- Fix ${tableName}
+-- Missing columns: ${info.missingColumns.join(', ')}
+`;
+                    info.missingColumns.forEach(col => {
+                        sqlContent += `ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS ${col} TEXT; -- Adjust data type as needed
+`;
+                    });
+                    sqlContent += '\n';
+                });
+            }
+
+            // Add the complete schema SQL
+            sqlContent += `-- ==========================================
+-- COMPLETE CAFÉ SCHEMA (for reference)
+-- ==========================================
+
+-- Run the complete schema from: /sql/cafe-system-schema.sql
+-- This includes all tables, indexes, triggers, and sample data
+
+`;
+
+            const sqlElement = document.createElement('div');
+            sqlElement.className = 'sql-script';
+            sqlElement.textContent = sqlContent;
+            sqlDiv.appendChild(sqlElement);
+            
+            addResult('📋 Deployment SQL generated! Copy and run in Supabase SQL Editor.', 'info');
+        }
+
+        function exportResults() {
+            const timestamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+            const filename = `cafe-database-verification-${timestamp}.json`;
+            
+            const exportData = {
+                timestamp: new Date().toISOString(),
+                summary: {
+                    totalTables: Object.keys(CAFE_TABLES).length,
+                    existingTables: Object.values(verificationResults).filter(r => r.exists).length,
+                    requiredTables: Object.values(verificationResults).filter(r => r.required).length,
+                    completeTables: Object.values(verificationResults).filter(r => r.exists && r.hasAllColumns).length
+                },
+                tables: verificationResults
+            };
+            
+            const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            addResult(`💾 Results exported to ${filename}`, 'success');
+        }
+    </script>
+</body>
+</html>

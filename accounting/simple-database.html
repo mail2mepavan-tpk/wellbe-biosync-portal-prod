@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Accounting Database</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .header {
+            background: #28a745;
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .controls {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .controls input, .controls select {
+            padding: 8px;
+            margin: 0 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .controls button {
+            padding: 8px 15px;
+            margin: 0 5px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            background: #007bff;
+            color: white;
+        }
+        .controls button:hover {
+            background: #0056b3;
+        }
+        .export-btn {
+            background: #28a745;
+        }
+        .export-btn:hover {
+            background: #218838;
+        }
+        .stats {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            display: flex;
+            gap: 30px;
+            flex-wrap: wrap;
+        }
+        .stat-item {
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #28a745;
+        }
+        .stat-label {
+            font-size: 14px;
+            color: #666;
+        }
+        table {
+            width: 100%;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        th {
+            background: #f8f9fa;
+            padding: 12px;
+            text-align: left;
+            font-weight: bold;
+            cursor: pointer;
+            user-select: none;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        th:hover {
+            background: #e9ecef;
+        }
+        th.sorted-asc::after {
+            content: " ▲";
+        }
+        th.sorted-desc::after {
+            content: " ▼";
+        }
+        td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #dee2e6;
+        }
+        tr:hover {
+            background: #f8f9fa;
+        }
+        .number {
+            text-align: right;
+        }
+        .highlight-new {
+            background: #d4edda;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        .filter-info {
+            margin-top: 10px;
+            font-size: 14px;
+            color: #666;
+        }
+        .search-box {
+            width: 300px;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .hidden {
+            display: none;
+        }
+        .report-section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+        }
+        .summary-card {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        .summary-card h4 {
+            margin: 0 0 10px 0;
+            color: #495057;
+        }
+        @media print {
+            .controls, .header button {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Simple Accounting Database</h1>
+        <div>
+            <button onclick="exportToCSV()" class="export-btn">Export to Excel (CSV)</button>
+            <button onclick="window.print()" style="background: #6c757d;">Print</button>
+        </div>
+    </div>
+
+    <div class="controls">
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+            <label>From:</label>
+            <input type="date" id="startDate" onchange="loadData()">
+            
+            <label>To:</label>
+            <input type="date" id="endDate" onchange="loadData()">
+            
+            <label>Location:</label>
+            <select id="location" onchange="loadData()">
+                <option value="">All Locations</option>
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+            
+            <label>Search:</label>
+            <input type="text" id="searchBox" class="search-box" placeholder="Search patients, services, practitioners..." onkeyup="filterTable()">
+            
+            <button onclick="resetFilters()">Reset</button>
+        </div>
+        <div class="filter-info" id="filterInfo"></div>
+    </div>
+
+    <div class="stats" id="stats">
+        <div class="stat-item">
+            <div class="stat-value" id="totalRevenue">$0</div>
+            <div class="stat-label">Total Revenue</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-value" id="totalPatients">0</div>
+            <div class="stat-label">Total Patients</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-value" id="totalServices">0</div>
+            <div class="stat-label">Total Services</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-value" id="avgPerPatient">$0</div>
+            <div class="stat-label">Avg per Patient</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-value" id="dateRange">-</div>
+            <div class="stat-label">Date Range</div>
+        </div>
+    </div>
+
+    <div id="summarySection" class="report-section" style="display: none;">
+        <h2>Summary Reports</h2>
+        <div class="summary-grid">
+            <div class="summary-card">
+                <h4>Practitioner Summary</h4>
+                <div id="practitionerSummary"></div>
+            </div>
+            <div class="summary-card">
+                <h4>Service Summary</h4>
+                <div id="serviceSummary"></div>
+            </div>
+            <div class="summary-card">
+                <h4>Daily Revenue</h4>
+                <div id="dailySummary"></div>
+            </div>
+        </div>
+    </div>
+
+    <table id="dataTable">
+        <thead>
+            <tr>
+                <th onclick="sortTable(0)">Date</th>
+                <th onclick="sortTable(1)">Location</th>
+                <th onclick="sortTable(2)">Patient Name</th>
+                <th onclick="sortTable(3)">Phone</th>
+                <th onclick="sortTable(4)">New Patient</th>
+                <th onclick="sortTable(5)">Check-in Time</th>
+                <th onclick="sortTable(6)">Service</th>
+                <th onclick="sortTable(7)">Practitioner</th>
+                <th onclick="sortTable(8)">Payment Method</th>
+                <th onclick="sortTable(9)" class="number">Amount</th>
+                <th onclick="sortTable(10)" class="number">Tip</th>
+                <th onclick="sortTable(11)" class="number">Total</th>
+            </tr>
+        </thead>
+        <tbody id="tableBody">
+            <tr><td colspan="12" class="loading">Loading data...</td></tr>
+        </tbody>
+    </table>
+
+    <script>
+        // Supabase configuration
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        let allData = [];
+        let currentSort = { column: 0, ascending: false }; // Default sort by date descending
+
+        // Initialize dates
+        window.addEventListener('DOMContentLoaded', () => {
+            const endDate = new Date();
+            const startDate = new Date();
+            startDate.setDate(startDate.getDate() - 30);
+            
+            document.getElementById('startDate').value = startDate.toISOString().split('T')[0];
+            document.getElementById('endDate').value = endDate.toISOString().split('T')[0];
+            
+            loadData();
+        });
+
+        async function loadData() {
+            const tbody = document.getElementById('tableBody');
+            tbody.innerHTML = '<tr><td colspan="12" class="loading">Loading data...</td></tr>';
+            
+            const startDate = document.getElementById('startDate').value;
+            const endDate = document.getElementById('endDate').value;
+            const location = document.getElementById('location').value;
+            
+            try {
+                // First, try to load from Supabase
+                let hasSupabaseData = false;
+                
+                // Get service entries with patient and daily entry info
+                let query = supabase
+                    .from('accounting_service_entries')
+                    .select(`
+                        *,
+                        patient_entry:accounting_patient_entries!inner(
+                            patient_name,
+                            patient_phone,
+                            check_in_time,
+                            is_new_patient,
+                            location_name,
+                            entry_date
+                        )
+                    `)
+                    .gte('entry_date', startDate)
+                    .lte('entry_date', endDate);
+                
+                if (location) {
+                    query = query.eq('patient_entry.location_name', location);
+                }
+                
+                const { data: serviceData, error } = await query;
+                
+                if (!error && serviceData && serviceData.length > 0) {
+                    hasSupabaseData = true;
+                    allData = serviceData.map(service => ({
+                        date: service.patient_entry.entry_date,
+                        location: service.patient_entry.location_name,
+                        patientName: service.patient_entry.patient_name,
+                        phone: service.patient_entry.patient_phone,
+                        newPatient: service.patient_entry.is_new_patient ? 'NEW' : 'Returning',
+                        checkInTime: formatTime(service.patient_entry.check_in_time),
+                        service: service.service_name,
+                        practitioner: service.practitioner_name || service.practitioner_id || 'Unassigned',
+                        paymentMethod: service.payment_method || 'Not specified',
+                        amount: parseFloat(service.service_amount) || 0,
+                        tip: parseFloat(service.tip_amount) || 0,
+                        total: (parseFloat(service.service_amount) || 0) + (parseFloat(service.tip_amount) || 0)
+                    }));
+                }
+                
+                // If no Supabase data, try localStorage
+                if (!hasSupabaseData) {
+                    console.log('No Supabase data found, checking localStorage...');
+                    loadFromLocalStorage(startDate, endDate, location);
+                }
+                
+                // Display the data
+                displayData();
+                updateStats();
+                
+            } catch (error) {
+                console.error('Error loading data:', error);
+                tbody.innerHTML = '<tr><td colspan="12" class="loading">Error loading data. Trying localStorage...</td></tr>';
+                loadFromLocalStorage(startDate, endDate, location);
+            }
+        }
+
+        function loadFromLocalStorage(startDate, endDate, locationFilter) {
+            allData = [];
+            
+            // Get all accounting_final keys
+            const accountingKeys = Object.keys(localStorage)
+                .filter(key => key.startsWith('accounting_final_'))
+                .filter(key => {
+                    const date = key.replace('accounting_final_', '');
+                    return date >= startDate && date <= endDate;
+                });
+            
+            accountingKeys.forEach(key => {
+                try {
+                    const data = JSON.parse(localStorage.getItem(key));
+                    if (locationFilter && data.location_name !== locationFilter) return;
+                    
+                    data.checkins.forEach(checkin => {
+                        checkin.services.forEach(service => {
+                            allData.push({
+                                date: data.date,
+                                location: data.location_name || 'Unknown',
+                                patientName: checkin.patient_name,
+                                phone: checkin.phone || '',
+                                newPatient: checkin.is_new_patient ? 'NEW' : 'Returning',
+                                checkInTime: formatTime(checkin.check_in_time),
+                                service: service,
+                                practitioner: checkin.practitioner_assignments?.[service] || 'Unassigned',
+                                paymentMethod: checkin.service_payments?.[service] || checkin.payment_method || 'Not specified',
+                                amount: checkin.service_amounts?.[service] || 0,
+                                tip: checkin.service_tips?.[service] || 0,
+                                total: (checkin.service_amounts?.[service] || 0) + (checkin.service_tips?.[service] || 0)
+                            });
+                        });
+                    });
+                } catch (e) {
+                    console.error('Error parsing localStorage data:', e);
+                }
+            });
+            
+            displayData();
+            updateStats();
+        }
+
+        function formatTime(time) {
+            if (!time) return '';
+            if (time.includes(':') && time.length <= 5) return time;
+            try {
+                const date = new Date(time);
+                return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+            } catch (e) {
+                return time;
+            }
+        }
+
+        function displayData() {
+            const tbody = document.getElementById('tableBody');
+            const searchTerm = document.getElementById('searchBox').value.toLowerCase();
+            
+            // Filter data
+            let filteredData = allData;
+            if (searchTerm) {
+                filteredData = allData.filter(row => 
+                    Object.values(row).some(val => 
+                        String(val).toLowerCase().includes(searchTerm)
+                    )
+                );
+            }
+            
+            // Sort data
+            filteredData.sort((a, b) => {
+                const keys = ['date', 'location', 'patientName', 'phone', 'newPatient', 
+                             'checkInTime', 'service', 'practitioner', 'paymentMethod', 
+                             'amount', 'tip', 'total'];
+                const aVal = a[keys[currentSort.column]];
+                const bVal = b[keys[currentSort.column]];
+                
+                if (typeof aVal === 'number' && typeof bVal === 'number') {
+                    return currentSort.ascending ? aVal - bVal : bVal - aVal;
+                }
+                
+                const comparison = String(aVal).localeCompare(String(bVal));
+                return currentSort.ascending ? comparison : -comparison;
+            });
+            
+            // Display
+            if (filteredData.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="12" class="loading">No data found for selected filters</td></tr>';
+                return;
+            }
+            
+            tbody.innerHTML = filteredData.map(row => `
+                <tr class="${row.newPatient === 'NEW' ? 'highlight-new' : ''}">
+                    <td>${row.date}</td>
+                    <td>${row.location}</td>
+                    <td>${row.patientName}</td>
+                    <td>${row.phone}</td>
+                    <td>${row.newPatient}</td>
+                    <td>${row.checkInTime}</td>
+                    <td>${row.service}</td>
+                    <td>${row.practitioner}</td>
+                    <td>${row.paymentMethod}</td>
+                    <td class="number">$${row.amount.toFixed(2)}</td>
+                    <td class="number">$${row.tip.toFixed(2)}</td>
+                    <td class="number"><strong>$${row.total.toFixed(2)}</strong></td>
+                </tr>
+            `).join('');
+            
+            // Update filter info
+            document.getElementById('filterInfo').textContent = 
+                `Showing ${filteredData.length} of ${allData.length} records`;
+        }
+
+        function updateStats() {
+            const filteredData = getFilteredData();
+            
+            const totalRevenue = filteredData.reduce((sum, row) => sum + row.total, 0);
+            const uniquePatients = new Set(filteredData.map(row => row.patientName)).size;
+            const totalServices = filteredData.length;
+            const avgPerPatient = uniquePatients > 0 ? totalRevenue / uniquePatients : 0;
+            
+            document.getElementById('totalRevenue').textContent = '$' + totalRevenue.toFixed(2);
+            document.getElementById('totalPatients').textContent = uniquePatients;
+            document.getElementById('totalServices').textContent = totalServices;
+            document.getElementById('avgPerPatient').textContent = '$' + avgPerPatient.toFixed(2);
+            
+            // Date range
+            const startDate = document.getElementById('startDate').value;
+            const endDate = document.getElementById('endDate').value;
+            document.getElementById('dateRange').textContent = `${formatDateShort(startDate)} - ${formatDateShort(endDate)}`;
+            
+            // Generate summaries
+            generateSummaries(filteredData);
+        }
+
+        function generateSummaries(data) {
+            if (data.length === 0) {
+                document.getElementById('summarySection').style.display = 'none';
+                return;
+            }
+            
+            document.getElementById('summarySection').style.display = 'block';
+            
+            // Practitioner Summary
+            const practitionerData = {};
+            data.forEach(row => {
+                if (!practitionerData[row.practitioner]) {
+                    practitionerData[row.practitioner] = {
+                        revenue: 0,
+                        tips: 0,
+                        services: 0,
+                        patients: new Set()
+                    };
+                }
+                practitionerData[row.practitioner].revenue += row.amount;
+                practitionerData[row.practitioner].tips += row.tip;
+                practitionerData[row.practitioner].services++;
+                practitionerData[row.practitioner].patients.add(row.patientName);
+            });
+            
+            let practHTML = '<table style="width:100%; font-size:14px;">';
+            practHTML += '<tr><th style="text-align:left">Practitioner</th><th>Patients</th><th>Services</th><th>Revenue</th></tr>';
+            Object.entries(practitionerData)
+                .sort((a, b) => b[1].revenue + b[1].tips - a[1].revenue - a[1].tips)
+                .forEach(([name, data]) => {
+                    practHTML += `<tr>
+                        <td>${name}</td>
+                        <td style="text-align:center">${data.patients.size}</td>
+                        <td style="text-align:center">${data.services}</td>
+                        <td style="text-align:right">$${(data.revenue + data.tips).toFixed(2)}</td>
+                    </tr>`;
+                });
+            practHTML += '</table>';
+            document.getElementById('practitionerSummary').innerHTML = practHTML;
+            
+            // Service Summary
+            const serviceData = {};
+            data.forEach(row => {
+                if (!serviceData[row.service]) {
+                    serviceData[row.service] = {
+                        count: 0,
+                        revenue: 0,
+                        tips: 0
+                    };
+                }
+                serviceData[row.service].count++;
+                serviceData[row.service].revenue += row.amount;
+                serviceData[row.service].tips += row.tip;
+            });
+            
+            let serviceHTML = '<table style="width:100%; font-size:14px;">';
+            serviceHTML += '<tr><th style="text-align:left">Service</th><th>Count</th><th>Total</th></tr>';
+            Object.entries(serviceData)
+                .sort((a, b) => b[1].count - a[1].count)
+                .slice(0, 10) // Top 10 services
+                .forEach(([name, data]) => {
+                    serviceHTML += `<tr>
+                        <td>${name}</td>
+                        <td style="text-align:center">${data.count}</td>
+                        <td style="text-align:right">$${(data.revenue + data.tips).toFixed(2)}</td>
+                    </tr>`;
+                });
+            serviceHTML += '</table>';
+            document.getElementById('serviceSummary').innerHTML = serviceHTML;
+            
+            // Daily Summary (last 7 days)
+            const dailyData = {};
+            data.forEach(row => {
+                if (!dailyData[row.date]) {
+                    dailyData[row.date] = {
+                        revenue: 0,
+                        patients: new Set(),
+                        services: 0
+                    };
+                }
+                dailyData[row.date].revenue += row.total;
+                dailyData[row.date].patients.add(row.patientName);
+                dailyData[row.date].services++;
+            });
+            
+            let dailyHTML = '<table style="width:100%; font-size:14px;">';
+            dailyHTML += '<tr><th style="text-align:left">Date</th><th>Patients</th><th>Revenue</th></tr>';
+            Object.entries(dailyData)
+                .sort((a, b) => b[0].localeCompare(a[0]))
+                .slice(0, 7) // Last 7 days
+                .forEach(([date, data]) => {
+                    dailyHTML += `<tr>
+                        <td>${formatDateShort(date)}</td>
+                        <td style="text-align:center">${data.patients.size}</td>
+                        <td style="text-align:right">$${data.revenue.toFixed(2)}</td>
+                    </tr>`;
+                });
+            dailyHTML += '</table>';
+            document.getElementById('dailySummary').innerHTML = dailyHTML;
+        }
+
+        function formatDateShort(dateStr) {
+            const date = new Date(dateStr);
+            return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+
+        function getFilteredData() {
+            const searchTerm = document.getElementById('searchBox').value.toLowerCase();
+            if (!searchTerm) return allData;
+            
+            return allData.filter(row => 
+                Object.values(row).some(val => 
+                    String(val).toLowerCase().includes(searchTerm)
+                )
+            );
+        }
+
+        function sortTable(columnIndex) {
+            // Update sort indicator
+            document.querySelectorAll('th').forEach((th, index) => {
+                th.classList.remove('sorted-asc', 'sorted-desc');
+                if (index === columnIndex) {
+                    if (currentSort.column === columnIndex) {
+                        currentSort.ascending = !currentSort.ascending;
+                    } else {
+                        currentSort.ascending = true;
+                    }
+                    th.classList.add(currentSort.ascending ? 'sorted-asc' : 'sorted-desc');
+                }
+            });
+            
+            currentSort.column = columnIndex;
+            displayData();
+        }
+
+        function filterTable() {
+            displayData();
+            updateStats();
+        }
+
+        function resetFilters() {
+            document.getElementById('searchBox').value = '';
+            document.getElementById('location').value = '';
+            
+            const endDate = new Date();
+            const startDate = new Date();
+            startDate.setDate(startDate.getDate() - 30);
+            
+            document.getElementById('startDate').value = startDate.toISOString().split('T')[0];
+            document.getElementById('endDate').value = endDate.toISOString().split('T')[0];
+            
+            loadData();
+        }
+
+        function exportToCSV() {
+            const data = getFilteredData();
+            if (data.length === 0) {
+                alert('No data to export');
+                return;
+            }
+            
+            // Create CSV content
+            const headers = ['Date', 'Location', 'Patient Name', 'Phone', 'New Patient', 
+                           'Check-in Time', 'Service', 'Practitioner', 'Payment Method', 
+                           'Amount', 'Tip', 'Total'];
+            
+            let csv = headers.join(',') + '\n';
+            
+            data.forEach(row => {
+                const values = [
+                    row.date,
+                    row.location,
+                    `"${row.patientName}"`,
+                    row.phone,
+                    row.newPatient,
+                    row.checkInTime,
+                    `"${row.service}"`,
+                    `"${row.practitioner}"`,
+                    row.paymentMethod,
+                    row.amount.toFixed(2),
+                    row.tip.toFixed(2),
+                    row.total.toFixed(2)
+                ];
+                csv += values.join(',') + '\n';
+            });
+            
+            // Add summary at bottom
+            const totalRevenue = data.reduce((sum, row) => sum + row.total, 0);
+            const uniquePatients = new Set(data.map(row => row.patientName)).size;
+            csv += '\n\nSummary\n';
+            csv += `Total Revenue,$${totalRevenue.toFixed(2)}\n`;
+            csv += `Total Patients,${uniquePatients}\n`;
+            csv += `Total Services,${data.length}\n`;
+            csv += `Average per Patient,$${(totalRevenue / uniquePatients).toFixed(2)}\n`;
+            
+            // Download
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            
+            const startDate = document.getElementById('startDate').value;
+            const endDate = document.getElementById('endDate').value;
+            a.download = `accounting_data_${startDate}_to_${endDate}.csv`;
+            
+            a.click();
+            window.URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>

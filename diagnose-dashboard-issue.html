@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Dashboard Issue</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 11px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+            font-size: 14px;
+        }
+        th {
+            background: #007bff;
+            color: white;
+        }
+        .highlight {
+            background: yellow;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Diagnose Dashboard Display Issue</h1>
+        
+        <div class="section">
+            <h2>Current Settings</h2>
+            <div id="settings"></div>
+        </div>
+        
+        <div class="section">
+            <h2>localStorage Data</h2>
+            <button onclick="checkLocalStorage()">Check localStorage</button>
+            <div id="localStorage"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Test Dashboard Query</h2>
+            <button onclick="testDashboardQuery()">Test How Dashboard Filters Data</button>
+            <div id="queryTest"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Fix Actions</h2>
+            <button onclick="forceRefresh()">Force Refresh Dashboard</button>
+            <button onclick="clearAndReload()">Clear Cache and Reload</button>
+            <button onclick="fixDateFormat()">Fix Date Format Issues</button>
+            <div id="fixResult"></div>
+        </div>
+    </div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        const todayLocal = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD format
+        
+        // Check settings
+        function checkSettings() {
+            const settings = {
+                'Today (ISO)': today,
+                'Today (Local)': todayLocal,
+                'Dashboard Location': localStorage.getItem('dashboardLocation') || 'NOT SET',
+                'Selected Location': localStorage.getItem('selectedLocation') || 'NOT SET',
+                'Selected Location Name': localStorage.getItem('selectedLocationName') || 'NOT SET',
+                'Cloud Sync Disabled': localStorage.getItem('DISABLE_CLOUD_SYNC') || 'false',
+                'Browser Time Zone': Intl.DateTimeFormat().resolvedOptions().timeZone
+            };
+            
+            let html = '<table>';
+            Object.entries(settings).forEach(([key, value]) => {
+                const isLocation = key.includes('Location') && value === 'Birmingham';
+                html += `<tr>
+                    <td><strong>${key}:</strong></td>
+                    <td class="${isLocation ? 'highlight' : ''}">${value}</td>
+                </tr>`;
+            });
+            html += '</table>';
+            
+            document.getElementById('settings').innerHTML = html;
+        }
+        
+        // Check localStorage
+        function checkLocalStorage() {
+            const resultDiv = document.getElementById('localStorage');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => 
+                c.dateIn === today || c.date_in === today || 
+                c.dateIn === todayLocal || c.date_in === todayLocal
+            );
+            
+            let html = `<p>Total check-ins in localStorage: <strong>${allCheckins.length}</strong></p>`;
+            html += `<p>Today's check-ins (all locations): <strong>${todayCheckins.length}</strong></p>`;
+            
+            // Group by location
+            const byLocation = {};
+            todayCheckins.forEach(c => {
+                const loc = c.location || 'NO_LOCATION';
+                if (!byLocation[loc]) byLocation[loc] = [];
+                byLocation[loc].push(c);
+            });
+            
+            // Show Birmingham specifically
+            const birmingham = byLocation['Birmingham'] || [];
+            html += `<p class="${birmingham.length > 0 ? 'success' : 'error'}">Birmingham check-ins: <strong>${birmingham.length}</strong></p>`;
+            
+            if (birmingham.length > 0) {
+                html += '<h3>Birmingham Patients:</h3>';
+                html += '<table>';
+                html += '<tr><th>Time</th><th>Name</th><th>Status</th><th>Date Fields</th></tr>';
+                birmingham.forEach(c => {
+                    html += `<tr>
+                        <td>${c.timeIn || c.check_in_time || 'NO TIME'}</td>
+                        <td>${c.name || c.patient_name || 'NO NAME'}</td>
+                        <td>${c.status}</td>
+                        <td>dateIn: ${c.dateIn}<br>date_in: ${c.date_in}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+            }
+            
+            // Show other locations
+            Object.entries(byLocation).forEach(([loc, patients]) => {
+                if (loc !== 'Birmingham' && patients.length > 0) {
+                    html += `<p>${loc}: ${patients.length} patients</p>`;
+                }
+            });
+            
+            resultDiv.innerHTML = html;
+        }
+        
+        // Test dashboard query
+        function testDashboardQuery() {
+            const resultDiv = document.getElementById('queryTest');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const selectedLocation = localStorage.getItem('selectedLocation') || 'Birmingham';
+            
+            resultDiv.innerHTML = '<h3>Testing Dashboard Filter Logic:</h3>';
+            
+            // Test different date formats
+            const dateTests = [
+                { label: 'ISO format (YYYY-MM-DD)', value: today },
+                { label: 'Local format', value: todayLocal },
+                { label: 'Yesterday', value: new Date(Date.now() - 86400000).toISOString().split('T')[0] }
+            ];
+            
+            let html = '<table>';
+            html += '<tr><th>Date Test</th><th>Location</th><th>dateIn Match</th><th>date_in Match</th><th>Total</th></tr>';
+            
+            dateTests.forEach(test => {
+                const dateInMatch = allCheckins.filter(c => c.dateIn === test.value && c.location === selectedLocation);
+                const date_inMatch = allCheckins.filter(c => c.date_in === test.value && c.location === selectedLocation);
+                const combined = allCheckins.filter(c => 
+                    (c.dateIn === test.value || c.date_in === test.value) && 
+                    c.location === selectedLocation
+                );
+                
+                html += `<tr>
+                    <td>${test.label}<br><small>${test.value}</small></td>
+                    <td>${selectedLocation}</td>
+                    <td>${dateInMatch.length}</td>
+                    <td>${date_inMatch.length}</td>
+                    <td class="${combined.length > 0 ? 'success' : 'error'}">${combined.length}</td>
+                </tr>`;
+            });
+            
+            html += '</table>';
+            
+            // Show sample data
+            if (allCheckins.length > 0) {
+                html += '<h4>Sample Check-in Data Structure:</h4>';
+                const sample = allCheckins[0];
+                html += `<pre>${JSON.stringify(sample, null, 2)}</pre>`;
+            }
+            
+            resultDiv.innerHTML = html;
+        }
+        
+        // Force refresh
+        function forceRefresh() {
+            const resultDiv = document.getElementById('fixResult');
+            
+            // Trigger storage event
+            const tempKey = 'force_refresh_' + Date.now();
+            localStorage.setItem(tempKey, 'refresh');
+            localStorage.removeItem(tempKey);
+            
+            resultDiv.innerHTML = '<p class="success">✅ Triggered refresh event</p>';
+            
+            // Open dashboard
+            setTimeout(() => {
+                window.open('front-desk-dashboard.html', '_blank');
+            }, 500);
+        }
+        
+        // Clear cache and reload
+        function clearAndReload() {
+            const resultDiv = document.getElementById('fixResult');
+            
+            // Set Birmingham location
+            localStorage.setItem('dashboardLocation', 'Birmingham');
+            localStorage.setItem('selectedLocation', 'Birmingham');
+            localStorage.setItem('selectedLocationName', 'Birmingham');
+            
+            resultDiv.innerHTML = '<p class="success">✅ Set location to Birmingham</p>';
+            
+            // Clear any cached data
+            const keys = Object.keys(localStorage);
+            keys.forEach(key => {
+                if (key.includes('cache') || key.includes('temp')) {
+                    localStorage.removeItem(key);
+                }
+            });
+            
+            window.open('front-desk-dashboard.html', '_blank');
+        }
+        
+        // Fix date format
+        function fixDateFormat() {
+            const resultDiv = document.getElementById('fixResult');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            let fixedCount = 0;
+            
+            allCheckins.forEach(checkin => {
+                // Ensure both date formats exist
+                if (!checkin.dateIn && checkin.date_in) {
+                    checkin.dateIn = checkin.date_in;
+                    fixedCount++;
+                } else if (checkin.dateIn && !checkin.date_in) {
+                    checkin.date_in = checkin.dateIn;
+                    fixedCount++;
+                }
+                
+                // Ensure both name formats exist
+                if (!checkin.name && checkin.patient_name) {
+                    checkin.name = checkin.patient_name;
+                } else if (checkin.name && !checkin.patient_name) {
+                    checkin.patient_name = checkin.name;
+                }
+                
+                // Ensure both time formats exist
+                if (!checkin.timeIn && checkin.check_in_time) {
+                    checkin.timeIn = checkin.check_in_time;
+                } else if (checkin.timeIn && !checkin.check_in_time) {
+                    checkin.check_in_time = checkin.timeIn;
+                }
+            });
+            
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            resultDiv.innerHTML = `<p class="success">✅ Fixed ${fixedCount} date format issues</p>`;
+            
+            // Re-check
+            checkLocalStorage();
+        }
+        
+        // Run checks on load
+        checkSettings();
+        checkLocalStorage();
+    </script>
+</body>
+</html>

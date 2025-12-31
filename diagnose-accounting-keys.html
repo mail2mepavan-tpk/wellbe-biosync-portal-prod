@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Accounting Keys</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #007bff;
+        }
+        .key-check {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            background: #f8f9fa;
+        }
+        .exists {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .missing {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        .btn {
+            padding: 10px 20px;
+            margin: 5px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+        }
+        .btn:hover {
+            opacity: 0.9;
+        }
+        .btn-success {
+            background: #28a745;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Diagnose Accounting Keys</h1>
+        
+        <div id="diagnosis"></div>
+        
+        <h2>Quick Actions:</h2>
+        <button class="btn" onclick="copyExportToFinal()">Copy Export to Final</button>
+        <button class="btn btn-success" onclick="simulateExportClick()">Simulate Export Click</button>
+        <a href="/accounting/daily-entry.html" class="btn">Open Daily Entry</a>
+    </div>
+
+    <script>
+        function getToday() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+        
+        function diagnose() {
+            const today = getToday();
+            const diagDiv = document.getElementById('diagnosis');
+            let html = '<h2>Key Status for ' + today + ':</h2>';
+            
+            // Check all relevant keys
+            const keys = [
+                `accounting_export_${today}`,
+                `accounting_final_${today}`,
+                `accounting_archive_${today}`
+            ];
+            
+            keys.forEach(key => {
+                const data = localStorage.getItem(key);
+                html += '<div class="key-check">';
+                html += '<strong>' + key + ':</strong> ';
+                
+                if (data) {
+                    html += '<span class="exists">EXISTS</span> (' + data.length + ' chars)';
+                    try {
+                        const parsed = JSON.parse(data);
+                        html += '<br>Preview:';
+                        html += '<pre>' + JSON.stringify({
+                            date: parsed.date,
+                            location: parsed.location_name,
+                            checkins: parsed.checkins ? parsed.checkins.length : 'N/A',
+                            totalRevenue: parsed.totalRevenue,
+                            grandTotal: parsed.grandTotal
+                        }, null, 2) + '</pre>';
+                    } catch (e) {
+                        html += '<br>Error parsing: ' + e.message;
+                    }
+                } else {
+                    html += '<span class="missing">MISSING</span>';
+                }
+                
+                html += '</div>';
+            });
+            
+            // Check what Daily Entry is looking for
+            html += '<div class="key-check" style="background: #e7f5ff;">';
+            html += '<strong>Daily Entry expects to find data in:</strong> accounting_final_' + today;
+            html += '</div>';
+            
+            diagDiv.innerHTML = html;
+        }
+        
+        function copyExportToFinal() {
+            const today = getToday();
+            const exportKey = `accounting_export_${today}`;
+            const finalKey = `accounting_final_${today}`;
+            
+            const exportData = localStorage.getItem(exportKey);
+            if (!exportData) {
+                alert('No export data to copy!');
+                return;
+            }
+            
+            // Parse and enhance the data
+            try {
+                const data = JSON.parse(exportData);
+                
+                // Calculate totals
+                let totalRevenue = 0;
+                let totalTips = 0;
+                
+                if (data.checkins) {
+                    data.checkins.forEach(patient => {
+                        if (patient.services) {
+                            patient.services.forEach(service => {
+                                totalRevenue += parseFloat(service.price || 0);
+                                totalTips += parseFloat(service.tip || 0);
+                            });
+                        }
+                    });
+                }
+                
+                // Create final data
+                const finalData = {
+                    ...data,
+                    totalRevenue: totalRevenue,
+                    totalTips: totalTips,
+                    grandTotal: totalRevenue + totalTips,
+                    exportedBy: 'Diagnostic Tool',
+                    exportTime: new Date().toISOString()
+                };
+                
+                localStorage.setItem(finalKey, JSON.stringify(finalData));
+                
+                // Also create archive
+                localStorage.setItem(`accounting_archive_${today}`, JSON.stringify({
+                    ...finalData,
+                    archivedAt: new Date().toISOString()
+                }));
+                
+                alert('Copied export data to final key!');
+                diagnose();
+            } catch (e) {
+                alert('Error processing data: ' + e.message);
+            }
+        }
+        
+        function simulateExportClick() {
+            // This simulates what should happen when Export to Accounting is clicked
+            const today = getToday();
+            
+            // First, ensure we have export data
+            const exportData = localStorage.getItem(`accounting_export_${today}`);
+            if (!exportData) {
+                alert('No export data found! Go to Export Review first.');
+                return;
+            }
+            
+            // Run the export function
+            copyExportToFinal();
+            
+            // Open Daily Entry
+            window.open(`/accounting/daily-entry.html?date=${today}&location=Birmingham`, '_blank');
+        }
+        
+        // Run diagnosis on load
+        diagnose();
+    </script>
+</body>
+</html>

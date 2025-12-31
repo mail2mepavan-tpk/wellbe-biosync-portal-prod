@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Check Service Variations</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .service {
+            margin: 10px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .has-variations {
+            background: #e8f5e9;
+            border-color: #4caf50;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .variation {
+            margin: 5px 0 5px 20px;
+            padding: 5px 10px;
+            background: #fff3cd;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Check Service Variations Structure</h1>
+        
+        <button onclick="checkAllServices()">Check All Services</button>
+        <button onclick="checkBirminghamServices()">Check Birmingham Services Only</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function checkAllServices() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Loading...</p>';
+            
+            try {
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .order('name');
+                
+                if (error) throw error;
+                
+                displayServices(services, 'All Services');
+            } catch (error) {
+                results.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkBirminghamServices() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<p>Loading...</p>';
+            
+            try {
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .eq('location', 'birmingham')
+                    .order('name');
+                
+                if (error) throw error;
+                
+                displayServices(services, 'Birmingham Active Services');
+            } catch (error) {
+                results.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+            }
+        }
+        
+        function displayServices(services, title) {
+            const results = document.getElementById('results');
+            let html = `<h2>${title} (${services.length} total)</h2>`;
+            
+            // Check column structure
+            if (services.length > 0) {
+                const columns = Object.keys(services[0]);
+                html += '<h3>Table Columns:</h3>';
+                html += `<pre>${columns.join(', ')}</pre>`;
+            }
+            
+            // Group by those with variations
+            const withVariations = services.filter(s => s.variations && Array.isArray(s.variations) && s.variations.length > 0);
+            const withoutVariations = services.filter(s => !s.variations || !Array.isArray(s.variations) || s.variations.length === 0);
+            
+            html += `<h3>Services with Variations (${withVariations.length}):</h3>`;
+            withVariations.forEach(service => {
+                html += `<div class="service has-variations">
+                    <strong>${service.name}</strong> (ID: ${service.id})
+                    <br>Location: ${service.location}, Active: ${service.is_active}
+                    <br>Base Price: $${service.base_price || service.price || 0}
+                    <br>Duration: ${service.duration_minutes || service.duration || 0} min
+                    <div><strong>Variations:</strong></div>`;
+                
+                service.variations.forEach(v => {
+                    html += `<div class="variation">
+                        ${v.name} - $${v.price}
+                        ${v.duration ? `(${v.duration} min)` : ''}
+                    </div>`;
+                });
+                
+                if (service.add_ons) {
+                    html += '<div><strong>Add-ons field:</strong></div>';
+                    html += `<pre>${JSON.stringify(service.add_ons, null, 2)}</pre>`;
+                }
+                
+                html += '</div>';
+            });
+            
+            html += `<h3>Services without Variations (${withoutVariations.length}):</h3>`;
+            withoutVariations.slice(0, 10).forEach(service => {
+                html += `<div class="service">
+                    <strong>${service.name}</strong> (ID: ${service.id})
+                    <br>Location: ${service.location}, Active: ${service.is_active}
+                    <br>Price: $${service.base_price || service.price || 0}
+                    <br>Duration: ${service.duration_minutes || service.duration || 0} min
+                </div>`;
+            });
+            
+            if (withoutVariations.length > 10) {
+                html += `<p>... and ${withoutVariations.length - 10} more services without variations</p>`;
+            }
+            
+            // Show sample service structure
+            if (services.length > 0) {
+                html += '<h3>Sample Service Full Structure:</h3>';
+                const sampleService = withVariations[0] || services[0];
+                html += `<pre>${JSON.stringify(sampleService, null, 2)}</pre>`;
+            }
+            
+            results.innerHTML = html;
+        }
+        
+        // Auto-load on page load
+        window.onload = checkBirminghamServices;
+    </script>
+</body>
+</html>

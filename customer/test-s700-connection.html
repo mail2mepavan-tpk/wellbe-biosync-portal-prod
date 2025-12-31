@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>S700 Terminal Connection Test - Be Well</title>
+    <script src="https://js.stripe.com/v3/"></script>
+    <script src="https://js.stripe.com/terminal/v1/"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+        }
+        .test-section h2 {
+            margin-top: 0;
+            color: #667eea;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .location-selector {
+            margin: 20px 0;
+        }
+        select {
+            padding: 8px;
+            font-size: 16px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        #logs {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 15px;
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+        }
+        .log-entry {
+            margin: 5px 0;
+            padding: 5px;
+            border-bottom: 1px solid #e9ecef;
+        }
+        .log-time {
+            color: #6c757d;
+            font-weight: bold;
+        }
+        .log-error { color: #dc3545; }
+        .log-success { color: #28a745; }
+        .log-info { color: #007bff; }
+        .log-warning { color: #ffc107; }
+        .readers-list {
+            margin: 15px 0;
+        }
+        .reader-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: #f8f9fa;
+            border-radius: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .reader-info {
+            flex: 1;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 S700 Terminal Connection Test</h1>
+        
+        <div class="location-selector">
+            <label for="location">Select Location: </label>
+            <select id="location" onchange="updateLocation()">
+                <option value="Birmingham" selected>Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+        </div>
+
+        <div class="test-section">
+            <h2>1️⃣ Stripe SDK Status</h2>
+            <div id="sdkStatus" class="status info">Checking SDK status...</div>
+            <button onclick="checkSDKStatus()" id="checkSDKBtn">Refresh SDK Status</button>
+        </div>
+
+        <div class="test-section">
+            <h2>2️⃣ Terminal Configuration</h2>
+            <div id="configStatus" class="status info">Loading configuration...</div>
+            <div id="configDetails"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>3️⃣ Connection Token Test</h2>
+            <div id="tokenStatus" class="status info">Ready to test connection token...</div>
+            <button onclick="testConnectionToken()" id="tokenBtn">Test Connection Token</button>
+        </div>
+
+        <div class="test-section">
+            <h2>4️⃣ Terminal Discovery</h2>
+            <div id="discoveryStatus" class="status info">Ready to discover readers...</div>
+            <button onclick="discoverReaders()" id="discoverBtn" disabled>Discover Readers</button>
+            <div id="readersList" class="readers-list"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>5️⃣ Reader Connection</h2>
+            <div id="connectionStatus" class="status info">No reader selected...</div>
+            <div id="readerActions"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>6️⃣ Test Payment</h2>
+            <div id="paymentStatus" class="status info">Connect a reader first...</div>
+            <button onclick="testPayment()" id="paymentBtn" disabled>Test $1.00 Payment</button>
+        </div>
+
+        <div class="test-section">
+            <h2>📋 Debug Logs</h2>
+            <button onclick="clearLogs()">Clear Logs</button>
+            <button onclick="downloadLogs()">Download Logs</button>
+            <div id="logs"></div>
+        </div>
+    </div>
+
+    <script>
+        let stripe = null;
+        let terminal = null;
+        let currentReader = null;
+        let currentLocation = 'Birmingham';
+        let logs = [];
+        
+        // Location configuration
+        const locationConfig = {
+            Birmingham: {
+                locationId: 'tml_Ec1ew5JmBCOox5',
+                stripeKey: 'pk_live_51JFk2OLeFHoi9neBTLR6uDHCFKQhj8izByCvifayl1SJuTkrnpMOvukln7e1ZVP36EPBwAq2FVUxuEJuLbod9JMM00EOkZEkO5'
+            },
+            Berkley: {
+                locationId: 'tml_Ec1ew5JmBCOox5', // Using Birmingham location
+                stripeKey: 'pk_live_51JFk2OLeFHoi9neBTLR6uDHCFKQhj8izByCvifayl1SJuTkrnpMOvukln7e1ZVP36EPBwAq2FVUxuEJuLbod9JMM00EOkZEkO5'
+            },
+            UWM: {
+                locationId: 'tml_Ec1ew5JmBCOox5', // Using Birmingham location
+                stripeKey: 'pk_live_51JFk2OLeFHoi9neBTLR6uDHCFKQhj8izByCvifayl1SJuTkrnpMOvukln7e1ZVP36EPBwAq2FVUxuEJuLbod9JMM00EOkZEkO5'
+            }
+        };
+
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            logs.push({ timestamp, message, type });
+            
+            const logsDiv = document.getElementById('logs');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `<span class="log-time">${timestamp}</span> <span class="log-${type}">${message}</span>`;
+            logsDiv.appendChild(entry);
+            logsDiv.scrollTop = logsDiv.scrollHeight;
+            
+            console.log(`[${type.toUpperCase()}] ${message}`);
+        }
+
+        function updateStatus(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            element.textContent = message;
+            element.className = `status ${type}`;
+        }
+
+        function updateLocation() {
+            currentLocation = document.getElementById('location').value;
+            log(`Location changed to: ${currentLocation}`, 'info');
+            resetAll();
+        }
+
+        function resetAll() {
+            if (terminal) {
+                log('Cleaning up existing terminal instance...', 'info');
+                terminal = null;
+            }
+            if (currentReader) {
+                log('Disconnecting current reader...', 'info');
+                currentReader = null;
+            }
+            checkSDKStatus();
+        }
+
+        function checkSDKStatus() {
+            log('Checking Stripe SDK status...', 'info');
+            
+            if (window.Stripe) {
+                updateStatus('sdkStatus', '✅ Stripe SDK loaded', 'success');
+                log('Stripe SDK loaded successfully', 'success');
+                
+                if (window.StripeTerminal) {
+                    updateStatus('sdkStatus', '✅ Stripe and Terminal SDKs loaded', 'success');
+                    log('Stripe Terminal SDK loaded successfully', 'success');
+                    document.getElementById('discoverBtn').disabled = false;
+                    initializeStripe();
+                } else {
+                    updateStatus('sdkStatus', '⚠️ Stripe loaded but Terminal SDK missing', 'warning');
+                    log('Stripe Terminal SDK not found', 'error');
+                }
+            } else {
+                updateStatus('sdkStatus', '❌ Stripe SDK not loaded', 'error');
+                log('Stripe SDK not found', 'error');
+            }
+            
+            updateConfigDisplay();
+        }
+
+        function initializeStripe() {
+            const config = locationConfig[currentLocation];
+            stripe = Stripe(config.stripeKey);
+            log(`Stripe initialized for ${currentLocation} with key: ${config.stripeKey.substring(0, 20)}...`, 'success');
+        }
+
+        function updateConfigDisplay() {
+            const config = locationConfig[currentLocation];
+            const configHtml = `
+                <p><strong>Location:</strong> ${currentLocation}</p>
+                <p><strong>Location ID:</strong> <code>${config.locationId}</code></p>
+                <p><strong>Stripe Key:</strong> <code>${config.stripeKey.substring(0, 30)}...</code></p>
+            `;
+            document.getElementById('configDetails').innerHTML = configHtml;
+            updateStatus('configStatus', 'Configuration loaded', 'success');
+        }
+
+        async function fetchConnectionToken() {
+            const config = locationConfig[currentLocation];
+            
+            try {
+                log(`Fetching connection token for ${currentLocation} (${config.locationId})...`, 'info');
+                
+                const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        location: currentLocation,
+                        locationId: config.locationId 
+                    })
+                });
+                
+                const responseText = await response.text();
+                log(`Connection token response: ${response.status} ${response.statusText}`, 'info');
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${responseText}`);
+                }
+                
+                const result = JSON.parse(responseText);
+                if (!result.secret) {
+                    throw new Error('No connection token received');
+                }
+                
+                log('Connection token fetched successfully', 'success');
+                return result.secret;
+            } catch (error) {
+                log(`Connection token error: ${error.message}`, 'error');
+                throw error;
+            }
+        }
+
+        async function testConnectionToken() {
+            updateStatus('tokenStatus', 'Testing connection token...', 'info');
+            document.getElementById('tokenBtn').disabled = true;
+            
+            try {
+                const token = await fetchConnectionToken();
+                updateStatus('tokenStatus', '✅ Connection token working! Token received.', 'success');
+                log(`Connection token: ${token.substring(0, 20)}...`, 'success');
+            } catch (error) {
+                updateStatus('tokenStatus', `❌ Connection token failed: ${error.message}`, 'error');
+            } finally {
+                document.getElementById('tokenBtn').disabled = false;
+            }
+        }
+
+        async function discoverReaders() {
+            updateStatus('discoveryStatus', 'Initializing Terminal and discovering readers...', 'info');
+            document.getElementById('discoverBtn').disabled = true;
+            document.getElementById('readersList').innerHTML = '';
+            
+            try {
+                if (!terminal) {
+                    log('Creating new Terminal instance...', 'info');
+                    terminal = StripeTerminal.create({
+                        onFetchConnectionToken: fetchConnectionToken,
+                        onUnexpectedReaderDisconnect: () => {
+                            log('Reader disconnected unexpectedly', 'warning');
+                            currentReader = null;
+                            updateStatus('connectionStatus', '⚠️ Reader disconnected', 'warning');
+                        }
+                    });
+                    log('Terminal instance created', 'success');
+                }
+                
+                const config = locationConfig[currentLocation];
+                log(`Discovering readers at location: ${config.locationId}`, 'info');
+                
+                const discoverResult = await terminal.discoverReaders({
+                    location: config.locationId
+                });
+                
+                log(`Discovery complete. Raw result: ${JSON.stringify(discoverResult)}`, 'info');
+                
+                const readers = discoverResult?.discoveredReaders || [];
+                
+                if (readers.length === 0) {
+                    updateStatus('discoveryStatus', '❌ No readers found at this location', 'error');
+                    log('No readers found. Ensure S700 is powered on and on the same network.', 'error');
+                    
+                    // Try discovery without location constraint
+                    log('Attempting discovery without location constraint...', 'info');
+                    const allReadersResult = await terminal.discoverReaders();
+                    const allReaders = allReadersResult?.discoveredReaders || [];
+                    
+                    if (allReaders.length > 0) {
+                        log(`Found ${allReaders.length} reader(s) at other locations:`, 'warning');
+                        allReaders.forEach(reader => {
+                            log(`- ${reader.label} (${reader.id}) at location ${reader.location}`, 'warning');
+                        });
+                    }
+                } else {
+                    updateStatus('discoveryStatus', `✅ Found ${readers.length} reader(s)`, 'success');
+                    displayReaders(readers);
+                }
+            } catch (error) {
+                updateStatus('discoveryStatus', `❌ Discovery failed: ${error.message}`, 'error');
+                log(`Discovery error: ${error.message}`, 'error');
+                
+                if (error.message.includes('location')) {
+                    log('Location error detected. The location ID might be invalid or the reader is not registered to this location.', 'error');
+                }
+            } finally {
+                document.getElementById('discoverBtn').disabled = false;
+            }
+        }
+
+        function displayReaders(readers) {
+            const listDiv = document.getElementById('readersList');
+            listDiv.innerHTML = '<h3>Available Readers:</h3>';
+            
+            readers.forEach(reader => {
+                const readerDiv = document.createElement('div');
+                readerDiv.className = 'reader-item';
+                readerDiv.innerHTML = `
+                    <div class="reader-info">
+                        <strong>${reader.label}</strong><br>
+                        <small>ID: ${reader.id}<br>
+                        Type: ${reader.device_type}<br>
+                        Status: ${reader.status}</small>
+                    </div>
+                    <button onclick="connectReader('${reader.id}')">Connect</button>
+                `;
+                listDiv.appendChild(readerDiv);
+                
+                log(`Found reader: ${reader.label} (${reader.id})`, 'success');
+            });
+        }
+
+        async function connectReader(readerId) {
+            updateStatus('connectionStatus', 'Connecting to reader...', 'info');
+            
+            try {
+                const discoverResult = await terminal.discoverReaders({ location: locationConfig[currentLocation].locationId });
+                const readers = discoverResult.discoveredReaders || [];
+                const reader = readers.find(r => r.id === readerId);
+                
+                if (!reader) {
+                    throw new Error('Reader not found');
+                }
+                
+                log(`Connecting to ${reader.label}...`, 'info');
+                const result = await terminal.connectReader(reader);
+                
+                if (!result || !result.reader) {
+                    throw new Error('Connection failed - no reader returned');
+                }
+                
+                currentReader = result.reader;
+                updateStatus('connectionStatus', `✅ Connected to ${currentReader.label}`, 'success');
+                log(`Successfully connected to ${currentReader.label}`, 'success');
+                
+                document.getElementById('paymentBtn').disabled = false;
+                updateStatus('paymentStatus', 'Ready to test payment', 'info');
+            } catch (error) {
+                updateStatus('connectionStatus', `❌ Connection failed: ${error.message}`, 'error');
+                log(`Connection error: ${error.message}`, 'error');
+                if (error.message && error.message.includes('Could not communicate')) {
+                    log('CSP may be blocking the connection. The headers update needs to be deployed.', 'warning');
+                }
+            }
+        }
+
+        async function testPayment() {
+            if (!currentReader) {
+                updateStatus('paymentStatus', '❌ No reader connected', 'error');
+                return;
+            }
+            
+            updateStatus('paymentStatus', 'Creating test payment...', 'info');
+            document.getElementById('paymentBtn').disabled = true;
+            
+            try {
+                // Create a payment intent
+                log('Creating payment intent for $1.00...', 'info');
+                const response = await fetch('/.netlify/functions/stripe-terminal-payment-intent', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        order_id: 'test-' + Date.now(),
+                        amount_cents: 100,
+                        customer_name: 'Test Customer',
+                        metadata: {
+                            source: 's700_test',
+                            location: currentLocation
+                        }
+                    })
+                });
+                
+                const paymentData = await response.json();
+                
+                if (!paymentData.success) {
+                    throw new Error(paymentData.error || 'Failed to create payment intent');
+                }
+                
+                log(`Payment intent created: ${paymentData.payment.payment_intent_id}`, 'success');
+                updateStatus('paymentStatus', 'Collecting payment method on reader...', 'info');
+                
+                // Collect payment method
+                const collectResult = await terminal.collectPaymentMethod(paymentData.payment.client_secret);
+                
+                if (collectResult.error) {
+                    throw new Error(collectResult.error.message);
+                }
+                
+                log('Payment method collected, processing...', 'info');
+                updateStatus('paymentStatus', 'Processing payment...', 'info');
+                
+                // Process payment
+                const processResult = await terminal.processPayment(collectResult.paymentIntent);
+                
+                if (processResult.error) {
+                    throw new Error(processResult.error.message);
+                }
+                
+                if (processResult.paymentIntent.status === 'succeeded') {
+                    updateStatus('paymentStatus', '✅ Payment successful!', 'success');
+                    log(`Payment succeeded! Intent ID: ${processResult.paymentIntent.id}`, 'success');
+                } else {
+                    throw new Error(`Payment status: ${processResult.paymentIntent.status}`);
+                }
+                
+            } catch (error) {
+                updateStatus('paymentStatus', `❌ Payment failed: ${error.message}`, 'error');
+                log(`Payment error: ${error.message}`, 'error');
+            } finally {
+                document.getElementById('paymentBtn').disabled = false;
+            }
+        }
+
+        function clearLogs() {
+            logs = [];
+            document.getElementById('logs').innerHTML = '';
+            log('Logs cleared', 'info');
+        }
+
+        function downloadLogs() {
+            const logText = logs.map(l => `${l.timestamp} [${l.type.toUpperCase()}] ${l.message}`).join('\n');
+            const blob = new Blob([logText], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `s700-debug-${currentLocation}-${new Date().toISOString()}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', () => {
+            log('S700 Terminal Test Page loaded', 'info');
+            checkSDKStatus();
+        });
+    </script>
+</body>
+</html>

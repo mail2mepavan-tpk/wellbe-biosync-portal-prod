@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <title>Front Desk Dashboard - Be Well LifeStyle Centers</title>
+    <link rel="stylesheet" href="styles.css">
+    
+    <!-- UNIFIED AUTHENTICATION SYSTEM - Single script, no conflicts -->
+    <script src="/unified-auth-system.js?v=20251020-gabby-fix"></script>
+    
+    <script>
+    // Simple authentication check on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        console.log('🔍 Front Desk Dashboard - Checking authentication...');
+        
+        // Check authentication with unified system
+        if (!window.unifiedAuthSystem.requireAuth('front-desk-dashboard', ['read', 'write'])) {
+            // Will redirect automatically if not authenticated
+            return;
+        }
+        
+        // User is authenticated and has access
+        const user = window.unifiedAuthSystem.getCurrentUser();
+        console.log(`✅ Access granted to: ${user.full_name} (${user.role})`);
+        
+        // Initialize dashboard
+        initializeDashboard();
+    });
+    
+    function initializeDashboard() {
+        console.log('🏥 Initializing Front Desk Dashboard...');
+        
+        // Set up location
+        const urlParams = new URLSearchParams(window.location.search);
+        const location = urlParams.get('location') || localStorage.getItem('dashboardLocation') || 'Birmingham';
+        
+        // Store location
+        localStorage.setItem('dashboardLocation', location);
+        
+        // Update page title
+        document.title = `${location} Front Desk Dashboard - Be Well LifeStyle Centers`;
+        
+        // Initialize dashboard functionality
+        setupLocationFilter(location);
+        loadCheckins(location);
+        setupEventListeners();
+        
+        console.log(`✅ Dashboard initialized for: ${location}`);
+    }
+    
+    function setupLocationFilter(currentLocation) {
+        console.log(`📍 Setting up location filter for: ${currentLocation}`);
+        
+        // Add location selector to page
+        const headerContent = document.querySelector('.header-content');
+        if (headerContent) {
+            const locationSelector = document.createElement('div');
+            locationSelector.innerHTML = `
+                <select id="locationSelector" style="padding: 8px; border-radius: 4px; margin-left: 20px;">
+                    <option value="Birmingham" ${currentLocation === 'Birmingham' ? 'selected' : ''}>Birmingham</option>
+                    <option value="Berkley" ${currentLocation === 'Berkley' ? 'selected' : ''}>Berkley</option>
+                    <option value="UWM" ${currentLocation === 'UWM' ? 'selected' : ''}>UWM</option>
+                </select>
+            `;
+            
+            headerContent.appendChild(locationSelector);
+            
+            // Handle location changes
+            document.getElementById('locationSelector').addEventListener('change', function(e) {
+                const newLocation = e.target.value;
+                localStorage.setItem('dashboardLocation', newLocation);
+                window.location.href = `front-desk-dashboard-unified.html?location=${newLocation}`;
+            });
+        }
+    }
+    
+    function loadCheckins(location) {
+        console.log(`📋 Loading check-ins for: ${location}`);
+        
+        // Simple localStorage-based check-ins for now
+        const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+        const locationCheckins = allCheckins.filter(checkin => 
+            !checkin.location || checkin.location === location || checkin.location === 'all'
+        );
+        
+        displayCheckins(locationCheckins);
+    }
+    
+    function displayCheckins(checkins) {
+        // Create simple table display
+        const container = document.getElementById('checkins-container') || document.body;
+        
+        let html = `
+            <div style="padding: 20px;">
+                <h2>Today's Check-ins</h2>
+                <table style="width: 100%; border-collapse: collapse; margin-top: 20px;">
+                    <thead>
+                        <tr style="background: #f5f5f5;">
+                            <th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Time</th>
+                            <th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Patient</th>
+                            <th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Service</th>
+                            <th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Status</th>
+                            <th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+        
+        if (checkins.length === 0) {
+            html += `
+                <tr>
+                    <td colspan="5" style="padding: 20px; text-align: center; color: #666;">
+                        No check-ins found for today.
+                    </td>
+                </tr>
+            `;
+        } else {
+            checkins.forEach((checkin, index) => {
+                html += `
+                    <tr>
+                        <td style="padding: 12px; border: 1px solid #ddd;">${checkin.timeIn || 'Unknown'}</td>
+                        <td style="padding: 12px; border: 1px solid #ddd;">${checkin.name || 'Unknown'}</td>
+                        <td style="padding: 12px; border: 1px solid #ddd;">${checkin.service || 'General'}</td>
+                        <td style="padding: 12px; border: 1px solid #ddd;">
+                            <span style="padding: 4px 8px; border-radius: 4px; background: ${getStatusColor(checkin.status)}; color: white;">
+                                ${checkin.status || 'Checked In'}
+                            </span>
+                        </td>
+                        <td style="padding: 12px; border: 1px solid #ddd;">
+                            <button onclick="viewCheckin(${index})" style="padding: 6px 12px; margin: 2px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer;">View</button>
+                            <button onclick="editCheckin(${index})" style="padding: 6px 12px; margin: 2px; background: #f39c12; color: white; border: none; border-radius: 4px; cursor: pointer;">Edit</button>
+                        </td>
+                    </tr>
+                `;
+            });
+        }
+        
+        html += `
+                    </tbody>
+                </table>
+            </div>
+        `;
+        
+        container.innerHTML = html;
+    }
+    
+    function getStatusColor(status) {
+        switch (status) {
+            case 'Checked In': return '#2ecc71';
+            case 'In Treatment': return '#f39c12';
+            case 'Completed': return '#3498db';
+            case 'Checked Out': return '#95a5a6';
+            default: return '#2ecc71';
+        }
+    }
+    
+    function setupEventListeners() {
+        // Add refresh button
+        const refreshBtn = document.createElement('button');
+        refreshBtn.innerHTML = '🔄 Refresh';
+        refreshBtn.style.cssText = 'position: fixed; top: 20px; right: 20px; padding: 10px 20px; background: #3498db; color: white; border: none; border-radius: 5px; cursor: pointer; z-index: 1000;';
+        refreshBtn.onclick = () => {
+            const location = localStorage.getItem('dashboardLocation') || 'Birmingham';
+            loadCheckins(location);
+        };
+        document.body.appendChild(refreshBtn);
+        
+        // Add logout button
+        const logoutBtn = document.createElement('button');
+        logoutBtn.innerHTML = '🔓 Logout';
+        logoutBtn.style.cssText = 'position: fixed; top: 20px; right: 120px; padding: 10px 20px; background: #e74c3c; color: white; border: none; border-radius: 5px; cursor: pointer; z-index: 1000;';
+        logoutBtn.onclick = () => window.unifiedAuthSystem.logout();
+        document.body.appendChild(logoutBtn);
+    }
+    
+    // Global functions for table actions
+    window.viewCheckin = function(index) {
+        const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+        const checkin = allCheckins[index];
+        if (checkin) {
+            alert(`Patient: ${checkin.name}\\nService: ${checkin.service}\\nTime: ${checkin.timeIn}\\nStatus: ${checkin.status}`);
+        }
+    };
+    
+    window.editCheckin = function(index) {
+        alert('Edit functionality coming soon...');
+    };
+    </script>
+    
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 0;
+            background: #f5f5f5;
+        }
+        
+        .header-content {
+            background: linear-gradient(135deg, #1a1a1a 0%, #2d3436 100%);
+            color: white;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        .header-content h1 {
+            margin: 0;
+            font-size: 24px;
+            font-weight: 300;
+        }
+        
+        #checkins-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            min-height: 600px;
+        }
+        
+        table {
+            font-size: 14px;
+        }
+        
+        th {
+            font-weight: 600;
+            color: #2c3e50;
+        }
+        
+        button:hover {
+            opacity: 0.9;
+            transform: translateY(-1px);
+        }
+    </style>
+</head>
+<body>
+    <div class="header-content">
+        <h1>🏥 Front Desk Dashboard</h1>
+        <div>
+            <span id="userInfo">Loading...</span>
+        </div>
+    </div>
+    
+    <div id="checkins-container">
+        <div style="padding: 40px; text-align: center; color: #666;">
+            <div style="font-size: 18px; margin-bottom: 20px;">🔄 Loading dashboard...</div>
+            <div>Please wait while we initialize your dashboard.</div>
+        </div>
+    </div>
+
+    <script>
+    // Update user info when authenticated
+    window.addEventListener('load', function() {
+        setTimeout(() => {
+            const user = window.unifiedAuthSystem?.getCurrentUser();
+            if (user) {
+                document.getElementById('userInfo').innerHTML = `
+                    👤 ${user.full_name} (${user.role}) 
+                    📍 ${localStorage.getItem('dashboardLocation') || 'Birmingham'}
+                `;
+            }
+        }, 500);
+    });
+    </script>
+</body>
+</html>

@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Patient Forms Query</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #333;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        .warning {
+            color: orange;
+            font-weight: bold;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+            font-weight: bold;
+        }
+        tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Patient Forms Query</h1>
+    
+    <div class="section">
+        <h2>Database Query Tests</h2>
+        <p>This page tests various queries on the patient_forms table to diagnose and fix the "patient_name column does not exist" error.</p>
+        
+        <button onclick="testTableStructure()">1. Check Table Structure</button>
+        <button onclick="testDirectQuery()">2. Test Direct Table Query</button>
+        <button onclick="testViewQuery()">3. Test View Query</button>
+        <button onclick="testSearchQuery()">4. Test Search Query</button>
+        <button onclick="applyFix()">5. Apply Schema Fix</button>
+    </div>
+
+    <div id="results"></div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+
+        async function testTableStructure() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="section"><h2>Checking Table Structure...</h2></div>';
+
+            try {
+                // Get columns from patient_forms table
+                const { data: columns, error } = await supabaseClient
+                    .rpc('get_table_columns', { table_name: 'patient_forms' });
+
+                let html = '<div class="section">';
+                html += '<h2>Patient Forms Table Structure</h2>';
+                
+                if (error) {
+                    // Try alternative approach
+                    const { data: sampleData, error: sampleError } = await supabaseClient
+                        .from('patient_forms')
+                        .select('*')
+                        .limit(1);
+                    
+                    if (!sampleError && sampleData && sampleData.length > 0) {
+                        const columns = Object.keys(sampleData[0]);
+                        html += '<p>Columns found in patient_forms table:</p>';
+                        html += '<ul>';
+                        columns.forEach(col => {
+                            html += `<li>${col} ${col === 'patient_name' ? '<span class="success">✓ EXISTS</span>' : ''}</li>`;
+                        });
+                        html += '</ul>';
+                        
+                        if (!columns.includes('patient_name')) {
+                            html += '<p class="error">⚠️ patient_name column is MISSING!</p>';
+                            html += '<p>This is why queries filtering by patient_name are failing.</p>';
+                        }
+                    } else {
+                        html += '<p class="error">Could not retrieve table structure: ' + (sampleError?.message || 'Unknown error') + '</p>';
+                    }
+                } else {
+                    html += '<table>';
+                    html += '<tr><th>Column Name</th><th>Data Type</th><th>Nullable</th></tr>';
+                    columns.forEach(col => {
+                        html += `<tr>
+                            <td>${col.column_name} ${col.column_name === 'patient_name' ? '<span class="success">✓</span>' : ''}</td>
+                            <td>${col.data_type}</td>
+                            <td>${col.is_nullable}</td>
+                        </tr>`;
+                    });
+                    html += '</table>';
+                }
+
+                html += '</div>';
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="section error">
+                    <h2>Error</h2>
+                    <p>${error.message}</p>
+                </div>`;
+            }
+        }
+
+        async function testDirectQuery() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="section"><h2>Testing Direct Query...</h2></div>';
+
+            try {
+                // Test 1: Simple select without patient_name
+                const { data: data1, error: error1 } = await supabaseClient
+                    .from('patient_forms')
+                    .select('id, patient_id, form_type, submitted_at')
+                    .limit(5);
+
+                let html = '<div class="section">';
+                html += '<h2>Test 1: Basic Query (No patient_name)</h2>';
+                
+                if (error1) {
+                    html += `<p class="error">Error: ${error1.message}</p>`;
+                } else {
+                    html += `<p class="success">✓ Query successful! Found ${data1.length} records.</p>`;
+                    if (data1.length > 0) {
+                        html += '<pre>' + JSON.stringify(data1[0], null, 2) + '</pre>';
+                    }
+                }
+
+                // Test 2: Try to select patient_name
+                const { data: data2, error: error2 } = await supabaseClient
+                    .from('patient_forms')
+                    .select('id, patient_id, patient_name, form_type')
+                    .limit(5);
+
+                html += '<h2>Test 2: Query WITH patient_name Column</h2>';
+                
+                if (error2) {
+                    html += `<p class="error">Error: ${error2.message}</p>`;
+                    html += '<p>This confirms that patient_name column does not exist in the table.</p>';
+                } else {
+                    html += `<p class="success">✓ Query successful! The patient_name column EXISTS.</p>`;
+                    if (data2.length > 0) {
+                        html += '<pre>' + JSON.stringify(data2[0], null, 2) + '</pre>';
+                    }
+                }
+
+                // Test 3: Try query with patient_name filter
+                const { data: data3, error: error3 } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .ilike('patient_name', '%test%')
+                    .limit(5);
+
+                html += '<h2>Test 3: Query with patient_name Filter</h2>';
+                
+                if (error3) {
+                    html += `<p class="error">Error: ${error3.message}</p>`;
+                } else {
+                    html += `<p class="success">✓ Filter query successful! Found ${data3.length} records.</p>`;
+                }
+
+                html += '</div>';
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="section error">
+                    <h2>Error</h2>
+                    <p>${error.message}</p>
+                </div>`;
+            }
+        }
+
+        async function testViewQuery() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="section"><h2>Testing View Query...</h2></div>';
+
+            try {
+                // Test patient_forms_view
+                const { data, error } = await supabaseClient
+                    .from('patient_forms_view')
+                    .select('id, patient_id, patient_name, form_type, email')
+                    .limit(5);
+
+                let html = '<div class="section">';
+                html += '<h2>Patient Forms View Query</h2>';
+                
+                if (error) {
+                    html += `<p class="error">Error: ${error.message}</p>`;
+                    html += '<p>The view may not exist or may not be accessible.</p>';
+                } else {
+                    html += `<p class="success">✓ View query successful! Found ${data.length} records.</p>`;
+                    html += '<p>The patient_forms_view includes patient_name from the join with master_patients.</p>';
+                    if (data.length > 0) {
+                        html += '<table>';
+                        html += '<tr><th>ID</th><th>Patient Name</th><th>Form Type</th><th>Email</th></tr>';
+                        data.forEach(row => {
+                            html += `<tr>
+                                <td>${row.id}</td>
+                                <td>${row.patient_name || 'N/A'}</td>
+                                <td>${row.form_type}</td>
+                                <td>${row.email || 'N/A'}</td>
+                            </tr>`;
+                        });
+                        html += '</table>';
+                    }
+                }
+
+                html += '</div>';
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="section error">
+                    <h2>Error</h2>
+                    <p>${error.message}</p>
+                </div>`;
+            }
+        }
+
+        async function testSearchQuery() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="section"><h2>Testing Search Queries...</h2></div>';
+
+            try {
+                let html = '<div class="section">';
+                html += '<h2>Search Query Tests</h2>';
+
+                // Test 1: Search using view
+                const { data: viewData, error: viewError } = await supabaseClient
+                    .from('patient_forms_view')
+                    .select('*')
+                    .or('patient_name.ilike.%silvio%,email.ilike.%silvio%')
+                    .limit(10);
+
+                html += '<h3>Test 1: Search using patient_forms_view</h3>';
+                if (viewError) {
+                    html += `<p class="error">Error: ${viewError.message}</p>`;
+                } else {
+                    html += `<p class="success">✓ Search successful! Found ${viewData.length} records.</p>`;
+                }
+
+                // Test 2: Search using form_data JSON
+                const { data: jsonData, error: jsonError } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .or('form_data->>first_name.ilike.%silvio%,form_data->>last_name.ilike.%cozzetto%,form_data->>email.ilike.%silvio%')
+                    .limit(10);
+
+                html += '<h3>Test 2: Search using form_data JSON fields</h3>';
+                if (jsonError) {
+                    html += `<p class="error">Error: ${jsonError.message}</p>`;
+                } else {
+                    html += `<p class="success">✓ JSON search successful! Found ${jsonData.length} records.</p>`;
+                    if (jsonData.length > 0) {
+                        const firstRecord = jsonData[0];
+                        if (firstRecord.form_data) {
+                            html += '<p>Sample form_data fields:</p>';
+                            html += '<pre>' + JSON.stringify({
+                                first_name: firstRecord.form_data.first_name,
+                                last_name: firstRecord.form_data.last_name,
+                                email: firstRecord.form_data.email
+                            }, null, 2) + '</pre>';
+                        }
+                    }
+                }
+
+                html += '</div>';
+                resultsDiv.innerHTML = html;
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="section error">
+                    <h2>Error</h2>
+                    <p>${error.message}</p>
+                </div>`;
+            }
+        }
+
+        async function applyFix() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="section"><h2>Schema Fix Instructions</h2></div>';
+
+            let html = '<div class="section">';
+            html += '<h2>How to Fix the Schema</h2>';
+            html += '<p>The patient_forms table is missing the patient_name column that the application code expects.</p>';
+            html += '<h3>Option 1: Add patient_name Column (Recommended)</h3>';
+            html += '<p>Run this SQL in your Supabase SQL editor:</p>';
+            html += '<pre>';
+            html += `-- Add patient_name column to patient_forms table
+ALTER TABLE patient_forms 
+ADD COLUMN IF NOT EXISTS patient_name VARCHAR(255);
+
+-- Update existing records with patient names
+UPDATE patient_forms pf
+SET patient_name = mp.first_name || ' ' || mp.last_name
+FROM master_patients mp
+WHERE pf.patient_id = mp.id
+AND pf.patient_name IS NULL;
+
+-- Create index for better performance
+CREATE INDEX IF NOT EXISTS idx_patient_forms_patient_name 
+ON patient_forms(patient_name);`;
+            html += '</pre>';
+
+            html += '<h3>Option 2: Use patient_forms_view</h3>';
+            html += '<p>Modify your application code to use patient_forms_view instead of patient_forms table directly.</p>';
+            html += '<p>Change:</p>';
+            html += '<pre>from(\'patient_forms\')</pre>';
+            html += '<p>To:</p>';
+            html += '<pre>from(\'patient_forms_view\')</pre>';
+
+            html += '<h3>Option 3: Modify Queries</h3>';
+            html += '<p>Update queries to search within the form_data JSON instead:</p>';
+            html += '<pre>';
+            html += `.or('form_data->>first_name.ilike.%search%,form_data->>last_name.ilike.%search%')`;
+            html += '</pre>';
+
+            html += '<p class="warning">After applying any fix, test the patient intake forms page to ensure it works correctly.</p>';
+            html += '</div>';
+
+            resultsDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

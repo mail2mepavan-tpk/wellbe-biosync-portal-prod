@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Blood & Urine Form Fix</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .test-result { margin: 20px 0; padding: 15px; border-radius: 5px; }
+        .success { background: #d4edda; border: 1px solid #c3e6cb; color: #155724; }
+        .error { background: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; }
+        .info { background: #d1ecf1; border: 1px solid #bee5eb; color: #0c5460; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 3px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>Blood & Urine Form Fix Verification</h1>
+    <div id="results">Loading...</div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+
+        async function testBloodUrineFix() {
+            let html = '';
+            
+            try {
+                // Test 1: Find Blood & Urine forms
+                html += '<h2>Test 1: Finding Blood & Urine Forms</h2>';
+                
+                const { data: bloodUrineSubmissions, error: findError } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .or('form_type.eq.blood-urine-consent,form_type.eq.blood_urine_consent')
+                    .order('submitted_at', { ascending: false })
+                    .limit(5);
+                
+                if (findError) {
+                    html += `<div class="test-result error">❌ Error finding forms: ${findError.message}</div>`;
+                } else {
+                    html += `<div class="test-result success">✅ Found ${bloodUrineSubmissions.length} Blood & Urine forms</div>`;
+                    
+                    if (bloodUrineSubmissions.length > 0) {
+                        // Test 2: Analyze field availability
+                        html += '<h2>Test 2: Field Analysis</h2>';
+                        
+                        bloodUrineSubmissions.forEach((form, index) => {
+                            const formData = form.form_data || {};
+                            const criticalFields = ['first_name', 'last_name', 'email', 'phone', 'date_of_birth'];
+                            const presentFields = criticalFields.filter(field => formData[field]);
+                            const missingFields = criticalFields.filter(field => !formData[field]);
+                            
+                            html += `
+                                <div class="test-result info">
+                                    <h3>Form ${index + 1} (ID: ${form.id})</h3>
+                                    <p><strong>Submitted:</strong> ${form.submitted_at}</p>
+                                    <p><strong>Form Type:</strong> ${form.form_type}</p>
+                                    <p><strong>Total fields in form_data:</strong> ${Object.keys(formData).length}</p>
+                                    <p><strong>Critical fields present:</strong> ${presentFields.join(', ') || 'None'}</p>
+                                    <p><strong>Critical fields missing:</strong> ${missingFields.join(', ') || 'None'}</p>
+                                    <p><strong>Direct form fields:</strong> first_name=${form.first_name || 'NULL'}, email=${form.email || 'NULL'}</p>
+                                    <p><a href="/staff/view-patient-form-dynamic.html?id=${form.id}" target="_blank">🔗 Test in Dynamic Viewer</a></p>
+                                </div>
+                            `;
+                        });
+                        
+                        // Test 3: Simulate the fix logic
+                        html += '<h2>Test 3: Fix Logic Simulation</h2>';
+                        
+                        const testForm = bloodUrineSubmissions[0];
+                        if (testForm) {
+                            const simulatedFields = {};
+                            
+                            // Step 1: Add form_data fields
+                            const formData = testForm.form_data || {};
+                            Object.keys(formData).forEach(key => {
+                                simulatedFields[key] = formData[key];
+                            });
+                            
+                            // Step 2: Add fallbacks for Blood & Urine forms
+                            const isBloodUrineForm = (testForm.form_type === 'blood-urine-consent' || testForm.form_type === 'blood_urine_consent');
+                            if (isBloodUrineForm) {
+                                const fallbackFields = {
+                                    'first_name': testForm.first_name,
+                                    'last_name': testForm.last_name,
+                                    'email': testForm.email,
+                                    'phone': testForm.phone || testForm.mobile_phone,
+                                    'mobile_phone': testForm.mobile_phone || testForm.phone,
+                                    'date_of_birth': testForm.date_of_birth
+                                };
+                                
+                                Object.entries(fallbackFields).forEach(([key, value]) => {
+                                    if (!simulatedFields[key] && value) {
+                                        simulatedFields[key] = value;
+                                    }
+                                });
+                            }
+                            
+                            const criticalFields = ['first_name', 'last_name', 'email', 'phone', 'date_of_birth'];
+                            const beforeCount = criticalFields.filter(field => formData[field]).length;
+                            const afterCount = criticalFields.filter(field => simulatedFields[field]).length;
+                            
+                            if (afterCount > beforeCount) {
+                                html += `<div class="test-result success">✅ Fix would improve field count from ${beforeCount} to ${afterCount}</div>`;
+                            } else if (afterCount === beforeCount && beforeCount === criticalFields.length) {
+                                html += `<div class="test-result success">✅ All critical fields already present (${afterCount}/${criticalFields.length})</div>`;
+                            } else {
+                                html += `<div class="test-result error">❌ Fix did not improve field availability (${beforeCount} → ${afterCount})</div>`;
+                            }
+                            
+                            html += `
+                                <div class="test-result info">
+                                    <h4>Field Comparison:</h4>
+                                    <p><strong>Before fix:</strong></p>
+                                    <pre>${JSON.stringify(criticalFields.reduce((obj, field) => ({...obj, [field]: formData[field] || 'MISSING'}), {}), null, 2)}</pre>
+                                    <p><strong>After fix:</strong></p>
+                                    <pre>${JSON.stringify(criticalFields.reduce((obj, field) => ({...obj, [field]: simulatedFields[field] || 'MISSING'}), {}), null, 2)}</pre>
+                                </div>
+                            `;
+                        }
+                    }
+                }
+                
+                // Test 4: Form field mapping check
+                html += '<h2>Test 4: Form Field Mapping Check</h2>';
+                
+                // Simulate the field mapping
+                const bloodUrineFields = {
+                    'Personal Information': [
+                        'form_date', 'referral_source', 'referred_by', 'first_name', 'last_name', 'date_of_birth', 
+                        'gender_at_birth', 'social_security', 'phone', 'email', 'address_1', 'address_2',
+                        'city', 'state', 'zip_code', 'emergency_contact_name', 'emergency_contact_phone', 'preferred_clinic'
+                    ],
+                    'Insurance Information': [
+                        'insurance_type', 'insured_first_name', 'insured_last_name', 'insured_sex', 
+                        'insured_relationship', 'insured_date_of_birth', 'insured_phone', 'insured_address', 'insured_email'
+                    ],
+                    'Consent & Signatures': [
+                        'electronic_signature'
+                    ]
+                };
+                
+                html += `<div class="test-result success">✅ Updated field mapping includes ${Object.values(bloodUrineFields).flat().length} fields</div>`;
+                html += `
+                    <div class="test-result info">
+                        <h4>Expected Fields by Section:</h4>
+                        ${Object.entries(bloodUrineFields).map(([section, fields]) => `
+                            <p><strong>${section}:</strong> ${fields.join(', ')}</p>
+                        `).join('')}
+                    </div>
+                `;
+                
+            } catch (error) {
+                html += `<div class="test-result error">❌ Test failed: ${error.message}</div>`;
+                console.error('Test error:', error);
+            }
+            
+            html += `
+                <h2>Summary</h2>
+                <div class="test-result info">
+                    <h3>Changes Made:</h3>
+                    <ol>
+                        <li><strong>Form Handler Fix:</strong> Modified <code>patient-forms-handler.js</code> to preserve extracted fields (first_name, last_name, email, phone, etc.) in form_data</li>
+                        <li><strong>Dynamic Viewer Fix:</strong> Updated <code>view-patient-form-dynamic.html</code> with correct field mapping for Blood & Urine forms</li>
+                        <li><strong>Fallback Logic:</strong> Added special handling to recover missing fields from form record and patient record</li>
+                        <li><strong>Field Mapping:</strong> Added both 'blood-urine-consent' and 'blood_urine_consent' form type mappings</li>
+                    </ol>
+                    
+                    <h3>What this fixes:</h3>
+                    <ul>
+                        <li>✅ "Not provided" showing for fields that were actually filled out</li>
+                        <li>✅ Missing critical fields like first_name, last_name, email, phone, date_of_birth</li>
+                        <li>✅ Incorrect field names in viewer (e.g., looking for 'sex' instead of 'gender_at_birth')</li>
+                        <li>✅ Form type mismatch (underscore vs hyphen)</li>
+                    </ul>
+                    
+                    <h3>Testing:</h3>
+                    <p>The fix will work for:</p>
+                    <ul>
+                        <li><strong>New submissions:</strong> Automatically fixed by the handler update</li>
+                        <li><strong>Existing submissions:</strong> Fixed by the fallback logic in the viewer</li>
+                    </ul>
+                </div>
+            `;
+            
+            document.getElementById('results').innerHTML = html;
+        }
+
+        document.addEventListener('DOMContentLoaded', testBloodUrineFix);
+    </script>
+</body>
+</html>

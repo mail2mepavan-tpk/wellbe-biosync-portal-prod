@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kitchen Display Location Issues Diagnostic</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .warning { background-color: #fff3cd; color: #856404; border: 1px solid #ffeaa7; }
+        .info { background-color: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+        button {
+            background: #dc3545;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover { background: #c82333; }
+        .order-card {
+            background: #f8f9fa;
+            padding: 20px;
+            margin: 15px 0;
+            border-radius: 8px;
+            border: 2px solid #dee2e6;
+        }
+        .order-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #dee2e6;
+        }
+        .location-badge {
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-weight: bold;
+            color: white;
+        }
+        .birmingham { background: #dc3545; }
+        .berkley { background: #28a745; }
+        .uwm { background: #007bff; }
+        .order-details {
+            margin-top: 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+            font-weight: bold;
+        }
+        .location-filter {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        .filter-btn {
+            background: #007bff;
+            margin: 0 5px;
+        }
+        .filter-btn:hover { background: #0056b3; }
+        .filter-btn.active {
+            background: #28a745;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .issue-card {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 8px;
+        }
+        .fix-section {
+            background: #d4edda;
+            border: 2px solid #28a745;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚨 Kitchen Display Location Issues Diagnostic</h1>
+        <p>This tool investigates why Birmingham orders are showing on UWM kitchen displays.</p>
+        
+        <div style="margin: 20px 0;">
+            <button onclick="runLocationDiagnostic()" id="diagBtn">🔍 Run Location Diagnostic</button>
+            <button onclick="checkActiveOrders()" id="ordersBtn">📋 Check Active Orders</button>
+            <button onclick="testLocationFiltering()" id="filterBtn">🎯 Test Location Filtering</button>
+            <button onclick="checkLocationIds()" id="idsBtn">🏷️ Check Location IDs</button>
+        </div>
+
+        <div class="location-filter">
+            <h3>Filter by Location:</h3>
+            <button class="filter-btn" onclick="filterLocation('all')">All Locations</button>
+            <button class="filter-btn" onclick="filterLocation('BIRMINGHAM')">Birmingham</button>
+            <button class="filter-btn" onclick="filterLocation('BERKLEY')">Berkley</button>
+            <button class="filter-btn" onclick="filterLocation('UWM')">UWM</button>
+        </div>
+
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let currentFilter = 'all';
+
+        function addResult(message, type = 'info') {
+            const resultsDiv = document.getElementById('results');
+            const statusDiv = document.createElement('div');
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+            resultsDiv.appendChild(statusDiv);
+        }
+
+        async function runLocationDiagnostic() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🔍 Starting location diagnostic for kitchen display issues...', 'info');
+
+            // Step 1: Check cafe_locations table
+            addResult('<h3>Step 1: Checking cafe_locations table</h3>', 'info');
+            const { data: locations, error: locError } = await supabase
+                .from('cafe_locations')
+                .select('*')
+                .order('code');
+
+            if (locError) {
+                addResult(`❌ Error fetching locations: ${locError.message}`, 'error');
+                return;
+            }
+
+            addResult(`✅ Found ${locations.length} locations:`, 'success');
+            const locTable = `<table>
+                <tr><th>ID</th><th>Code</th><th>Name</th><th>Active</th></tr>
+                ${locations.map(loc => `
+                    <tr>
+                        <td>${loc.id}</td>
+                        <td><strong>${loc.code}</strong></td>
+                        <td>${loc.name}</td>
+                        <td>${loc.is_active ? '✅' : '❌'}</td>
+                    </tr>
+                `).join('')}
+            </table>`;
+            addResult(locTable, 'info');
+
+            // Step 2: Check recent orders with location info
+            addResult('<h3>Step 2: Checking recent orders with location mismatches</h3>', 'info');
+            const { data: orders, error: ordError } = await supabase
+                .from('cafe_orders')
+                .select(`
+                    *,
+                    cafe_locations(id, code, name)
+                `)
+                .in('status', ['placed', 'in_prep', 'ready'])
+                .order('created_at', { ascending: false })
+                .limit(20);
+
+            if (ordError) {
+                addResult(`❌ Error fetching orders: ${ordError.message}`, 'error');
+                return;
+            }
+
+            // Analyze orders for location issues
+            const locationMismatchAnalysis = {};
+            orders.forEach(order => {
+                const orderNumberParts = order.order_number.split('-');
+                const orderNumberLocation = orderNumberParts[0];
+                const actualLocation = order.cafe_locations?.code;
+                
+                if (orderNumberLocation !== actualLocation) {
+                    if (!locationMismatchAnalysis[orderNumberLocation]) {
+                        locationMismatchAnalysis[orderNumberLocation] = {
+                            expected: orderNumberLocation,
+                            mismatches: []
+                        };
+                    }
+                    locationMismatchAnalysis[orderNumberLocation].mismatches.push({
+                        order_number: order.order_number,
+                        actual_location: actualLocation,
+                        location_id: order.location_id,
+                        created_at: order.created_at,
+                        status: order.status
+                    });
+                }
+            });
+
+            if (Object.keys(locationMismatchAnalysis).length > 0) {
+                addResult('⚠️ <strong>LOCATION MISMATCHES FOUND!</strong>', 'warning');
+                for (const [loc, data] of Object.entries(locationMismatchAnalysis)) {
+                    addResult(`<div class="issue-card">
+                        <h4>Orders with '${loc}' prefix but wrong location_id:</h4>
+                        ${data.mismatches.map(m => `
+                            <div style="margin: 10px 0;">
+                                <strong>${m.order_number}</strong><br>
+                                Expected: ${loc} | Actual: ${m.actual_location || 'NULL'}<br>
+                                Location ID: ${m.location_id}<br>
+                                Status: ${m.status} | Created: ${new Date(m.created_at).toLocaleString()}
+                            </div>
+                        `).join('')}
+                    </div>`, 'warning');
+                }
+            } else {
+                addResult('✅ No location mismatches found in recent orders', 'success');
+            }
+
+            // Step 3: Check how orders are queried
+            addResult('<h3>Step 3: Analyzing kitchen display query logic</h3>', 'info');
+            addResult(`<pre>
+Kitchen Display Query Process:
+1. cafe-kitchen.html sends location parameter: ?location=UWM
+2. cafe-kitchen-orders.js receives location parameter
+3. Query fetches ALL orders with status in ['placed', 'in_prep', 'ready']
+4. THEN filters by location AFTER fetching (line 82-84):
+   const filteredOrders = location 
+       ? orders.filter(order => order.cafe_locations?.code === location.toUpperCase())
+       : orders;
+
+⚠️ POTENTIAL ISSUE: The filtering happens in JavaScript, not in the database query!
+This means ALL active orders are fetched first, then filtered.
+</pre>`, 'warning');
+
+            // Step 4: Check for null location_ids
+            addResult('<h3>Step 4: Checking for orders with null or invalid location_ids</h3>', 'info');
+            const { data: nullLocationOrders, error: nullError } = await supabase
+                .from('cafe_orders')
+                .select('*')
+                .is('location_id', null)
+                .in('status', ['placed', 'in_prep', 'ready']);
+
+            if (!nullError && nullLocationOrders && nullLocationOrders.length > 0) {
+                addResult(`⚠️ Found ${nullLocationOrders.length} orders with NULL location_id!`, 'error');
+                nullLocationOrders.forEach(order => {
+                    addResult(`Order ${order.order_number} has NULL location_id`, 'error');
+                });
+            }
+
+            // Step 5: Proposed fix
+            addResult('<div class="fix-section"><h3>🛠️ PROPOSED FIX:</h3>', 'info');
+            addResult(`<pre>
+The issue is in cafe-kitchen-orders.js:
+
+CURRENT CODE (lines 32-48):
+// Get location ID if location is provided
+let locationFilter = {};
+if (location) {
+    const { data: locationData, error: locationError } = await supabase
+        .from('cafe_locations')
+        .select('id')
+        .eq('code', location.toUpperCase())
+        .single();
+
+    if (locationError || !locationData) {
+        return {
+            statusCode: 404,
+            headers,
+            body: JSON.stringify({ error: 'Location not found' })
+        };
+    }
+    locationFilter.location_id = locationData.id;
+}
+
+PROBLEM: locationFilter is created but NEVER USED in the query!
+
+The query should be modified to include the location filter:
+let query = supabase
+    .from('cafe_orders')
+    .select(...)
+    .in('status', statusFilter);
+
+// Add location filter to query
+if (locationFilter.location_id) {
+    query = query.eq('location_id', locationFilter.location_id);
+}
+</pre></div>`, 'success');
+        }
+
+        async function checkActiveOrders() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('📋 Checking all active orders across locations...', 'info');
+
+            const { data: orders, error } = await supabase
+                .from('cafe_orders')
+                .select(`
+                    *,
+                    cafe_locations(code, name),
+                    cafe_order_items(count)
+                `)
+                .in('status', ['placed', 'in_prep', 'ready'])
+                .order('created_at', { ascending: false });
+
+            if (error) {
+                addResult(`❌ Error: ${error.message}`, 'error');
+                return;
+            }
+
+            // Group by location
+            const ordersByLocation = {};
+            orders.forEach(order => {
+                const locCode = order.cafe_locations?.code || 'UNKNOWN';
+                if (!ordersByLocation[locCode]) {
+                    ordersByLocation[locCode] = [];
+                }
+                ordersByLocation[locCode].push(order);
+            });
+
+            for (const [location, locOrders] of Object.entries(ordersByLocation)) {
+                addResult(`<h3>${location} - ${locOrders.length} active orders</h3>`, 'info');
+                
+                locOrders.forEach(order => {
+                    const expectedLoc = order.order_number.split('-')[0];
+                    const isMatch = expectedLoc === location;
+                    
+                    addResult(`<div class="order-card ${!isMatch ? 'issue-card' : ''}">
+                        <div class="order-header">
+                            <div>
+                                <strong>Order #${order.order_number}</strong><br>
+                                Status: ${order.status}
+                            </div>
+                            <div class="location-badge ${location.toLowerCase()}">
+                                ${location}
+                            </div>
+                        </div>
+                        <div class="order-details">
+                            Location ID: ${order.location_id}<br>
+                            Customer: ${order.customer_name || 'Walk-in'}<br>
+                            Created: ${new Date(order.created_at).toLocaleString()}<br>
+                            ${!isMatch ? `<strong style="color: red;">⚠️ Order number suggests ${expectedLoc} but stored as ${location}</strong>` : ''}
+                        </div>
+                    </div>`, !isMatch ? 'warning' : 'info');
+                });
+            }
+        }
+
+        async function testLocationFiltering() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🎯 Testing location filtering logic...', 'info');
+
+            // Test each location
+            const locations = ['BIRMINGHAM', 'BERKLEY', 'UWM'];
+            
+            for (const loc of locations) {
+                addResult(`<h3>Testing ${loc} filter:</h3>`, 'info');
+                
+                // Simulate the cafe-kitchen-orders.js logic
+                const { data: locationData } = await supabase
+                    .from('cafe_locations')
+                    .select('id')
+                    .eq('code', loc)
+                    .single();
+
+                if (locationData) {
+                    // First query - what the function currently does
+                    const { data: allOrders } = await supabase
+                        .from('cafe_orders')
+                        .select('*, cafe_locations(code)')
+                        .in('status', ['placed', 'in_prep', 'ready']);
+
+                    // Filter in JS like the current code
+                    const filteredOrders = allOrders.filter(order => 
+                        order.cafe_locations?.code === loc
+                    );
+
+                    // What it SHOULD do - filter in the query
+                    const { data: correctOrders } = await supabase
+                        .from('cafe_orders')
+                        .select('*, cafe_locations(code)')
+                        .in('status', ['placed', 'in_prep', 'ready'])
+                        .eq('location_id', locationData.id);
+
+                    addResult(`
+                        Current method (filter in JS): ${filteredOrders.length} orders<br>
+                        Correct method (filter in DB): ${correctOrders?.length || 0} orders<br>
+                        ${filteredOrders.length !== (correctOrders?.length || 0) ? 
+                            '<strong style="color: red;">⚠️ MISMATCH IN RESULTS!</strong>' : 
+                            '✅ Results match'}
+                    `, filteredOrders.length !== (correctOrders?.length || 0) ? 'error' : 'success');
+                }
+            }
+        }
+
+        async function checkLocationIds() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            addResult('🏷️ Checking location ID consistency...', 'info');
+
+            const { data: locations } = await supabase
+                .from('cafe_locations')
+                .select('*')
+                .order('code');
+
+            addResult('<h3>Location ID Mapping:</h3>', 'info');
+            addResult(`<table>
+                <tr><th>Location Code</th><th>Location ID (UUID)</th></tr>
+                ${locations.map(loc => `
+                    <tr>
+                        <td><strong>${loc.code}</strong></td>
+                        <td><code>${loc.id}</code></td>
+                    </tr>
+                `).join('')}
+            </table>`, 'info');
+
+            // Check if any orders have location_ids that don't match their order number prefix
+            const { data: orders } = await supabase
+                .from('cafe_orders')
+                .select('order_number, location_id, cafe_locations(code)')
+                .in('status', ['placed', 'in_prep', 'ready']);
+
+            const mismatches = orders.filter(order => {
+                const prefix = order.order_number.split('-')[0];
+                return prefix !== order.cafe_locations?.code;
+            });
+
+            if (mismatches.length > 0) {
+                addResult(`<h3>⚠️ Found ${mismatches.length} orders with location mismatches:</h3>`, 'error');
+                mismatches.forEach(order => {
+                    const prefix = order.order_number.split('-')[0];
+                    addResult(`
+                        Order ${order.order_number}: 
+                        Prefix suggests ${prefix}, 
+                        but location_id points to ${order.cafe_locations?.code || 'UNKNOWN'}
+                    `, 'error');
+                });
+            } else {
+                addResult('✅ All order numbers match their location IDs', 'success');
+            }
+        }
+
+        function filterLocation(location) {
+            currentFilter = location;
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            checkActiveOrders();
+        }
+    </script>
+</body>
+</html>

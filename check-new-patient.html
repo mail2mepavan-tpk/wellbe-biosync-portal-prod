@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check New Patient</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+        }
+        .patient-info {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        .field {
+            margin: 10px 0;
+            padding: 8px;
+            background: white;
+            border-radius: 4px;
+        }
+        .field strong {
+            display: inline-block;
+            width: 200px;
+        }
+        .success {
+            color: #28a745;
+        }
+        .error {
+            color: #dc3545;
+        }
+        .warning {
+            color: #ffc107;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Check Patient: test@infinitymgtsys.com</h1>
+        <div id="results">Loading...</div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        async function checkPatient() {
+            const resultsDiv = document.getElementById('results');
+            
+            try {
+                // Get the patient
+                const { data: patient, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('email', 'test@infinitymgtsys.com')
+                    .single();
+                
+                if (error) {
+                    resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                    return;
+                }
+                
+                resultsDiv.innerHTML = `
+                    <div class="patient-info">
+                        <h2>Patient Record</h2>
+                        <div class="field"><strong>ID:</strong> ${patient.id}</div>
+                        <div class="field"><strong>Patient ID:</strong> ${patient.patient_id}</div>
+                        <div class="field"><strong>Name:</strong> ${patient.first_name} ${patient.last_name}</div>
+                        <div class="field"><strong>Email:</strong> ${patient.email}</div>
+                        <div class="field"><strong>Patient Type:</strong> <span class="${patient.patient_type === 'active' ? 'success' : 'warning'}">${patient.patient_type}</span></div>
+                        <div class="field"><strong>Created:</strong> ${new Date(patient.created_at).toLocaleString()}</div>
+                        
+                        <h3 style="margin-top: 20px;">TT Enrollment Fields</h3>
+                        <div class="field"><strong>TT Enrollment Status:</strong> <span class="${patient.tt_enrollment_status ? 'success' : 'error'}">${patient.tt_enrollment_status || 'NULL'}</span></div>
+                        <div class="field"><strong>TT Program ID:</strong> <span class="${patient.tt_program_id ? 'success' : 'error'}">${patient.tt_program_id || 'NULL'}</span></div>
+                        <div class="field"><strong>TT Current Week:</strong> ${patient.tt_current_week || 'NULL'}</div>
+                        <div class="field"><strong>TT Start Date:</strong> ${patient.tt_start_date || 'NULL'}</div>
+                    </div>
+                    
+                    <h3>Quick Fix Options</h3>
+                    <button onclick="manuallyEnroll('${patient.id}')">Manually Set TT Enrollment</button>
+                    <button onclick="window.location.href='/staff/tt/report-viewer.html'">Go to TT Reports</button>
+                `;
+                
+                // Check audit log
+                const { data: audits, error: auditError } = await supabase
+                    .from('tt_audit_log')
+                    .select('*')
+                    .or(`patient_id.eq.${patient.id},details->>email.eq.test@infinitymgtsys.com`)
+                    .order('performed_at', { ascending: false })
+                    .limit(5);
+                
+                if (!auditError && audits && audits.length > 0) {
+                    resultsDiv.innerHTML += `
+                        <div class="patient-info">
+                            <h3>Recent Audit Log Entries</h3>
+                            ${audits.map(a => `
+                                <div class="field">
+                                    <strong>${new Date(a.performed_at).toLocaleString()}</strong><br>
+                                    Action: ${a.action}<br>
+                                    Details: <pre style="font-size: 0.8em;">${JSON.stringify(a.details, null, 2)}</pre>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+                }
+                
+                // Check TT-specific tables
+                const { data: intakes, error: intakeError } = await supabase
+                    .from('tt_intakes')
+                    .select('*')
+                    .eq('patient_id', patient.id);
+                
+                const { data: plans, error: planError } = await supabase
+                    .from('tt_weekly_plans')
+                    .select('*')
+                    .eq('patient_id', patient.id);
+                
+                resultsDiv.innerHTML += `
+                    <div class="patient-info">
+                        <h3>TT Database Records</h3>
+                        <div class="field"><strong>tt_intakes records:</strong> <span class="${intakes && intakes.length > 0 ? 'success' : 'error'}">${intakes ? intakes.length : 0}</span></div>
+                        <div class="field"><strong>tt_weekly_plans records:</strong> <span class="${plans && plans.length > 0 ? 'success' : 'error'}">${plans ? plans.length : 0}</span></div>
+                        ${intakes && intakes.length > 0 ? `
+                            <details>
+                                <summary>Intake Details</summary>
+                                <pre style="font-size: 0.8em;">${JSON.stringify(intakes[0], null, 2)}</pre>
+                            </details>
+                        ` : ''}
+                        ${plans && plans.length > 0 ? `
+                            <details>
+                                <summary>Plan Details</summary>
+                                <pre style="font-size: 0.8em;">${JSON.stringify(plans[0], null, 2)}</pre>
+                            </details>
+                        ` : ''}
+                    </div>
+                `;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+
+        async function manuallyEnroll(patientId) {
+            if (!confirm('Manually set TT enrollment fields for this patient?')) return;
+            
+            try {
+                const { error } = await supabase
+                    .from('master_patients')
+                    .update({
+                        tt_enrollment_status: 'active',
+                        tt_program_id: `TT-2025-${Date.now().toString().slice(-6)}`,
+                        tt_current_week: 1,
+                        tt_start_date: new Date().toISOString().split('T')[0]
+                    })
+                    .eq('id', patientId);
+                
+                if (error) throw error;
+                
+                alert('TT enrollment set successfully!');
+                checkPatient(); // Reload
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+
+        // Check on load
+        window.onload = checkPatient;
+    </script>
+</body>
+</html>

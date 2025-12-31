@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Library Diagnostic Tool</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .description {
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+        .section h2 {
+            color: #444;
+            margin-bottom: 15px;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .qr-display {
+            margin-top: 20px;
+            padding: 20px;
+            background: white;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        .qr-item {
+            background: #fff;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 5px;
+            border: 1px solid #e0e0e0;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+        .qr-item img {
+            max-width: 150px;
+            max-height: 150px;
+        }
+        .qr-info {
+            flex: 1;
+        }
+        .qr-info h3 {
+            margin: 0 0 10px 0;
+            color: #333;
+        }
+        .qr-info p {
+            margin: 5px 0;
+            color: #666;
+            font-size: 14px;
+        }
+        .no-qr {
+            color: #999;
+            text-align: center;
+            padding: 40px;
+        }
+        .stats {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+        .delete-btn {
+            background: #f44336;
+        }
+        .delete-btn:hover {
+            background: #d32f2f;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>QR Library Diagnostic Tool</h1>
+        <p class="description">This tool helps diagnose and manage QR codes stored in the browser's localStorage.</p>
+        
+        <div class="section">
+            <h2>QR Code Statistics</h2>
+            <div id="stats" class="stats">Loading statistics...</div>
+            <button onclick="refreshData()">Refresh Data</button>
+            <button onclick="exportQRData()">Export QR Data</button>
+        </div>
+        
+        <div class="section">
+            <h2>Saved QR Codes</h2>
+            <div id="qr-library">Loading QR codes...</div>
+        </div>
+        
+        <div class="section">
+            <h2>Raw Data</h2>
+            <button onclick="showRawData()">Show Raw Data</button>
+            <button onclick="clearAllQRCodes()" class="delete-btn">Clear All QR Codes</button>
+            <pre id="raw-data" style="display: none;"></pre>
+        </div>
+    </div>
+
+    <script>
+        let savedQRCodes = [];
+
+        async function loadQRData() {
+            try {
+                const response = await fetch('/.netlify/functions/qr-codes-handler');
+                if (!response.ok) {
+                    throw new Error('Failed to load QR codes from database');
+                }
+                savedQRCodes = await response.json();
+                displayStats();
+                displayQRCodes();
+            } catch (error) {
+                console.error('Error loading QR data:', error);
+                document.getElementById('stats').innerHTML = `<p style="color: red;">Error loading QR data: ${error.message}</p>`;
+            }
+        }
+
+        function displayStats() {
+            const stats = document.getElementById('stats');
+            const totalQRs = savedQRCodes.length;
+            const vcardQRs = savedQRCodes.filter(qr => qr.type === 'vcard').length;
+            const urlQRs = savedQRCodes.filter(qr => qr.type === 'url').length;
+            const employeeQRs = savedQRCodes.filter(qr => qr.type === 'employee').length;
+            
+            stats.innerHTML = `
+                <p><strong>Total QR Codes:</strong> ${totalQRs}</p>
+                <p><strong>vCard QR Codes:</strong> ${vcardQRs}</p>
+                <p><strong>URL QR Codes:</strong> ${urlQRs}</p>
+                <p><strong>Employee Tracking QR Codes:</strong> ${employeeQRs}</p>
+                <p><strong>Storage Location:</strong> ☁️ Cloud Database</p>
+            `;
+        }
+
+        function displayQRCodes() {
+            const library = document.getElementById('qr-library');
+            
+            if (savedQRCodes.length === 0) {
+                library.innerHTML = '<div class="no-qr">No QR codes saved yet.</div>';
+                return;
+            }
+            
+            let html = '';
+            savedQRCodes.forEach((qr, index) => {
+                const createdDate = new Date(qr.created_at || qr.createdAt).toLocaleString();
+                let infoHtml = '';
+                
+                if (qr.type === 'vcard') {
+                    const data = qr.data || qr.formData || {};
+                    infoHtml = `
+                        <h3>vCard: ${qr.name || data.name || 'Unknown'}</h3>
+                        <p><strong>Email:</strong> ${data.email || 'N/A'}</p>
+                        <p><strong>Phone:</strong> ${data.phone || data.mobile || data.workPhone || 'N/A'}</p>
+                        <p><strong>Organization:</strong> ${data.organization || data.company || 'N/A'}</p>
+                    `;
+                } else if (qr.type === 'employee') {
+                    infoHtml = `
+                        <h3>Employee Tracking: ${qr.employee_name || qr.employeeName || 'Unknown'}</h3>
+                        <p><strong>URL:</strong> ${qr.url || qr.data || 'N/A'}</p>
+                    `;
+                } else if (qr.type === 'url') {
+                    infoHtml = `
+                        <h3>URL QR Code</h3>
+                        <p><strong>URL:</strong> ${qr.url || qr.data || 'N/A'}</p>
+                    `;
+                } else {
+                    infoHtml = `
+                        <h3>${qr.type || 'Unknown Type'} QR Code</h3>
+                        <p><strong>Data:</strong> ${qr.data ? (typeof qr.data === 'string' ? qr.data.substring(0, 100) + '...' : JSON.stringify(qr.data).substring(0, 100) + '...') : 'N/A'}</p>
+                    `;
+                }
+                
+                html += `
+                    <div class="qr-item">
+                        <img src="${qr.image_data || qr.qrImage || qr.image}" alt="QR Code">
+                        <div class="qr-info">
+                            ${infoHtml}
+                            <p><strong>Created:</strong> ${createdDate}</p>
+                        </div>
+                        <div>
+                            <button onclick="downloadQR(${index})">Download</button>
+                            <button onclick="deleteQR('${qr.id}')" class="delete-btn">Delete</button>
+                        </div>
+                    </div>
+                `;
+            });
+            
+            library.innerHTML = html;
+        }
+
+        async function refreshData() {
+            await loadQRData();
+        }
+
+        function exportQRData() {
+            const dataStr = JSON.stringify(savedQRCodes, null, 2);
+            const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+            
+            const exportFileDefaultName = `qr-codes-backup-${new Date().toISOString().split('T')[0]}.json`;
+            
+            const linkElement = document.createElement('a');
+            linkElement.setAttribute('href', dataUri);
+            linkElement.setAttribute('download', exportFileDefaultName);
+            linkElement.click();
+        }
+
+        async function showRawData() {
+            const rawDataEl = document.getElementById('raw-data');
+            rawDataEl.textContent = JSON.stringify(savedQRCodes, null, 2);
+            rawDataEl.style.display = rawDataEl.style.display === 'none' ? 'block' : 'none';
+        }
+
+        async function clearAllQRCodes() {
+            if (confirm('Are you sure you want to delete ALL QR codes from the database? This action cannot be undone.')) {
+                alert('Bulk deletion is not implemented for security reasons. Please delete QR codes individually.');
+            }
+        }
+
+        function downloadQR(index) {
+            const qr = savedQRCodes[index];
+            const link = document.createElement('a');
+            link.download = `qr-code-${qr.type}-${new Date().getTime()}.png`;
+            link.href = qr.image_data || qr.qrImage || qr.image;
+            link.click();
+        }
+
+        async function deleteQR(id) {
+            if (confirm('Are you sure you want to delete this QR code?')) {
+                try {
+                    const response = await fetch(`/.netlify/functions/qr-codes-handler?id=${id}`, {
+                        method: 'DELETE'
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error('Failed to delete QR code');
+                    }
+                    
+                    alert('QR code deleted successfully!');
+                    await loadQRData();
+                } catch (error) {
+                    console.error('Error deleting QR code:', error);
+                    alert('Failed to delete QR code. Please try again.');
+                }
+            }
+        }
+
+        // Database version doesn't support adding test QR codes directly
+        function addTestQRCode() {
+            alert('Please use the QR Code Generator to create new QR codes.');
+            window.location.href = '/staff/qr-code-generator.html';
+        }
+
+        // Load data on page load
+        window.onload = async function() {
+            await loadQRData();
+        };
+    </script>
+</body>
+</html>

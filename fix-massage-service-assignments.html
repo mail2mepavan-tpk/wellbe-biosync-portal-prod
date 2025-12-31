@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Massage Service Assignments - Be Well LifeStyle Centers</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; max-width: 800px; margin: 0 auto; }
+        .success { color: green; background: #f0f8f0; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        .error { color: red; background: #fff0f0; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        .warning { color: orange; background: #fff8f0; padding: 10px; border-radius: 5px; margin: 10px 0; }
+        button { background: #3E5B3D; color: white; border: none; padding: 15px 30px; border-radius: 5px; cursor: pointer; font-size: 16px; margin: 5px; }
+        button:hover { background: #2d4329; }
+        .auto-fix { background: #e74c3c; }
+        .auto-fix:hover { background: #c0392b; }
+    </style>
+</head>
+<body>
+    <h1>🚨 URGENT: Fix Massage Service Staff Assignments</h1>
+    <p><strong>Problem:</strong> Staff assigned to wrong massage service causing "0 providers" in booking system</p>
+    
+    <button class="auto-fix" onclick="autoFixMassageAssignments()">🔧 AUTO-FIX NOW</button>
+    <button onclick="analyzeOnly()">🔍 Analyze Only</button>
+    
+    <div id="results"></div>
+    
+    <script src="/config.js"></script>
+    <script>
+        let supabase;
+        
+        // Initialize Supabase
+        window.addEventListener('load', () => {
+            try {
+                if (typeof config !== 'undefined' && config.api && config.api.supabase) {
+                    const { createClient } = window.supabase;
+                    supabase = createClient(config.api.supabase.url, config.api.supabase.anonKey);
+                    log('✅ Supabase initialized successfully');
+                    // Auto-run analysis
+                    analyzeOnly();
+                } else {
+                    log('❌ Config not found', 'error');
+                }
+            } catch (error) {
+                log('❌ Supabase initialization failed: ' + error.message, 'error');
+            }
+        });
+        
+        function log(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = type;
+            div.innerHTML = message;
+            document.getElementById('results').appendChild(div);
+        }
+        
+        async function analyzeOnly() {
+            try {
+                log('<h3>🔍 ANALYZING MASSAGE SERVICE ASSIGNMENT PROBLEM</h3>');
+                
+                // Get all massage services
+                const { data: massageServices, error: serviceError } = await supabase
+                    .from('services')
+                    .select('*')
+                    .or('name.ilike.%massage%,category.ilike.%massage%')
+                    .order('created_at');
+                    
+                if (serviceError) {
+                    log('❌ Error loading services: ' + serviceError.message, 'error');
+                    return;
+                }
+                
+                log(`📊 Found ${massageServices.length} massage services:`);
+                massageServices.forEach((service, i) => {
+                    log(`${i+1}. "${service.name}" (ID: ${service.id})`);
+                });
+                
+                // Get all staff
+                const { data: allStaff, error: staffError } = await supabase
+                    .from('staff')
+                    .select('*')
+                    .order('name');
+                    
+                if (staffError) {
+                    log('❌ Error loading staff: ' + staffError.message, 'error');
+                    return;
+                }
+                
+                log(`👥 Found ${allStaff.length} staff members:`);
+                
+                // Check which staff are assigned to massage services
+                let staffWithMassageAssignments = [];
+                
+                for (const staff of allStaff) {
+                    let assignedServices = [];
+                    
+                    try {
+                        if (staff.assigned_services) {
+                            if (Array.isArray(staff.assigned_services)) {
+                                assignedServices = staff.assigned_services;
+                            } else {
+                                assignedServices = JSON.parse(staff.assigned_services);
+                            }
+                        }
+                    } catch (e) {
+                        assignedServices = [];
+                    }
+                    
+                    // Check if any assigned service is a massage service
+                    const hasMassageAssignment = assignedServices.some(serviceId => 
+                        massageServices.some(ms => ms.id === serviceId)
+                    );
+                    
+                    if (hasMassageAssignment || staff.name.toLowerCase().includes('pontip')) {
+                        staffWithMassageAssignments.push({
+                            staff,
+                            assignedServices,
+                            hasMassageAssignment
+                        });
+                    }
+                    
+                    log(`${staff.name}: ${assignedServices.length} services assigned ${hasMassageAssignment ? '(HAS MASSAGE)' : ''}`);
+                }
+                
+                log(`<h4>🎯 STAFF WITH MASSAGE ASSIGNMENTS: ${staffWithMassageAssignments.length}</h4>`);
+                
+                if (staffWithMassageAssignments.length === 0) {
+                    log('❌ CRITICAL PROBLEM: No staff assigned to any massage service!', 'error');
+                    log('This explains why booking shows "0 providers for Therapeutic Massage"', 'error');
+                } else {
+                    staffWithMassageAssignments.forEach(item => {
+                        log(`• ${item.staff.name}: ${item.assignedServices.join(', ')}`);
+                    });
+                }
+                
+                // Check what booking system would query
+                const { data: bookableServices, error: bookingError } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .eq('allow_online_booking', true)
+                    .or('name.ilike.%massage%,category.ilike.%massage%')
+                    .order('sort_order');
+                    
+                if (bookingError) {
+                    log('❌ Booking query failed: ' + bookingError.message, 'error');
+                } else {
+                    log(`<h4>📋 BOOKING SYSTEM SHOWS: ${bookableServices.length} services</h4>`);
+                    bookableServices.forEach(service => {
+                        log(`• "${service.name}" (ID: ${service.id})`);
+                        
+                        // Count staff assigned to this specific service
+                        const staffCount = allStaff.filter(staff => {
+                            let assignedServices = [];
+                            try {
+                                if (staff.assigned_services) {
+                                    if (Array.isArray(staff.assigned_services)) {
+                                        assignedServices = staff.assigned_services;
+                                    } else {
+                                        assignedServices = JSON.parse(staff.assigned_services);
+                                    }
+                                }
+                            } catch (e) {
+                                assignedServices = [];
+                            }
+                            return assignedServices.includes(service.id);
+                        }).length;
+                        
+                        log(`  → ${staffCount} staff assigned to this service`);
+                        
+                        if (staffCount === 0) {
+                            log(`  → ❌ THIS IS THE PROBLEM! No staff assigned to "${service.name}"`, 'error');
+                        }
+                    });
+                }
+                
+            } catch (error) {
+                log('❌ Error analyzing: ' + error.message, 'error');
+            }
+        }
+        
+        async function autoFixMassageAssignments() {
+            try {
+                log('<h3>🔧 AUTO-FIXING MASSAGE SERVICE ASSIGNMENTS</h3>');
+                
+                // Get the "Therapeutic Massage" service (the one showing in booking)
+                const { data: therapeuticMassage, error: serviceError } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('name', 'Therapeutic Massage')
+                    .single();
+                    
+                if (serviceError || !therapeuticMassage) {
+                    log('❌ Could not find "Therapeutic Massage" service', 'error');
+                    return;
+                }
+                
+                log(`✅ Found "Therapeutic Massage" service (ID: ${therapeuticMassage.id})`);
+                
+                // Get Pontip (should be assigned to massage)
+                const { data: pontip, error: pontipError } = await supabase
+                    .from('staff')
+                    .select('*')
+                    .ilike('name', '%pontip%')
+                    .single();
+                    
+                if (pontipError || !pontip) {
+                    log('❌ Could not find Pontip in staff', 'error');
+                    return;
+                }
+                
+                log(`✅ Found staff: ${pontip.name} (ID: ${pontip.id})`);
+                
+                // Parse current assigned services
+                let currentServices = [];
+                try {
+                    if (pontip.assigned_services) {
+                        if (Array.isArray(pontip.assigned_services)) {
+                            currentServices = pontip.assigned_services;
+                        } else {
+                            currentServices = JSON.parse(pontip.assigned_services);
+                        }
+                    }
+                } catch (e) {
+                    currentServices = [];
+                }
+                
+                log(`Current services for ${pontip.name}: ${currentServices.length}`);
+                
+                // Add Therapeutic Massage service if not already assigned
+                if (!currentServices.includes(therapeuticMassage.id)) {
+                    currentServices.push(therapeuticMassage.id);
+                    log(`➕ Adding "Therapeutic Massage" to ${pontip.name}'s services`);
+                } else {
+                    log(`✅ ${pontip.name} already assigned to "Therapeutic Massage"`);
+                }
+                
+                // Update staff with the service assignment
+                const { error: updateError } = await supabase
+                    .from('staff')
+                    .update({
+                        assigned_services: JSON.stringify(currentServices),
+                        updated_at: new Date().toISOString()
+                    })
+                    .eq('id', pontip.id);
+                    
+                if (updateError) {
+                    log('❌ Error updating staff: ' + updateError.message, 'error');
+                    return;
+                }
+                
+                log(`🎉 SUCCESS! ${pontip.name} now assigned to "Therapeutic Massage"`, 'success');
+                
+                // Verify the fix
+                log('<h4>🧪 VERIFYING FIX...</h4>');
+                
+                const { data: updatedStaff, error: verifyError } = await supabase
+                    .from('staff')
+                    .select('*')
+                    .eq('id', pontip.id)
+                    .single();
+                    
+                if (verifyError) {
+                    log('❌ Error verifying: ' + verifyError.message, 'error');
+                    return;
+                }
+                
+                let verifyServices = [];
+                try {
+                    if (updatedStaff.assigned_services) {
+                        if (Array.isArray(updatedStaff.assigned_services)) {
+                            verifyServices = updatedStaff.assigned_services;
+                        } else {
+                            verifyServices = JSON.parse(updatedStaff.assigned_services);
+                        }
+                    }
+                } catch (e) {
+                    verifyServices = [];
+                }
+                
+                const hasMassageAssignment = verifyServices.includes(therapeuticMassage.id);
+                
+                if (hasMassageAssignment) {
+                    log('✅ VERIFICATION PASSED: Staff correctly assigned to Therapeutic Massage', 'success');
+                    log('✅ The booking system should now show providers for massage!', 'success');
+                    log('<a href="/book-appointment-new.html" style="color: #3E5B3D; font-weight: bold;">🔗 TEST BOOKING SYSTEM NOW</a>');
+                } else {
+                    log('❌ VERIFICATION FAILED: Assignment did not take effect', 'error');
+                }
+                
+            } catch (error) {
+                log('❌ Error in auto-fix: ' + error.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

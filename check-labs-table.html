@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Labs Table</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        button {
+            background-color: #2563eb;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #1d4ed8;
+        }
+        pre {
+            background-color: #f3f4f6;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .success { color: #10b981; }
+        .error { color: #ef4444; }
+        .warning { color: #f59e0b; }
+    </style>
+</head>
+<body>
+    <h1>Check master_patient_labs Table</h1>
+    
+    <button onclick="checkTable()">Check if Table Exists</button>
+    <button onclick="createTable()">Create Table (Run SQL Migration)</button>
+    <button onclick="checkPatient()">Check Test Patient</button>
+    
+    <div id="results"></div>
+
+    <!-- Include Supabase BEFORE using it -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <script>
+        // Initialize Supabase after DOM loads
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTg4Mjk3NzgsImV4cCI6MjAzNDQwNTc3OH0.5kL6PqFO4B5CjPOtiNz1O3SbpCdCe4tuG6W-Hs12xXU';
+        
+        let supabase;
+        let resultsDiv;
+        
+        // Wait for DOM and Supabase to load
+        window.addEventListener('DOMContentLoaded', () => {
+            resultsDiv = document.getElementById('results');
+            
+            if (window.supabase) {
+                const { createClient } = window.supabase;
+                supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                log('✅ Supabase initialized', 'success');
+            } else {
+                log('❌ Supabase library failed to load', 'error');
+            }
+        });
+        
+        function log(message, type = '') {
+            resultsDiv.innerHTML += `<div class="${type}">${message}</div>`;
+        }
+        
+        async function checkTable() {
+            if (!supabase) {
+                alert('Supabase not initialized. Please refresh the page.');
+                return;
+            }
+            
+            resultsDiv.innerHTML = '<h2>Checking master_patient_labs table...</h2>';
+            
+            try {
+                // Try a simple query
+                const { data, error } = await supabase
+                    .from('master_patient_labs')
+                    .select('count')
+                    .limit(1);
+                
+                if (error) {
+                    log('❌ Table query failed:', 'error');
+                    log(`<pre>${JSON.stringify(error, null, 2)}</pre>`);
+                    
+                    if (error.message.includes('relation') && error.message.includes('does not exist')) {
+                        log('⚠️ The master_patient_labs table does not exist!', 'warning');
+                        log('👉 Click "Create Table" to run the SQL migration', 'warning');
+                    }
+                } else {
+                    log('✅ Table exists and is accessible!', 'success');
+                    
+                    // Get row count
+                    const { count } = await supabase
+                        .from('master_patient_labs')
+                        .select('*', { count: 'exact', head: true });
+                    
+                    log(`Total records in table: ${count || 0}`, 'success');
+                }
+            } catch (err) {
+                log('❌ Exception:', 'error');
+                log(`<pre>${err.message}</pre>`);
+            }
+        }
+        
+        function createTable() {
+            resultsDiv.innerHTML = '<h2>SQL Migration Required</h2>';
+            
+            log('To create the master_patient_labs table:', 'warning');
+            log('1. Go to your Supabase dashboard', 'warning');
+            log('2. Navigate to SQL Editor', 'warning');
+            log('3. Run the SQL from: /sql/add-master-patient-labs.sql', 'warning');
+            log('');
+            log('The migration will:', 'success');
+            log('- Create the master_patient_labs table', 'success');
+            log('- Set up proper indexes', 'success');
+            log('- Configure RLS policies', 'success');
+            log('- Add necessary triggers', 'success');
+        }
+        
+        async function checkPatient() {
+            if (!supabase) {
+                alert('Supabase not initialized. Please refresh the page.');
+                return;
+            }
+            
+            resultsDiv.innerHTML = '<h2>Checking for Nicholas McGrath patient...</h2>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .or('email.eq.nick.mcgrath@gmail.com,email.eq.nickmcgrath@gmail.com')
+                    .order('created_at', { ascending: false });
+                
+                if (error) {
+                    log('❌ Error checking patients:', 'error');
+                    log(`<pre>${JSON.stringify(error, null, 2)}</pre>`);
+                } else if (data && data.length > 0) {
+                    log(`✅ Found ${data.length} patient record(s):`, 'success');
+                    data.forEach(patient => {
+                        log(`<pre>ID: ${patient.id}
+Name: ${patient.first_name} ${patient.last_name}
+Email: ${patient.email}
+Phone: ${patient.phone}
+Patient ID: ${patient.patient_id}
+Created: ${patient.created_at}</pre>`);
+                    });
+                } else {
+                    log('⚠️ No patient found with that email', 'warning');
+                }
+            } catch (err) {
+                log('❌ Exception:', 'error');
+                log(`<pre>${err.message}</pre>`);
+            }
+        }
+    </script>
+</body>
+</html>

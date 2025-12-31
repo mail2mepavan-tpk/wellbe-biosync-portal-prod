@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Check-in Linker - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/config.js"></script>
+    <script src="js/bewell-config.js"></script>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            padding: 20px; 
+            background: #f5f6fa;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .success { 
+            color: #059669; 
+            background: #ecfdf5; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #a7f3d0;
+            margin: 15px 0;
+        }
+        .error { 
+            color: #ef4444; 
+            background: #fef2f2; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #fecaca;
+            margin: 15px 0;
+        }
+        .info { 
+            color: #0369a1; 
+            background: #f0f9ff; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #7dd3fc;
+            margin: 15px 0;
+        }
+        .btn {
+            background: #6366f1;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 8px;
+        }
+        .btn:hover {
+            background: #4f46e5;
+        }
+        .btn-success {
+            background: #10b981;
+        }
+        .btn-success:hover {
+            background: #059669;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 14px;
+        }
+        th, td {
+            border: 1px solid #e5e7eb;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f9fafb;
+            font-weight: 600;
+        }
+        .linked { background: #f0fdf4; }
+        .unlinked { background: #fef2f2; }
+        .fixed { background: #e0f2fe; }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-card {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 15px;
+            text-align: center;
+        }
+        .stat-number {
+            font-size: 24px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .stat-label {
+            font-size: 14px;
+            color: #64748b;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔗 Simple Check-in Linker</h1>
+        <p>This tool links unlinked check-ins to existing patients using name matching only (most reliable method).</p>
+
+        <div class="info">
+            <h3>📋 How This Works</h3>
+            <p>Based on the console log analysis, <strong>name matching is working perfectly</strong> while phone lookup has database issues.</p>
+            <p>This simplified tool focuses only on name-based linking to maximize success rate.</p>
+        </div>
+
+        <div style="margin: 20px 0;">
+            <button class="btn" onclick="analyzeUnlinked()">
+                📊 Analyze Unlinked Check-ins
+            </button>
+            <button class="btn btn-success" onclick="linkByNameOnly()">
+                🔗 Link by Name (Existing Patients Only)
+            </button>
+        </div>
+
+        <div id="resultsSection"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        let supabase = null;
+
+        function initializeSupabase() {
+            try {
+                if (window.supabase && window.BEWELL_CONFIG) {
+                    supabase = window.supabase.createClient(
+                        window.BEWELL_CONFIG.SUPABASE_URL, 
+                        window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                    );
+                    return true;
+                } else if (typeof createClient !== 'undefined' && window.SUPABASE_URL) {
+                    supabase = createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+                    return true;
+                } else {
+                    console.error('Supabase not available');
+                    return false;
+                }
+            } catch (error) {
+                console.error('Failed to initialize Supabase:', error);
+                return false;
+            }
+        }
+
+        // Simple name-based patient lookup
+        async function findPatientByName(checkinName) {
+            if (!checkinName || checkinName.trim().length < 2) {
+                return null;
+            }
+            
+            try {
+                const nameParts = checkinName.trim().toUpperCase().split(' ');
+                if (nameParts.length >= 2) {
+                    const firstName = nameParts[0];
+                    const lastName = nameParts.slice(1).join(' ');
+                    
+                    console.log(`🔍 Searching for: ${firstName} ${lastName}`);
+                    
+                    const { data: nameMatches, error: nameError } = await supabase
+                        .from('master_patients')
+                        .select('id, first_name, last_name, phone, email')
+                        .ilike('first_name', `%${firstName}%`)
+                        .ilike('last_name', `%${lastName}%`)
+                        .limit(5);
+                    
+                    if (!nameError && nameMatches && nameMatches.length > 0) {
+                        // Prefer exact match
+                        const exactMatch = nameMatches.find(p => 
+                            p.first_name.toUpperCase() === firstName && 
+                            p.last_name.toUpperCase() === lastName
+                        );
+                        
+                        const match = exactMatch || nameMatches[0];
+                        console.log(`✅ Found: ${match.first_name} ${match.last_name} (ID: ${match.id})`);
+                        return match;
+                    }
+                }
+                
+                console.log(`❌ No patient found for: ${checkinName}`);
+                return null;
+                
+            } catch (error) {
+                console.error('Name lookup failed:', error);
+                return null;
+            }
+        }
+
+        async function analyzeUnlinked() {
+            const resultsSection = document.getElementById('resultsSection');
+            resultsSection.innerHTML = '<div class="info">Analyzing unlinked check-ins...</div>';
+            
+            try {
+                const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString().split('T')[0];
+                
+                const { data: unlinkedCheckins, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .gte('created_at', twoDaysAgo + 'T00:00:00')
+                    .is('master_patient_id', null)
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                if (unlinkedCheckins.length === 0) {
+                    resultsSection.innerHTML = '<div class="success"><h3>✅ No unlinked check-ins found!</h3></div>';
+                    return;
+                }
+                
+                let html = `
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-number">${unlinkedCheckins.length}</div>
+                            <div class="stat-label">Unlinked Check-ins</div>
+                        </div>
+                    </div>
+                    
+                    <h3>❌ Unlinked Check-ins</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Name</th>
+                                <th>Phone</th>
+                                <th>Location</th>
+                                <th>Service #1</th>
+                                <th>Service #2</th>
+                                <th>Match Preview</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+                
+                // Preview potential matches
+                for (const checkin of unlinkedCheckins) {
+                    const time = new Date(checkin.created_at).toLocaleString();
+                    const potentialMatch = await findPatientByName(checkin.name);
+                    const matchDisplay = potentialMatch ? 
+                        `✅ ${potentialMatch.first_name} ${potentialMatch.last_name}` : 
+                        '❌ No match';
+                    
+                    html += `
+                        <tr class="unlinked">
+                            <td>${time}</td>
+                            <td><strong>${checkin.name || 'N/A'}</strong></td>
+                            <td>${checkin.phone || 'N/A'}</td>
+                            <td>${checkin.location || 'N/A'}</td>
+                            <td>${checkin.reason || checkin.service_1 || '-'}</td>
+                            <td>${checkin.sub_reason || checkin.service_2 || '-'}</td>
+                            <td>${matchDisplay}</td>
+                        </tr>
+                    `;
+                }
+                
+                html += '</tbody></table>';
+                resultsSection.innerHTML = html;
+                
+            } catch (error) {
+                console.error('Analysis failed:', error);
+                resultsSection.innerHTML = `<div class="error">Analysis failed: ${error.message}</div>`;
+            }
+        }
+
+        async function linkByNameOnly() {
+            const resultsSection = document.getElementById('resultsSection');
+            resultsSection.innerHTML = '<div class="info">Linking unlinked check-ins by name...</div>';
+            
+            try {
+                const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString().split('T')[0];
+                
+                const { data: unlinkedCheckins, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .gte('created_at', twoDaysAgo + 'T00:00:00')
+                    .is('master_patient_id', null)
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                if (unlinkedCheckins.length === 0) {
+                    resultsSection.innerHTML = '<div class="success"><h3>✅ No unlinked check-ins found!</h3></div>';
+                    return;
+                }
+                
+                let successful = 0;
+                let failed = 0;
+                const results = [];
+                
+                for (const checkin of unlinkedCheckins) {
+                    try {
+                        const patient = await findPatientByName(checkin.name);
+                        
+                        if (patient) {
+                            // Update checkin with patient ID
+                            const { error: updateError } = await supabase
+                                .from('patient_checkins')
+                                .update({ master_patient_id: patient.id })
+                                .eq('id', checkin.id);
+                            
+                            if (!updateError) {
+                                successful++;
+                                results.push({
+                                    checkinName: checkin.name,
+                                    patientName: `${patient.first_name} ${patient.last_name}`,
+                                    patientId: patient.id,
+                                    status: 'success'
+                                });
+                            } else {
+                                failed++;
+                                results.push({
+                                    checkinName: checkin.name,
+                                    status: 'update_failed',
+                                    error: updateError.message
+                                });
+                            }
+                        } else {
+                            failed++;
+                            results.push({
+                                checkinName: checkin.name,
+                                status: 'no_match'
+                            });
+                        }
+                    } catch (itemError) {
+                        failed++;
+                        results.push({
+                            checkinName: checkin.name,
+                            status: 'error',
+                            error: itemError.message
+                        });
+                    }
+                }
+                
+                // Display results
+                const successRate = unlinkedCheckins.length > 0 ? 
+                    ((successful / unlinkedCheckins.length) * 100).toFixed(1) : 0;
+                
+                let html = `
+                    <div class="${successful > 0 ? 'success' : 'info'}">
+                        <h3>🔗 Linking Complete</h3>
+                        <p><strong>Total Processed:</strong> ${unlinkedCheckins.length}</p>
+                        <p><strong>Successfully Linked:</strong> ${successful}</p>
+                        <p><strong>Failed/No Match:</strong> ${failed}</p>
+                        <p><strong>Success Rate:</strong> ${successRate}%</p>
+                    </div>
+                `;
+                
+                if (results.length > 0) {
+                    html += `
+                        <h4>📋 Detailed Results</h4>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Check-in Name</th>
+                                    <th>Matched Patient</th>
+                                    <th>Patient ID</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                    `;
+                    
+                    results.forEach(result => {
+                        const rowClass = result.status === 'success' ? 'fixed' : 'unlinked';
+                        const statusText = result.status === 'success' ? '✅ Linked' :
+                                         result.status === 'no_match' ? '❌ No Match' :
+                                         result.status === 'update_failed' ? '❌ Update Failed' :
+                                         '❌ Error';
+                        
+                        html += `
+                            <tr class="${rowClass}">
+                                <td><strong>${result.checkinName}</strong></td>
+                                <td>${result.patientName || '-'}</td>
+                                <td>${result.patientId || '-'}</td>
+                                <td>${statusText}</td>
+                            </tr>
+                        `;
+                    });
+                    
+                    html += '</tbody></table>';
+                }
+                
+                resultsSection.innerHTML = html;
+                
+            } catch (error) {
+                console.error('Linking failed:', error);
+                resultsSection.innerHTML = `<div class="error">Linking failed: ${error.message}</div>`;
+            }
+        }
+
+        // Initialize on load
+        window.addEventListener('load', () => {
+            if (initializeSupabase()) {
+                console.log('✅ Simple Check-in Linker loaded');
+            } else {
+                document.body.innerHTML = '<div class="error">Failed to initialize Supabase connection</div>';
+            }
+        });
+    </script>
+</body>
+</html>

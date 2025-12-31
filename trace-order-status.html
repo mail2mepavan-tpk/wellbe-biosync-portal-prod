@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Trace Order Status Changes</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .result { background: #f0f0f0; padding: 10px; margin: 10px 0; border-radius: 4px; }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        button { padding: 10px 20px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; margin: 5px; }
+        .order-details { background: #fff3cd; padding: 10px; margin: 10px 0; border: 1px solid #ffeaa7; }
+    </style>
+</head>
+<body>
+    <h1>Trace Order Status Changes</h1>
+    <p>Let's find the Tom's "Chips in a cup" order and see its exact status</p>
+    
+    <button onclick="findTomOrder()">Find Tom's Order</button>
+    <button onclick="checkMainKDS()">Check Main KDS</button>
+    <button onclick="checkCompletedOrders()">Check Completed Orders</button>
+    
+    <div id="result"></div>
+
+    <script>
+        async function findTomOrder() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = 'Looking for Tom\'s order...';
+            
+            try {
+                // Check both main KDS and completed orders
+                const [mainResponse, completedResponse] = await Promise.all([
+                    fetch('/.netlify/functions/cafe-kitchen-orders?location=BIRMINGHAM'),
+                    fetch('/.netlify/functions/cafe-kitchen-orders?location=BIRMINGHAM&status=completed')
+                ]);
+                
+                const mainResult = await mainResponse.json();
+                const completedResult = await completedResponse.json();
+                
+                // Find Tom's orders
+                const mainOrders = mainResult.orders || [];
+                const completedOrders = completedResult.orders || [];
+                
+                const tomMainOrders = mainOrders.filter(order => 
+                    order.customer_name?.toLowerCase().includes('tom') || 
+                    order.order_data?.cafe_order_items?.some(item => 
+                        item.item_name_snapshot?.toLowerCase().includes('chips')
+                    )
+                );
+                
+                const tomCompletedOrders = completedOrders.filter(order => 
+                    order.customer_name?.toLowerCase().includes('tom') || 
+                    order.order_data?.cafe_order_items?.some(item => 
+                        item.item_name_snapshot?.toLowerCase().includes('chips')
+                    )
+                );
+                
+                resultDiv.innerHTML = `
+                    <h3>Tom's Orders Found:</h3>
+                    
+                    <div class="order-details">
+                        <h4>📋 Main KDS Orders (${tomMainOrders.length}):</h4>
+                        ${tomMainOrders.map(order => `
+                            <p><strong>Order:</strong> ${order.order_number}</p>
+                            <p><strong>Customer:</strong> ${order.customer_name}</p>
+                            <p><strong>Status:</strong> ${order.status}</p>
+                            <p><strong>Payment Status:</strong> ${order.payment_status}</p>
+                            <p><strong>Created:</strong> ${new Date(order.created_at).toLocaleString()}</p>
+                            <p><strong>Items:</strong> ${order.order_data?.cafe_order_items?.map(i => i.item_name_snapshot).join(', ')}</p>
+                            <hr>
+                        `).join('')}
+                    </div>
+                    
+                    <div class="order-details">
+                        <h4>✅ Completed Orders (${tomCompletedOrders.length}):</h4>
+                        ${tomCompletedOrders.map(order => `
+                            <p><strong>Order:</strong> ${order.order_number}</p>
+                            <p><strong>Customer:</strong> ${order.customer_name}</p>
+                            <p><strong>Status:</strong> ${order.status}</p>
+                            <p><strong>Payment Status:</strong> ${order.payment_status}</p>
+                            <p><strong>Created:</strong> ${new Date(order.created_at).toLocaleString()}</p>
+                            <p><strong>Updated:</strong> ${new Date(order.updated_at).toLocaleString()}</p>
+                            <p><strong>Items:</strong> ${order.order_data?.cafe_order_items?.map(i => i.item_name_snapshot).join(', ')}</p>
+                            <hr>
+                        `).join('')}
+                    </div>
+                    
+                    <h3>Analysis:</h3>
+                    <p>If Tom's order is in Completed but not Main KDS, the status is being set to 'completed' automatically.</p>
+                `;
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `❌ Error: ${error.message}`;
+            }
+        }
+        
+        async function checkMainKDS() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = 'Checking main KDS...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/cafe-kitchen-orders?location=BIRMINGHAM');
+                const result = await response.json();
+                
+                resultDiv.innerHTML = `
+                    <h3>Main KDS Orders (Total: ${result.orders?.length || 0}):</h3>
+                    ${(result.orders || []).map(order => `
+                        <p><strong>${order.order_number}</strong> - ${order.customer_name} - Status: ${order.status} - Payment: ${order.payment_status}</p>
+                    `).join('') || '<p>No orders on main KDS</p>'}
+                `;
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `❌ Error: ${error.message}`;
+            }
+        }
+        
+        async function checkCompletedOrders() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = 'Checking completed orders...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/cafe-kitchen-orders?location=BIRMINGHAM&status=completed');
+                const result = await response.json();
+                
+                resultDiv.innerHTML = `
+                    <h3>Completed Orders (Total: ${result.orders?.length || 0}):</h3>
+                    ${(result.orders || []).slice(0, 5).map(order => `
+                        <p><strong>${order.order_number}</strong> - ${order.customer_name} - Status: ${order.status} - Payment: ${order.payment_status} - Created: ${new Date(order.created_at).toLocaleString()}</p>
+                    `).join('') || '<p>No completed orders</p>'}
+                `;
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `❌ Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>

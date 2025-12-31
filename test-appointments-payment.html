@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Appointments Payment System</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+        }
+        .btn {
+            padding: 10px 20px;
+            background: #6B46C1;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 14px;
+        }
+        .btn:hover {
+            opacity: 0.9;
+        }
+        .btn-small {
+            padding: 5px 10px;
+            font-size: 12px;
+        }
+        .status-box {
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+            background: #e3f2fd;
+            border: 1px solid #2196f3;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        .detail-group {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9fafb;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>Test Appointments Payment System</h1>
+        
+        <div class="status-box">
+            <h3>Test Status</h3>
+            <div id="status">Initializing...</div>
+        </div>
+
+        <div class="detail-group">
+            <h3>Test Patient</h3>
+            <p>Name: Test Patient</p>
+            <p>ID: <span id="patientId">Loading...</span></p>
+        </div>
+
+        <div style="margin-top: 20px;">
+            <button class="btn" onclick="createTestAppointment()">Create Test Appointment</button>
+            <button class="btn" onclick="testOpenAppointmentsPanel()">Open Appointments Panel</button>
+            <button class="btn" onclick="checkPaymentData()">Check Payment Data</button>
+            <button class="btn" onclick="simulatePaymentEdit()">Simulate Payment Edit</button>
+        </div>
+
+        <div style="margin-top: 20px;">
+            <h3>Database Status:</h3>
+            <pre id="db-output">Waiting for test...</pre>
+        </div>
+
+        <div style="margin-top: 20px;">
+            <h3>Console Output:</h3>
+            <pre id="console-output"></pre>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE2OTk3MzgzMDMsImV4cCI6MjAxNTMxNDMwM307._sH5KisMkVdRAe-dv6XkMhPXBpP0NBZXRJ7nQPuNvY';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        // Generate test patient ID
+        const testPatientId = 'test-patient-' + Date.now();
+        document.getElementById('patientId').textContent = testPatientId;
+
+        // Capture console logs
+        const logs = [];
+        const originalLog = console.log;
+        const originalError = console.error;
+        
+        console.log = function(...args) {
+            originalLog.apply(console, args);
+            logs.push('LOG: ' + args.join(' '));
+            updateConsoleOutput();
+        };
+        
+        console.error = function(...args) {
+            originalError.apply(console, args);
+            logs.push('ERROR: ' + args.join(' '));
+            updateConsoleOutput();
+        };
+
+        function updateConsoleOutput() {
+            document.getElementById('console-output').textContent = logs.join('\n');
+        }
+
+        // Mock allPatients for testing
+        window.allPatients = [
+            { id: testPatientId, first_name: 'Test', last_name: 'Patient', email: 'test@example.com' }
+        ];
+
+        // Load the appointments modal script
+        const script = document.createElement('script');
+        script.src = '/js/patient-appointments-modal.js';
+        script.onload = async function() {
+            document.getElementById('status').innerHTML = 
+                '<span style="color: green;">✓ Script loaded successfully</span><br>' +
+                'Functions available:<br>' +
+                '- openAppointmentsPanel: ' + (typeof window.openAppointmentsPanel === 'function' ? '✓' : '✗') + '<br>' +
+                '- openPaymentEditor: ' + (typeof window.openPaymentEditor === 'function' ? '✓' : '✗') + '<br>' +
+                '- savePayment: ' + (typeof window.savePayment === 'function' ? '✓' : '✗');
+            
+            // Check database tables
+            await checkDatabaseTables();
+        };
+        script.onerror = function() {
+            document.getElementById('status').innerHTML = 
+                '<span style="color: red;">✗ Failed to load script</span>';
+        };
+        document.head.appendChild(script);
+
+        async function checkDatabaseTables() {
+            try {
+                // Check if patient_check_ins table has payment columns
+                const { data: checkins, error: checkinsError } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .limit(1);
+                
+                // Check if payment_transactions table exists
+                const { data: transactions, error: transactionsError } = await supabase
+                    .from('payment_transactions')
+                    .select('*')
+                    .limit(1);
+                
+                const output = {
+                    patient_check_ins: checkinsError ? `Error: ${checkinsError.message}` : 'Table exists',
+                    payment_transactions: transactionsError ? `Error: ${transactionsError.message}` : 'Table exists',
+                    sample_checkin: checkins?.[0] || 'No data'
+                };
+                
+                document.getElementById('db-output').textContent = JSON.stringify(output, null, 2);
+                
+            } catch (error) {
+                document.getElementById('db-output').textContent = 'Error checking database: ' + error.message;
+            }
+        }
+
+        async function createTestAppointment() {
+            console.log('Creating test appointment...');
+            
+            try {
+                const now = new Date();
+                const startTime = new Date(now.getTime() - 2 * 60 * 60 * 1000); // 2 hours ago
+                const endTime = new Date(now.getTime() - 1 * 60 * 60 * 1000); // 1 hour ago
+                
+                const { data: appointment, error } = await supabase
+                    .from('appointments')
+                    .insert({
+                        patient_id: testPatientId,
+                        start_time: startTime.toISOString(),
+                        end_time: endTime.toISOString(),
+                        service_name: 'Test Service',
+                        provider: 'Dr. Test',
+                        location: 'Birmingham',
+                        status: 'completed',
+                        payment_status: 'unpaid',
+                        payment_amount: 0,
+                        balance_due: 150
+                    })
+                    .select()
+                    .single();
+                
+                if (error) throw error;
+                
+                console.log('Test appointment created:', appointment);
+                alert('Test appointment created! ID: ' + appointment.id);
+                
+            } catch (error) {
+                console.error('Error creating appointment:', error);
+                alert('Failed to create appointment: ' + error.message);
+            }
+        }
+
+        function testOpenAppointmentsPanel() {
+            console.log('Testing openAppointmentsPanel...');
+            if (typeof window.openAppointmentsPanel === 'function') {
+                window.openAppointmentsPanel(testPatientId);
+            } else {
+                console.error('openAppointmentsPanel is not defined');
+            }
+        }
+
+        async function checkPaymentData() {
+            console.log('Checking payment data...');
+            
+            try {
+                // Get appointments with payment info
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('*, patient_check_ins!appointments_id_fkey(*)')
+                    .eq('patient_id', testPatientId);
+                
+                if (error) throw error;
+                
+                document.getElementById('db-output').textContent = 
+                    'Appointments with payment data:\n' + 
+                    JSON.stringify(appointments, null, 2);
+                
+            } catch (error) {
+                console.error('Error checking payment data:', error);
+                document.getElementById('db-output').textContent = 'Error: ' + error.message;
+            }
+        }
+
+        function simulatePaymentEdit() {
+            console.log('Simulating payment edit...');
+            
+            // Create a mock appointment ID
+            const mockAppointmentId = 'test-appointment-123';
+            
+            if (typeof window.openPaymentEditor === 'function') {
+                window.openPaymentEditor(mockAppointmentId, testPatientId);
+            } else {
+                console.error('openPaymentEditor is not defined');
+                alert('openPaymentEditor function not found. Make sure the script is loaded.');
+            }
+        }
+
+        // Override showToast if it doesn't exist
+        window.showToast = function(message, type) {
+            console.log(`TOAST [${type}]: ${message}`);
+            alert(`${type.toUpperCase()}: ${message}`);
+        };
+    </script>
+</body>
+</html>

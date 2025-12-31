@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check BioSync File Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.8/dist/umd/supabase.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .result {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f5f5f5;
+            border-radius: 5px;
+            white-space: pre-wrap;
+            font-family: monospace;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <h1>Check BioSync File Data Structure</h1>
+    
+    <p>This checks Amanda's file data to see what URLs are stored</p>
+    <button onclick="checkFiles()">Check File Data</button>
+    
+    <div id="result" class="result"></div>
+    
+    <script>
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function checkFiles() {
+            const result = document.getElementById('result');
+            result.textContent = 'Checking...';
+            
+            try {
+                // Get report ID
+                const { data: report } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('id')
+                    .eq('submission_id', 'biosync-1756832827473-bfonbbnxs')
+                    .single();
+                
+                if (!report) {
+                    result.textContent = 'Report not found';
+                    return;
+                }
+                
+                // Get files
+                const { data: files, error } = await supabaseClient
+                    .from('biosync_uploaded_files')
+                    .select('*')
+                    .eq('report_id', report.id);
+                
+                if (error) {
+                    result.textContent = 'Error: ' + error.message;
+                    return;
+                }
+                
+                let output = `Found ${files?.length || 0} files for report ${report.id}\n\n`;
+                
+                if (files && files.length > 0) {
+                    files.forEach((file, idx) => {
+                        output += `File ${idx + 1}: ${file.file_name}\n`;
+                        output += `  ID: ${file.id}\n`;
+                        output += `  file_url: ${file.file_url || 'NULL'}\n`;
+                        output += `  public_url: ${file.public_url || 'NULL'}\n`;
+                        output += `  file_path: ${file.file_path || 'NULL'}\n`;
+                        output += `  bucket_name: ${file.bucket_name || 'NULL'}\n`;
+                        output += `  bucket_path: ${file.bucket_path || 'NULL'}\n`;
+                        output += `  metadata: ${JSON.stringify(file.metadata || {})}\n`;
+                        output += `  file_type: ${file.file_type}\n`;
+                        output += `  uploaded_at: ${file.uploaded_at || file.created_at}\n`;
+                        output += '\n';
+                    });
+                    
+                    // Try to construct URLs
+                    output += '\nPossible URLs:\n';
+                    files.forEach((file, idx) => {
+                        output += `\nFile ${idx + 1} possible URLs:\n`;
+                        
+                        if (file.file_url && file.file_url.startsWith('http')) {
+                            output += `  ✅ file_url: ${file.file_url}\n`;
+                        }
+                        
+                        if (file.metadata?.public_url) {
+                            output += `  📎 metadata.public_url: ${file.metadata.public_url}\n`;
+                        }
+                        
+                        if (file.bucket_path) {
+                            const constructed = `https://atkfcwdmmwayzyixlpum.supabase.co/storage/v1/object/public/${file.bucket_name || 'biosync-files'}/${file.bucket_path}`;
+                            output += `  🔧 constructed: ${constructed}\n`;
+                        }
+                    });
+                }
+                
+                result.textContent = output;
+                
+            } catch (error) {
+                result.textContent = 'Error: ' + error.message;
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Enhanced Check-in Sync</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="dropbox-style-sync.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+        .status {
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 5px;
+        }
+        .success {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+        }
+        .warning {
+            background: #fff3e0;
+            color: #f57c00;
+        }
+        .info {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #5936A1;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        .checkin-item {
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Diagnose Enhanced Check-in Sync Issue</h1>
+        
+        <div class="section">
+            <h2>Quick Actions:</h2>
+            <button onclick="testFullFlow()">🧪 Test Complete Check-in Flow</button>
+            <button onclick="checkLocalData()">📱 Check Local Storage</button>
+            <button onclick="checkCloudData()">☁️ Check Cloud Data</button>
+            <button onclick="testDropboxSync()">🔄 Test Dropbox Sync</button>
+            <button onclick="forceManualSync()">💪 Force Manual Sync</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const resultsDiv = document.getElementById('results');
+        const today = new Date().toLocaleDateString('en-CA');
+        
+        function log(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `status ${type}`;
+            div.innerHTML = `${new Date().toLocaleTimeString()}: ${message}`;
+            resultsDiv.appendChild(div);
+        }
+        
+        async function testFullFlow() {
+            resultsDiv.innerHTML = '<h3>Testing Complete Check-in Flow...</h3>';
+            
+            // Step 1: Check localStorage
+            log('Step 1: Checking localStorage...', 'info');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => (c.dateIn || c.date_in) === today);
+            const birminghamToday = todayCheckins.filter(c => c.location === 'Birmingham');
+            
+            log(`Found ${allCheckins.length} total check-ins`, 'info');
+            log(`Found ${todayCheckins.length} check-ins today`, 'info');
+            log(`Found ${birminghamToday.length} Birmingham check-ins today`, birminghamToday.length > 0 ? 'success' : 'warning');
+            
+            // Show recent Birmingham check-ins
+            if (birminghamToday.length > 0) {
+                const recent = birminghamToday.slice(-3);
+                log('Recent Birmingham check-ins:', 'info');
+                recent.forEach(c => {
+                    const div = document.createElement('div');
+                    div.className = 'checkin-item';
+                    div.innerHTML = `
+                        <strong>${c.name || c.patient_name}</strong><br>
+                        Time: ${c.timeIn || c.time_in}<br>
+                        Location: ${c.location}<br>
+                        Status: ${c.status}<br>
+                        ID: ${c.id}<br>
+                        Source: ${c.source || 'Unknown'}
+                    `;
+                    resultsDiv.appendChild(div);
+                });
+            }
+            
+            // Step 2: Check if dropbox sync is initialized
+            log('Step 2: Checking dropbox sync...', 'info');
+            if (window.dropboxSync) {
+                log('✓ Dropbox sync object exists', 'success');
+                log(`Location: ${window.dropboxSync.location || 'NOT SET'}`, 'info');
+                log(`Is online: ${window.dropboxSync.isOnline}`, 'info');
+                log(`Sync in progress: ${window.dropboxSync.syncInProgress}`, 'info');
+            } else {
+                log('✗ Dropbox sync NOT initialized!', 'error');
+            }
+            
+            // Step 3: Check cloud data
+            log('Step 3: Checking cloud database...', 'info');
+            try {
+                const { data, error } = await window.supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', today)
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) {
+                    log(`Cloud error: ${error.message}`, 'error');
+                } else {
+                    log(`Found ${data.length} Birmingham check-ins in cloud today`, data.length > 0 ? 'success' : 'warning');
+                }
+            } catch (e) {
+                log(`Failed to check cloud: ${e.message}`, 'error');
+            }
+            
+            // Step 4: Test the sync endpoint directly
+            log('Step 4: Testing sync endpoint...', 'info');
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase?date_in=' + today + '&location=Birmingham');
+                const data = await response.json();
+                
+                if (data.success) {
+                    log(`Sync endpoint returned ${data.checkins.length} check-ins`, 'success');
+                } else {
+                    log(`Sync endpoint error: ${data.error}`, 'error');
+                }
+            } catch (e) {
+                log(`Failed to test sync endpoint: ${e.message}`, 'error');
+            }
+        }
+        
+        async function checkLocalData() {
+            resultsDiv.innerHTML = '<h3>Local Storage Data:</h3>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const locationGroups = {};
+            
+            allCheckins.forEach(c => {
+                const date = c.dateIn || c.date_in || 'NO_DATE';
+                const location = c.location || 'NO_LOCATION';
+                const key = `${location} - ${date}`;
+                locationGroups[key] = (locationGroups[key] || 0) + 1;
+            });
+            
+            log('Check-in distribution:', 'info');
+            Object.entries(locationGroups).forEach(([key, count]) => {
+                log(`${key}: ${count} check-ins`, 'info');
+            });
+            
+            // Check for missing locations
+            const noLocation = allCheckins.filter(c => !c.location || c.location === '');
+            if (noLocation.length > 0) {
+                log(`⚠️ Found ${noLocation.length} check-ins without location!`, 'error');
+                log('These will NOT appear on the front desk dashboard', 'error');
+            }
+        }
+        
+        async function checkCloudData() {
+            resultsDiv.innerHTML = '<h3>Cloud Database Check:</h3>';
+            
+            try {
+                const { data, error } = await window.supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .order('created_at', { ascending: false });
+                
+                if (error) {
+                    log(`Database error: ${error.message}`, 'error');
+                    return;
+                }
+                
+                const byLocation = {};
+                data.forEach(c => {
+                    byLocation[c.location] = (byLocation[c.location] || 0) + 1;
+                });
+                
+                log(`Total check-ins today: ${data.length}`, 'info');
+                Object.entries(byLocation).forEach(([loc, count]) => {
+                    log(`${loc}: ${count} check-ins`, 'info');
+                });
+                
+            } catch (e) {
+                log(`Failed to query cloud: ${e.message}`, 'error');
+            }
+        }
+        
+        async function testDropboxSync() {
+            resultsDiv.innerHTML = '<h3>Testing Dropbox Sync...</h3>';
+            
+            // Initialize if not already
+            if (!window.dropboxSync) {
+                log('Initializing dropbox sync...', 'info');
+                try {
+                    await window.dropboxSync.init('Birmingham');
+                    log('✓ Dropbox sync initialized', 'success');
+                } catch (e) {
+                    log(`Failed to initialize: ${e.message}`, 'error');
+                    return;
+                }
+            }
+            
+            // Test adding a patient
+            const testPatient = {
+                id: 'TEST_' + Date.now(),
+                name: 'Test Patient (Delete Me)',
+                phone: '555-555-5555',
+                location: 'Birmingham',
+                dateIn: today,
+                date_in: today,
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                time_in: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                first_visit: 'NO',
+                firstVisit: 'NO',
+                status: 'waiting',
+                source: 'Diagnostic Test',
+                reason: 'Test',
+                sub_reason: '',
+                services: ['Test Service'],
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString()
+            };
+            
+            log('Adding test patient...', 'info');
+            try {
+                const result = await window.dropboxSync.addPatient(testPatient);
+                log('✓ Test patient added successfully', 'success');
+                log(`Patient ID: ${result}`, 'info');
+                
+                // Clean up
+                setTimeout(async () => {
+                    await window.dropboxSync.deletePatient(testPatient.id);
+                    log('Test patient removed', 'info');
+                }, 5000);
+                
+            } catch (e) {
+                log(`Failed to add test patient: ${e.message}`, 'error');
+            }
+        }
+        
+        async function forceManualSync() {
+            resultsDiv.innerHTML = '<h3>Forcing Manual Sync...</h3>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayBirmingham = allCheckins.filter(c => {
+                const date = c.dateIn || c.date_in;
+                return date === today && c.location === 'Birmingham';
+            });
+            
+            log(`Found ${todayBirmingham.length} Birmingham check-ins to sync`, 'info');
+            
+            if (todayBirmingham.length === 0) {
+                log('No Birmingham check-ins found for today', 'warning');
+                return;
+            }
+            
+            let synced = 0;
+            for (const checkin of todayBirmingham) {
+                try {
+                    const cloudData = {
+                        id: checkin.id,
+                        name: checkin.name || checkin.patient_name,
+                        phone: checkin.phone || '',
+                        master_patient_id: checkin.master_patient_id || null,
+                        first_visit: checkin.firstVisit || checkin.first_visit || 'NO',
+                        date_in: checkin.dateIn || checkin.date_in,
+                        time_in: checkin.timeIn || checkin.time_in,
+                        status: checkin.status || 'waiting',
+                        reason: checkin.reason || '',
+                        sub_reason: checkin.sub_reason || checkin.subReason || '',
+                        location: 'Birmingham',
+                        source: checkin.source || 'Kiosk',
+                        comment: checkin.comment || '',
+                        timestamp: checkin.timestamp || new Date().toISOString(),
+                        created_at: checkin.created_at || new Date().toISOString(),
+                        updated_at: new Date().toISOString()
+                    };
+                    
+                    const { error } = await window.supabase
+                        .from('patient_checkins')
+                        .upsert(cloudData, { onConflict: 'id' });
+                    
+                    if (!error) {
+                        synced++;
+                        log(`✓ Synced: ${checkin.name}`, 'success');
+                    } else {
+                        log(`✗ Failed to sync ${checkin.name}: ${error.message}`, 'error');
+                    }
+                } catch (e) {
+                    log(`Error syncing ${checkin.name}: ${e.message}`, 'error');
+                }
+            }
+            
+            log(`Successfully synced ${synced}/${todayBirmingham.length} check-ins`, synced > 0 ? 'success' : 'error');
+            log('Refresh the front desk dashboard to see the results', 'info');
+        }
+        
+        // Auto-run diagnostics on load
+        window.onload = () => {
+            log('Diagnostic tool loaded', 'info');
+            log(`Current time: ${new Date().toLocaleString()}`, 'info');
+            log(`Today's date: ${today}`, 'info');
+            testFullFlow();
+        };
+    </script>
+</body>
+</html>

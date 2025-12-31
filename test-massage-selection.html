@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Test Massage Selection</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .form-group {
+            margin-bottom: 1rem;
+        }
+        .form-label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+        }
+        .form-select {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+        .service-variation-group {
+            display: none !important;
+        }
+        .service-variation-group.show {
+            display: block !important;
+        }
+        #result {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Test Massage Service Selection</h1>
+        
+        <div class="form-group">
+            <label class="form-label">Service</label>
+            <select class="form-select" id="serviceSelect" onchange="updateService()">
+                <option value="">Select a service...</option>
+            </select>
+        </div>
+        
+        <div class="form-group service-variation-group" id="variationGroup">
+            <label class="form-label">Service Type</label>
+            <select class="form-select" id="variationSelect" onchange="updateVariation()">
+                <option value="">Select type...</option>
+            </select>
+        </div>
+        
+        <div id="result"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        let services = [];
+        let selectedService = null;
+        let selectedVariation = null;
+        
+        async function loadServices() {
+            try {
+                const { data, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .eq('location', 'birmingham')
+                    .order('name');
+                
+                if (error) throw error;
+                
+                services = data;
+                console.log('Loaded services:', services);
+                
+                const select = document.getElementById('serviceSelect');
+                services.forEach(service => {
+                    const option = document.createElement('option');
+                    option.value = service.id;
+                    option.textContent = `${service.name} - $${service.base_price || service.price || 0}`;
+                    select.appendChild(option);
+                });
+                
+            } catch (error) {
+                console.error('Error loading services:', error);
+                document.getElementById('result').innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+            }
+        }
+        
+        function updateService() {
+            const serviceId = document.getElementById('serviceSelect').value;
+            const variationGroup = document.getElementById('variationGroup');
+            const variationSelect = document.getElementById('variationSelect');
+            const result = document.getElementById('result');
+            
+            if (!serviceId) {
+                variationGroup.classList.remove('show');
+                selectedService = null;
+                selectedVariation = null;
+                result.innerHTML = '';
+                return;
+            }
+            
+            const service = services.find(s => s.id === serviceId);
+            selectedService = service;
+            console.log('Selected service:', service);
+            
+            if (service && service.variations && Array.isArray(service.variations) && service.variations.length > 0) {
+                console.log('Service has variations:', service.variations);
+                
+                // Show variation dropdown
+                variationGroup.classList.add('show');
+                variationSelect.innerHTML = '<option value="">Select type...</option>';
+                
+                service.variations.forEach((variation, index) => {
+                    const option = document.createElement('option');
+                    option.value = index;
+                    option.textContent = `${variation.name} - $${variation.price}`;
+                    variationSelect.appendChild(option);
+                });
+                
+                result.innerHTML = `
+                    <h3>Service Selected:</h3>
+                    <p><strong>${service.name}</strong></p>
+                    <p>Base Price: $${service.base_price || service.price || 0}</p>
+                    <p>Has ${service.variations.length} variations</p>
+                    <h4>Variations:</h4>
+                    <pre>${JSON.stringify(service.variations, null, 2)}</pre>
+                `;
+            } else {
+                // No variations
+                variationGroup.classList.remove('show');
+                selectedVariation = null;
+                
+                result.innerHTML = `
+                    <h3>Service Selected:</h3>
+                    <p><strong>${service.name}</strong></p>
+                    <p>Price: $${service.base_price || service.price || 0}</p>
+                    <p>No variations available</p>
+                `;
+            }
+        }
+        
+        function updateVariation() {
+            const variationIndex = document.getElementById('variationSelect').value;
+            const result = document.getElementById('result');
+            
+            if (variationIndex !== '' && selectedService && selectedService.variations) {
+                selectedVariation = selectedService.variations[variationIndex];
+                console.log('Selected variation:', selectedVariation);
+                
+                result.innerHTML += `
+                    <hr>
+                    <h3>Variation Selected:</h3>
+                    <p><strong>${selectedVariation.name}</strong></p>
+                    <p>Price: $${selectedVariation.price}</p>
+                    <p class="success" style="color: green; font-weight: bold;">
+                        Final Price: $${selectedVariation.price}
+                    </p>
+                `;
+            }
+        }
+        
+        // Load services on page load
+        window.onload = loadServices;
+    </script>
+</body>
+</html>

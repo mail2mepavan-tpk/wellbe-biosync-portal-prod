@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Silvio's Wallet</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        
+        .test-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        button {
+            padding: 0.75rem 1.5rem;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 1rem;
+            margin-right: 1rem;
+            margin-bottom: 1rem;
+        }
+        
+        button:hover {
+            background: #5a5cb8;
+        }
+        
+        .result {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 600px;
+            overflow-y: auto;
+            font-size: 14px;
+        }
+        
+        .result.success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #10b981;
+        }
+        
+        .result.error {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #ef4444;
+        }
+        
+        .result.info {
+            background: #e0e7ff;
+            color: #3730a3;
+            border: 1px solid #6366f1;
+        }
+        
+        .highlight {
+            background: yellow;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Silvio's Wallet - Debug $31.88 Issue</h1>
+    
+    <div class="test-card">
+        <h2>Direct Database Investigation</h2>
+        <p>Card Number: 6034 7100 0000 8918</p>
+        <p>Patient ID: e0e4b5f3-8a83-4c86-8c74-c08b82c079f0</p>
+        
+        <button onclick="checkWalletAccount()">
+            <i class="fas fa-database"></i> Check Wallet Account
+        </button>
+        
+        <button onclick="checkWalletBalance()">
+            <i class="fas fa-coins"></i> Check Wallet Balance
+        </button>
+        
+        <button onclick="checkWalletBuckets()">
+            <i class="fas fa-bucket"></i> Check Wallet Buckets
+        </button>
+        
+        <button onclick="testQuoteAPI()">
+            <i class="fas fa-question-circle"></i> Test Quote API
+        </button>
+        
+        <button onclick="checkAllTables()">
+            <i class="fas fa-list"></i> Check All Related Tables
+        </button>
+        
+        <div id="result" class="result" style="display: none;"></div>
+    </div>
+    
+    <script>
+        const supabase = window.supabase.createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        const SILVIO_PATIENT_ID = 'e0e4b5f3-8a83-4c86-8c74-c08b82c079f0';
+        const SILVIO_CARD = '6034710000008918';
+        
+        function showResult(data, className = 'info') {
+            const resultDiv = document.getElementById('result');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result ' + className;
+            resultDiv.textContent = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+        }
+        
+        async function checkWalletAccount() {
+            try {
+                showResult('Checking wallet_accounts table...');
+                
+                const { data, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('*')
+                    .eq('patient_id', SILVIO_PATIENT_ID);
+                
+                if (error) throw error;
+                
+                let result = `Found ${data.length} wallet account(s) for Silvio:\n\n`;
+                data.forEach(wallet => {
+                    result += `Wallet ID: ${wallet.id}\n`;
+                    result += `Card Number: ${wallet.wallet_number}\n`;
+                    result += `Status: ${wallet.wallet_status}\n`;
+                    result += `Created: ${wallet.created_at}\n\n`;
+                });
+                
+                showResult(result + '\nRAW DATA:\n' + JSON.stringify(data, null, 2), 'success');
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function checkWalletBalance() {
+            try {
+                showResult('Checking wallet_balances table...');
+                
+                // First get wallet ID
+                const { data: wallet } = await supabase
+                    .from('wallet_accounts')
+                    .select('id')
+                    .eq('patient_id', SILVIO_PATIENT_ID)
+                    .eq('wallet_status', 'active')
+                    .single();
+                
+                if (!wallet) throw new Error('No active wallet found');
+                
+                const { data: balance, error } = await supabase
+                    .from('wallet_balances')
+                    .select('*')
+                    .eq('wallet_id', wallet.id);
+                
+                if (error) throw error;
+                
+                let result = 'WALLET BALANCE DATA:\n\n';
+                if (balance && balance.length > 0) {
+                    const b = balance[0];
+                    result += `Promo: ${b.promo_cents} cents ($${(b.promo_cents/100).toFixed(2)})\n`;
+                    result += `Purchased: ${b.purchased_cents} cents ($${(b.purchased_cents/100).toFixed(2)})\n`;
+                    result += `Gift Card: ${b.gift_card_shadow_cents} cents ($${(b.gift_card_shadow_cents/100).toFixed(2)})\n`;
+                    result += `Money: ${b.money_cents} cents ($${(b.money_cents/100).toFixed(2)})\n`;
+                    result += `\nTOTAL: ${b.promo_cents + b.purchased_cents + b.gift_card_shadow_cents + b.money_cents} cents\n`;
+                    
+                    // Check if stored as dollars
+                    if (b.purchased && b.purchased > 0 && b.purchased < 100) {
+                        result += `\n⚠️ WARNING: Balance might be stored as dollars!\n`;
+                        result += `purchased field: $${b.purchased}\n`;
+                    }
+                } else {
+                    result += 'No balance record found!\n';
+                }
+                
+                result += '\nRAW DATA:\n' + JSON.stringify(balance, null, 2);
+                
+                showResult(result, balance && balance.length > 0 ? 'success' : 'error');
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function checkWalletBuckets() {
+            try {
+                showResult('Checking wallet_buckets table (old system)...');
+                
+                // First get wallet ID
+                const { data: wallet } = await supabase
+                    .from('wallet_accounts')
+                    .select('id')
+                    .eq('patient_id', SILVIO_PATIENT_ID)
+                    .single();
+                
+                if (!wallet) throw new Error('No wallet found');
+                
+                const { data: buckets, error } = await supabase
+                    .from('wallet_buckets')
+                    .select('*')
+                    .eq('wallet_id', wallet.id);
+                
+                if (error) throw error;
+                
+                let result = `Found ${buckets ? buckets.length : 0} bucket(s):\n\n`;
+                if (buckets) {
+                    buckets.forEach(bucket => {
+                        result += `${bucket.bucket_type}: $${bucket.balance}\n`;
+                    });
+                }
+                
+                result += '\nRAW DATA:\n' + JSON.stringify(buckets, null, 2);
+                
+                showResult(result, buckets && buckets.length > 0 ? 'success' : 'info');
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function testQuoteAPI() {
+            try {
+                showResult('Testing pos-wallet-quote-v2 API...');
+                
+                const response = await fetch('/.netlify/functions/pos-wallet-quote-v2', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        wallet_number: SILVIO_CARD,
+                        pin: '1234',
+                        order_total_cents: 100,
+                        context: 'test'
+                    })
+                });
+                
+                const text = await response.text();
+                let result = `Response Status: ${response.status}\n\n`;
+                
+                try {
+                    const json = JSON.parse(text);
+                    if (json.data && json.data.current_balances) {
+                        result += 'BALANCES FROM API:\n';
+                        result += `Promo: ${json.data.current_balances.promo_display}\n`;
+                        result += `Purchased: ${json.data.current_balances.purchased_display}\n`;
+                        result += `Gift Card: ${json.data.current_balances.gift_card_display}\n`;
+                        result += `Money: ${json.data.current_balances.money_display}\n`;
+                        result += `TOTAL: ${json.data.current_balances.total_display}\n\n`;
+                    }
+                    result += 'FULL RESPONSE:\n' + JSON.stringify(json, null, 2);
+                } catch (e) {
+                    result += 'Response Text:\n' + text;
+                }
+                
+                showResult(result, response.ok ? 'success' : 'error');
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+        
+        async function checkAllTables() {
+            try {
+                showResult('Checking all wallet-related data...');
+                
+                let result = 'COMPREHENSIVE WALLET CHECK:\n\n';
+                
+                // 1. Patient
+                const { data: patient } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email')
+                    .eq('id', SILVIO_PATIENT_ID)
+                    .single();
+                
+                result += '1. PATIENT:\n';
+                result += JSON.stringify(patient, null, 2) + '\n\n';
+                
+                // 2. Wallet Account
+                const { data: walletAccount } = await supabase
+                    .from('wallet_accounts')
+                    .select('*')
+                    .eq('patient_id', SILVIO_PATIENT_ID)
+                    .single();
+                
+                result += '2. WALLET ACCOUNT:\n';
+                result += JSON.stringify(walletAccount, null, 2) + '\n\n';
+                
+                // 3. Wallet Balance
+                if (walletAccount) {
+                    const { data: balance } = await supabase
+                        .from('wallet_balances')
+                        .select('*')
+                        .eq('wallet_id', walletAccount.id)
+                        .single();
+                    
+                    result += '3. WALLET BALANCE:\n';
+                    result += JSON.stringify(balance, null, 2) + '\n\n';
+                }
+                
+                // 4. Recent Transactions
+                if (walletAccount) {
+                    const { data: transactions } = await supabase
+                        .from('wallet_transactions')
+                        .select('*')
+                        .eq('wallet_id', walletAccount.id)
+                        .order('created_at', { ascending: false })
+                        .limit(5);
+                    
+                    result += '4. RECENT TRANSACTIONS:\n';
+                    result += JSON.stringify(transactions, null, 2) + '\n\n';
+                }
+                
+                // 5. Check for RPC function
+                const { data: rpcData, error: rpcError } = await supabase
+                    .rpc('get_wallet_summary', { p_patient_id: SILVIO_PATIENT_ID });
+                
+                result += '5. RPC get_wallet_summary:\n';
+                if (rpcError) {
+                    result += 'ERROR: ' + rpcError.message + '\n';
+                } else {
+                    result += JSON.stringify(rpcData, null, 2) + '\n';
+                }
+                
+                showResult(result, 'info');
+            } catch (error) {
+                showResult('Error: ' + error.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

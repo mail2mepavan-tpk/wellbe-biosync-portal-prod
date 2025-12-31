@@ -1,0 +1,317 @@
+<!-- Be Well Reserve Balance Widget Component -->
+<!-- Include this widget on any page to show patient's reserve balance -->
+
+<style>
+    .reserve-widget {
+        background: linear-gradient(135deg, #3E5B3D 0%, #2d4a2d 100%);
+        color: white;
+        padding: 1.5rem;
+        border-radius: 12px;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        max-width: 350px;
+        margin: 1rem 0;
+        position: relative;
+        overflow: hidden;
+    }
+    
+    .reserve-widget::before {
+        content: '';
+        position: absolute;
+        top: -50%;
+        right: -50%;
+        width: 200%;
+        height: 200%;
+        background: radial-gradient(circle, rgba(255, 215, 0, 0.1) 0%, transparent 70%);
+        animation: shimmer 3s infinite;
+    }
+    
+    @keyframes shimmer {
+        0% { transform: translateX(-100%) translateY(100%); }
+        100% { transform: translateX(100%) translateY(-100%); }
+    }
+    
+    .reserve-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 1rem;
+        position: relative;
+        z-index: 1;
+    }
+    
+    .reserve-title {
+        font-size: 1.2rem;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    
+    .reserve-icon {
+        width: 32px;
+        height: 32px;
+        background: rgba(255, 215, 0, 0.2);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.2rem;
+    }
+    
+    .reserve-balance {
+        position: relative;
+        z-index: 1;
+    }
+    
+    .balance-label {
+        font-size: 0.9rem;
+        opacity: 0.9;
+        margin-bottom: 0.25rem;
+    }
+    
+    .balance-amount {
+        font-size: 2.2rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+    }
+    
+    .reserve-breakdown {
+        margin-top: 1.5rem;
+        padding-top: 1.5rem;
+        border-top: 1px solid rgba(255, 255, 255, 0.2);
+        position: relative;
+        z-index: 1;
+    }
+    
+    .breakdown-item {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 0.5rem;
+        font-size: 0.9rem;
+        opacity: 0.9;
+    }
+    
+    .reserve-actions {
+        display: flex;
+        gap: 1rem;
+        margin-top: 1.5rem;
+        position: relative;
+        z-index: 1;
+    }
+    
+    .reserve-btn {
+        flex: 1;
+        padding: 0.75rem;
+        background: rgba(255, 255, 255, 0.2);
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        color: white;
+        border-radius: 8px;
+        text-align: center;
+        text-decoration: none;
+        font-weight: 600;
+        transition: all 0.3s ease;
+        backdrop-filter: blur(10px);
+    }
+    
+    .reserve-btn:hover {
+        background: rgba(255, 255, 255, 0.3);
+        transform: translateY(-2px);
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+    }
+    
+    .reserve-btn.primary {
+        background: #FFD700;
+        color: #3E5B3D;
+        border-color: #FFD700;
+    }
+    
+    .reserve-btn.primary:hover {
+        background: #FFC700;
+    }
+    
+    .loading-skeleton {
+        background: linear-gradient(90deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0.2) 50%, rgba(255,255,255,0.1) 100%);
+        background-size: 200% 100%;
+        animation: loading 1.5s infinite;
+        border-radius: 4px;
+        height: 1em;
+        width: 100%;
+    }
+    
+    @keyframes loading {
+        0% { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
+    }
+</style>
+
+<div class="reserve-widget" id="beWellReserveWidget">
+    <div class="reserve-header">
+        <div class="reserve-title">
+            <div class="reserve-icon">🏦</div>
+            Be Well Reserve
+        </div>
+    </div>
+    
+    <div class="reserve-balance">
+        <div class="balance-label">Available Balance</div>
+        <div class="balance-amount" id="reserveBalance">
+            <div class="loading-skeleton" style="width: 150px; height: 2.2rem;"></div>
+        </div>
+    </div>
+    
+    <div class="reserve-breakdown" id="reserveBreakdown" style="display: none;">
+        <div class="breakdown-item">
+            <span>Purchased Funds</span>
+            <span id="purchasedAmount">$0.00</span>
+        </div>
+        <div class="breakdown-item">
+            <span>Promotional Credits</span>
+            <span id="promoAmount">$0.00</span>
+        </div>
+        <div class="breakdown-item">
+            <span>Reserve Cards</span>
+            <span id="giftCardAmount">$0.00</span>
+        </div>
+    </div>
+    
+    <div class="reserve-actions">
+        <a href="/my-reserve.html" class="reserve-btn primary">View Reserve Account</a>
+        <a href="/my-reserve.html#add-funds" class="reserve-btn">Add Funds</a>
+    </div>
+</div>
+
+<script>
+(function() {
+    // Initialize Supabase if not already done
+    if (typeof window.supabase === 'undefined') {
+        const script = document.createElement('script');
+        script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+        script.onload = initializeReserveWidget;
+        document.head.appendChild(script);
+    } else {
+        initializeReserveWidget();
+    }
+    
+    function initializeReserveWidget() {
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function loadReserveBalance() {
+            try {
+                // Get current user/patient ID (this would come from your auth system)
+                const patientId = await getCurrentPatientId();
+                
+                if (!patientId) {
+                    showGuestView();
+                    return;
+                }
+                
+                // Fetch wallet balance
+                const response = await fetch(`/.netlify/functions/wallet-get?patient_id=${patientId}`);
+                const data = await response.json();
+                
+                if (data.success && data.data) {
+                    displayBalance(data.data);
+                } else {
+                    // Fallback to gift card system
+                    await loadGiftCardBalance(patientId);
+                }
+            } catch (error) {
+                console.error('Error loading reserve balance:', error);
+                showErrorView();
+            }
+        }
+        
+        function displayBalance(walletData) {
+            const totalBalance = (walletData.promo_cents + walletData.purchased_cents + walletData.gift_card_shadow_cents) / 100;
+            
+            document.getElementById('reserveBalance').textContent = `$${totalBalance.toFixed(2)}`;
+            document.getElementById('purchasedAmount').textContent = `$${(walletData.purchased_cents / 100).toFixed(2)}`;
+            document.getElementById('promoAmount').textContent = `$${(walletData.promo_cents / 100).toFixed(2)}`;
+            document.getElementById('giftCardAmount').textContent = `$${(walletData.gift_card_shadow_cents / 100).toFixed(2)}`;
+            
+            if (totalBalance > 0) {
+                document.getElementById('reserveBreakdown').style.display = 'block';
+            }
+        }
+        
+        async function loadGiftCardBalance(patientId) {
+            // Fallback to check gift card balance from master_patients
+            const { data, error } = await supabase
+                .from('master_patients')
+                .select('gift_card_total_balance')
+                .eq('id', patientId)
+                .single();
+                
+            if (data && !error) {
+                const balance = data.gift_card_total_balance || 0;
+                document.getElementById('reserveBalance').textContent = `$${(balance / 100).toFixed(2)}`;
+                
+                if (balance > 0) {
+                    document.getElementById('giftCardAmount').textContent = `$${(balance / 100).toFixed(2)}`;
+                    document.getElementById('reserveBreakdown').style.display = 'block';
+                }
+            }
+        }
+        
+        function showGuestView() {
+            // Hide the breakdown and actions for guests
+            document.getElementById('reserveBreakdown').style.display = 'none';
+            document.querySelector('.reserve-actions').style.display = 'none';
+            
+            // Show teaser content
+            document.getElementById('reserveBalance').innerHTML = `
+                <div style="font-size: 1rem; line-height: 1.4;">
+                    <div style="color: #FFD700; margin-bottom: 8px;">Sign in to view balance</div>
+                    <div style="font-size: 0.85rem; opacity: 0.8;">Your Be Well Reserve makes your wellness journey easier</div>
+                </div>
+            `;
+            
+            // Update the balance label
+            document.querySelector('.balance-label').textContent = 'Be Well Reserve';
+        }
+        
+        function showErrorView() {
+            document.getElementById('reserveBalance').innerHTML = `
+                <span style="font-size: 1rem; opacity: 0.8;">Unable to load</span>
+            `;
+        }
+        
+        async function getCurrentPatientId() {
+            // This should be replaced with your actual auth system
+            // For now, check if there's a logged-in user
+            const { data: { user } } = await supabase.auth.getUser();
+            
+            if (user) {
+                // Get patient ID from user email
+                const { data } = await supabase
+                    .from('master_patients')
+                    .select('id')
+                    .eq('email', user.email)
+                    .single();
+                    
+                return data?.id;
+            }
+            
+            // Check localStorage or session
+            return localStorage.getItem('patient_id') || sessionStorage.getItem('patient_id');
+        }
+        
+        // Load balance on widget load
+        loadReserveBalance();
+        
+        // Refresh balance every 30 seconds if page is visible
+        let refreshInterval;
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                clearInterval(refreshInterval);
+            } else {
+                loadReserveBalance();
+                refreshInterval = setInterval(loadReserveBalance, 30000);
+            }
+        });
+    }
+})();
+</script>

@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Accounting Patient Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+            margin-bottom: 20px;
+        }
+        .data-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+        }
+        h2 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+        pre {
+            background: #fff;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            border: 1px solid #e9ecef;
+        }
+        .checkin-item {
+            margin: 10px 0;
+            padding: 15px;
+            background: white;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        .service-info {
+            margin-left: 20px;
+            padding: 10px;
+            background: #e9ecef;
+            border-radius: 5px;
+            margin-top: 10px;
+        }
+        .highlight {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        .button {
+            background: #28a745;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        .button:hover {
+            background: #218838;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Check Accounting Patient Data</h1>
+        
+        <div class="data-section">
+            <h2>Data Source</h2>
+            <button class="button" onclick="checkLocalStorage()">Check LocalStorage</button>
+            <button class="button" onclick="checkSupabase()">Check Supabase Database</button>
+            <button class="button" onclick="checkCurrentExport()">Check Current Export Review</button>
+        </div>
+        
+        <div class="data-section">
+            <h2>Latest Accounting Data</h2>
+            <div id="dataDisplay"></div>
+        </div>
+        
+        <div class="data-section">
+            <h2>Patient Service Details</h2>
+            <div id="patientDetails"></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+        
+        function displayPatientDetails(data, source) {
+            const patientDetails = document.getElementById('patientDetails');
+            
+            if (data.checkins && data.checkins.length > 0) {
+                let detailsHTML = `<h3>Patient Service Information from ${source}:</h3>`;
+                
+                data.checkins.forEach((checkin, index) => {
+                    detailsHTML += `<div class="checkin-item">
+                        <h4>${index + 1}. ${checkin.patient_name}</h4>
+                        <p>Check-in Time: ${checkin.check_in_time || 'N/A'}</p>
+                        <p>Services: ${checkin.services ? checkin.services.join(', ') : 'None'}</p>`;
+                    
+                    if (checkin.services && checkin.services.length > 0) {
+                        checkin.services.forEach(service => {
+                            detailsHTML += `<div class="service-info">
+                                <p><strong>Service:</strong> <span class="${service ? '' : 'highlight'}">${service || 'NOT SET'}</span></p>
+                                <p><strong>Treatment Time:</strong> <span class="highlight">${
+                                    checkin.treatment_times && checkin.treatment_times[service] ? 
+                                    checkin.treatment_times[service] + ' min' : 'NOT SET'
+                                }</span></p>
+                                <p><strong>Practitioner:</strong> ${
+                                    checkin.practitioner_assignments && checkin.practitioner_assignments[service] ? 
+                                    checkin.practitioner_assignments[service] : 'Not assigned'
+                                }</p>
+                            </div>`;
+                        });
+                    }
+                    
+                    detailsHTML += '</div>';
+                });
+                
+                patientDetails.innerHTML = detailsHTML;
+            } else {
+                patientDetails.innerHTML = '<p>No patient check-ins found in the data.</p>';
+            }
+        }
+        
+        function checkLocalStorage() {
+            const dataDisplay = document.getElementById('dataDisplay');
+            const patientDetails = document.getElementById('patientDetails');
+            
+            // Get the most recent accounting data
+            let latestKey = null;
+            let latestData = null;
+            
+            // Find the most recent accountingData key
+            for (let key in localStorage) {
+                if (key.startsWith('accountingData_')) {
+                    if (!latestKey || key > latestKey) {
+                        latestKey = key;
+                    }
+                }
+            }
+            
+            if (latestKey) {
+                try {
+                    latestData = JSON.parse(localStorage.getItem(latestKey));
+                    dataDisplay.innerHTML = `
+                        <h3>Found data for: ${latestKey}</h3>
+                        <p>Date: ${latestData.date}</p>
+                        <p>Location: ${latestData.location}</p>
+                        <p>Number of check-ins: ${latestData.checkins ? latestData.checkins.length : 0}</p>
+                        <pre>${JSON.stringify(latestData, null, 2)}</pre>
+                    `;
+                    
+                    // Display patient details
+                    if (latestData.checkins && latestData.checkins.length > 0) {
+                        let detailsHTML = '<h3>Patient Service Information:</h3>';
+                        
+                        latestData.checkins.forEach((checkin, index) => {
+                            detailsHTML += `<div class="checkin-item">
+                                <h4>${index + 1}. ${checkin.patient_name}</h4>
+                                <p>Check-in Time: ${checkin.check_in_time || 'N/A'}</p>
+                                <p>Services: ${checkin.services ? checkin.services.join(', ') : 'None'}</p>`;
+                            
+                            if (checkin.services && checkin.services.length > 0) {
+                                checkin.services.forEach(service => {
+                                    detailsHTML += `<div class="service-info">
+                                        <p><strong>Service:</strong> ${service}</p>
+                                        <p><strong>Treatment Time:</strong> <span class="highlight">${
+                                            checkin.treatment_times && checkin.treatment_times[service] ? 
+                                            checkin.treatment_times[service] + ' min' : 'NOT SET'
+                                        }</span></p>
+                                        <p><strong>Practitioner:</strong> ${
+                                            checkin.practitioner_assignments && checkin.practitioner_assignments[service] ? 
+                                            checkin.practitioner_assignments[service] : 'Not assigned'
+                                        }</p>
+                                    </div>`;
+                                });
+                            }
+                            
+                            detailsHTML += '</div>';
+                        });
+                        
+                        patientDetails.innerHTML = detailsHTML;
+                    }
+                } catch (e) {
+                    dataDisplay.innerHTML = `<p style="color: red;">Error parsing data: ${e.message}</p>`;
+                }
+            } else {
+                dataDisplay.innerHTML = '<p>No accounting data found in localStorage.</p>';
+            }
+        }
+        
+        async function checkSupabase() {
+            const dataDisplay = document.getElementById('dataDisplay');
+            const patientDetails = document.getElementById('patientDetails');
+            
+            try {
+                // Get today's date
+                const today = new Date().toLocaleDateString('en-CA');
+                
+                // Check for recent entries
+                const { data, error } = await supabase
+                    .from('accounting_daily_entries')
+                    .select('*')
+                    .order('entry_date', { ascending: false })
+                    .limit(5);
+                    
+                if (error) {
+                    dataDisplay.innerHTML = `<p style="color: red;">Error fetching from Supabase: ${error.message}</p>`;
+                    return;
+                }
+                
+                if (data && data.length > 0) {
+                    let html = '<h3>Recent Accounting Entries in Database:</h3>';
+                    html += '<ul>';
+                    data.forEach(entry => {
+                        html += `<li>
+                            <strong>${entry.entry_date}</strong> - ${entry.location || 'All'} - 
+                            <a href="#" onclick="loadSupabaseEntry('${entry.id}'); return false;">View Details</a>
+                        </li>`;
+                    });
+                    html += '</ul>';
+                    dataDisplay.innerHTML = html;
+                    
+                    // Load the most recent entry
+                    if (data[0].checkins) {
+                        displayPatientDetails(data[0], 'Supabase Database');
+                    }
+                } else {
+                    dataDisplay.innerHTML = '<p>No accounting entries found in Supabase database.</p>';
+                }
+            } catch (e) {
+                dataDisplay.innerHTML = `<p style="color: red;">Error: ${e.message}</p>`;
+            }
+        }
+        
+        async function loadSupabaseEntry(id) {
+            try {
+                const { data, error } = await supabase
+                    .from('accounting_daily_entries')
+                    .select('*')
+                    .eq('id', id)
+                    .single();
+                    
+                if (error) throw error;
+                
+                document.getElementById('dataDisplay').innerHTML = `
+                    <h3>Entry for ${data.entry_date} - ${data.location || 'All'}</h3>
+                    <pre>${JSON.stringify(data, null, 2)}</pre>
+                `;
+                
+                if (data.checkins) {
+                    displayPatientDetails(data, 'Supabase Database');
+                }
+            } catch (e) {
+                document.getElementById('dataDisplay').innerHTML = `<p style="color: red;">Error loading entry: ${e.message}</p>`;
+            }
+        }
+        
+        function checkCurrentExport() {
+            const dataDisplay = document.getElementById('dataDisplay');
+            
+            // Check sessionStorage for current export data
+            const exportData = sessionStorage.getItem('currentExportData');
+            const exportLocation = sessionStorage.getItem('currentExportLocation');
+            const exportDate = sessionStorage.getItem('currentExportDate');
+            
+            if (exportData) {
+                try {
+                    const data = JSON.parse(exportData);
+                    dataDisplay.innerHTML = `
+                        <h3>Current Export Review Data</h3>
+                        <p><strong>Date:</strong> ${exportDate || 'Unknown'}</p>
+                        <p><strong>Location:</strong> ${exportLocation || 'Unknown'}</p>
+                        <p><strong>Number of check-ins:</strong> ${data.length}</p>
+                        <details>
+                            <summary>View Raw Data</summary>
+                            <pre>${JSON.stringify(data, null, 2)}</pre>
+                        </details>
+                    `;
+                    
+                    // Convert to expected format
+                    const formattedData = {
+                        checkins: data
+                    };
+                    displayPatientDetails(formattedData, 'Current Export Review');
+                } catch (e) {
+                    dataDisplay.innerHTML = `<p style="color: red;">Error parsing export data: ${e.message}</p>`;
+                }
+            } else {
+                dataDisplay.innerHTML = `
+                    <p>No current export data found in session.</p>
+                    <p>To check export data:</p>
+                    <ol>
+                        <li>Go to Front Desk Dashboard</li>
+                        <li>Click "Send to Accounting" for today's patients</li>
+                        <li>Then come back here and click "Check Current Export Review"</li>
+                    </ol>
+                `;
+            }
+        }
+        
+        function checkAllData() {
+            const dataDisplay = document.getElementById('dataDisplay');
+            let allData = [];
+            
+            // Find all accountingData keys
+            for (let key in localStorage) {
+                if (key.startsWith('accountingData_')) {
+                    allData.push(key);
+                }
+            }
+            
+            if (allData.length > 0) {
+                allData.sort().reverse(); // Most recent first
+                let html = '<h3>All Accounting Data Keys:</h3><ul>';
+                allData.forEach(key => {
+                    html += `<li><a href="#" onclick="loadSpecificData('${key}'); return false;">${key}</a></li>`;
+                });
+                html += '</ul>';
+                dataDisplay.innerHTML = html;
+            } else {
+                dataDisplay.innerHTML = '<p>No accounting data found in localStorage.</p>';
+            }
+        }
+        
+        function loadSpecificData(key) {
+            try {
+                const data = JSON.parse(localStorage.getItem(key));
+                document.getElementById('dataDisplay').innerHTML = `
+                    <h3>Data for: ${key}</h3>
+                    <pre>${JSON.stringify(data, null, 2)}</pre>
+                `;
+                // Update patient details
+                checkData();
+            } catch (e) {
+                document.getElementById('dataDisplay').innerHTML = `<p style="color: red;">Error loading ${key}: ${e.message}</p>`;
+            }
+        }
+        
+        // Make functions available globally
+        window.loadSupabaseEntry = loadSupabaseEntry;
+        
+        // Check data on load
+        window.onload = function() {
+            checkSupabase();
+        };
+    </script>
+</body>
+</html>

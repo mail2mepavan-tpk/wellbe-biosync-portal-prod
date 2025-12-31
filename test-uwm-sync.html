@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UWM Check-in Sync Diagnostic</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f0f0f0;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        .local {
+            background: #e3f2fd;
+        }
+        .cloud {
+            background: #f3e5f5;
+        }
+        .dashboard {
+            background: #e8f5e9;
+        }
+        button {
+            background: #2196F3;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #1976D2;
+        }
+        .error {
+            color: #f44336;
+            background: #ffebee;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .success {
+            color: #4CAF50;
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .patient {
+            padding: 10px;
+            margin: 5px 0;
+            background: white;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border: 1px solid #ffeeba;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 UWM Check-in Sync Diagnostic</h1>
+        
+        <div class="warning">
+            <strong>Important:</strong> Make sure the Front Desk Dashboard is set to "UWM" or "All Locations" in the dropdown!
+        </div>
+        
+        <div class="controls">
+            <button onclick="checkAll()">🔄 Run Full Diagnostic</button>
+            <button onclick="checkKioskData()">📱 Check Kiosk Data</button>
+            <button onclick="checkCloudData()">☁️ Check Cloud Data</button>
+            <button onclick="checkDashboard()">🖥️ Check Dashboard</button>
+            <button onclick="testUWMCheckin()">✅ Test UWM Check-in</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const resultsDiv = document.getElementById('results');
+        const today = new Date().toISOString().split('T')[0];
+        
+        function log(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = type;
+            div.innerHTML = message;
+            resultsDiv.appendChild(div);
+        }
+        
+        function clearResults() {
+            resultsDiv.innerHTML = '';
+        }
+        
+        async function checkAll() {
+            clearResults();
+            log('<h2>🔍 Running Complete UWM Diagnostic...</h2>');
+            await checkKioskData();
+            await checkCloudData();
+            await checkDashboard();
+        }
+        
+        async function checkKioskData() {
+            log('<h3>📱 Kiosk Local Storage Check</h3>', 'section local');
+            
+            // Check all localStorage keys
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const uwmCheckins = allCheckins.filter(c => c.location === 'UWM');
+            const todayUWM = uwmCheckins.filter(c => c.dateIn === today || c.date_in === today);
+            
+            log(`Total check-ins in localStorage: <strong>${allCheckins.length}</strong>`);
+            log(`UWM check-ins (all time): <strong>${uwmCheckins.length}</strong>`);
+            log(`UWM check-ins today: <strong>${todayUWM.length}</strong>`);
+            
+            if (todayUWM.length > 0) {
+                log('<h4>Today\'s UWM Check-ins in Kiosk Storage:</h4>');
+                todayUWM.forEach(checkin => {
+                    log(`<div class="patient">
+                        <strong>${checkin.name || checkin.patient_name}</strong> - 
+                        ${checkin.timeIn || checkin.time_in || checkin.check_in_time} - 
+                        ${checkin.reason || checkin.service1 || ''} 
+                        ${checkin.subReason || checkin.service2 ? '+ ' + (checkin.subReason || checkin.service2) : ''}
+                        <br>ID: ${checkin.id}
+                        <br>Status: ${checkin.status}
+                        <br>Location: <strong>${checkin.location}</strong>
+                    </div>`);
+                });
+            } else {
+                log('<div class="warning">No UWM check-ins found in kiosk storage for today</div>');
+            }
+        }
+        
+        async function checkCloudData() {
+            log('<h3>☁️ Cloud Database Check</h3>', 'section cloud');
+            
+            try {
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=UWM`);
+                const data = await response.json();
+                
+                if (data.success && data.checkins) {
+                    log(`<div class="success">Cloud returned <strong>${data.checkins.length}</strong> UWM check-ins for today</div>`);
+                    
+                    if (data.checkins.length > 0) {
+                        log('<h4>UWM Check-ins in Cloud:</h4>');
+                        data.checkins.forEach(checkin => {
+                            log(`<div class="patient">
+                                <strong>${checkin.name || checkin.patient_name}</strong> - 
+                                ${checkin.timeIn || checkin.time_in || checkin.check_in_time} - 
+                                ${checkin.reason || checkin.service1 || ''} 
+                                ${checkin.subReason || checkin.service2 ? '+ ' + (checkin.subReason || checkin.service2) : ''}
+                                <br>ID: ${checkin.id}
+                                <br>Status: ${checkin.status}
+                                <br>Location: <strong>${checkin.location}</strong>
+                                <br>Synced: ${new Date(checkin.timestamp).toLocaleTimeString()}
+                            </div>`);
+                        });
+                    }
+                } else {
+                    log(`<div class="error">Cloud sync failed: ${data.error || 'Unknown error'}</div>`);
+                }
+            } catch (error) {
+                log(`<div class="error">Network error: ${error.message}</div>`);
+            }
+        }
+        
+        async function checkDashboard() {
+            log('<h3>🖥️ Dashboard View Check</h3>', 'section dashboard');
+            
+            // Check what the dashboard should see
+            const dashboardLocation = localStorage.getItem('selectedLocationName') || 'Unknown';
+            log(`Dashboard is currently set to: <strong>${dashboardLocation}</strong>`);
+            
+            if (dashboardLocation !== 'UWM' && dashboardLocation !== 'All Locations') {
+                log('<div class="error">⚠️ Dashboard is NOT set to UWM! It won\'t show UWM check-ins.</div>');
+                log('<div class="warning">To fix: Change the dropdown on the front desk dashboard to "UWM" or "All Locations"</div>');
+            } else {
+                log('<div class="success">✓ Dashboard location is correctly set to show UWM check-ins</div>');
+            }
+            
+            // Check localStorage on dashboard side
+            const allDashboardCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const dashboardUWM = allDashboardCheckins.filter(c => 
+                c.location === 'UWM' && (c.dateIn === today || c.date_in === today)
+            );
+            
+            log(`Dashboard localStorage has <strong>${dashboardUWM.length}</strong> UWM check-ins for today`);
+        }
+        
+        async function testUWMCheckin() {
+            clearResults();
+            log('<h3>✅ Creating Test UWM Check-in</h3>', 'section');
+            
+            const testCheckin = {
+                id: Date.now().toString(),
+                name: 'UWM TEST ' + new Date().toLocaleTimeString(),
+                patient_name: 'UWM TEST ' + new Date().toLocaleTimeString(),
+                phone: '414-555-0000',
+                firstVisit: 'NO',
+                reason: 'Test Service',
+                subReason: '',
+                dateIn: today,
+                date_in: today,
+                timeIn: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                check_in_time: new Date().toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true,
+                    timeZone: 'America/New_York'
+                }),
+                source: 'Test',
+                location: 'UWM',
+                status: 'waiting',
+                timestamp: new Date().toISOString()
+            };
+            
+            // Save to localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(testCheckin);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            log('<div class="success">✓ Saved test check-in to localStorage</div>');
+            
+            // Try to sync to cloud
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(testCheckin)
+                });
+                
+                const result = await response.json();
+                if (result.success) {
+                    log('<div class="success">✓ Successfully synced test check-in to cloud</div>');
+                    log(`<pre>${JSON.stringify(result, null, 2)}</pre>`);
+                } else {
+                    log(`<div class="error">✗ Cloud sync failed: ${result.error || 'Unknown error'}</div>`);
+                }
+            } catch (error) {
+                log(`<div class="error">✗ Network error during sync: ${error.message}</div>`);
+            }
+            
+            // Broadcast
+            const broadcastKey = `broadcast_${Date.now()}_uwm_test`;
+            localStorage.setItem(broadcastKey, JSON.stringify({
+                type: 'checkin_add',
+                data: testCheckin,
+                timestamp: new Date().toISOString(),
+                location: 'UWM'
+            }));
+            log('<div class="success">✓ Created broadcast message for dashboard</div>');
+            
+            setTimeout(() => {
+                localStorage.removeItem(broadcastKey);
+            }, 30000);
+            
+            log('<div class="warning">Now check the front desk dashboard - make sure it\'s set to "UWM" or "All Locations"!</div>');
+        }
+        
+        // Run full diagnostic on load
+        checkAll();
+    </script>
+</body>
+</html>

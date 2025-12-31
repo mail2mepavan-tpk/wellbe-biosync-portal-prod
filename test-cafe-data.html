@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Cafe Data Fetching</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .section {
+            background: #f5f5f5;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .info { color: blue; }
+        pre {
+            background: #fff;
+            padding: 10px;
+            border: 1px solid #ddd;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Cafe Data Testing</h1>
+    
+    <div class="section">
+        <h2>Test Controls</h2>
+        <label>Date: <input type="date" id="testDate" value="2025-11-30"></label>
+        <label style="margin-left: 20px;">Location: 
+            <select id="testLocation">
+                <option value="all">All Locations</option>
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+        </label>
+        <button onclick="runTests()" style="margin-left: 20px;">Run Tests</button>
+    </div>
+    
+    <div id="results"></div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        async function runTests() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="section info">Running tests...</div>';
+            
+            const date = document.getElementById('testDate').value;
+            const location = document.getElementById('testLocation').value;
+            const startOfDay = date + 'T00:00:00';
+            const endOfDay = date + 'T23:59:59';
+            
+            let html = '';
+            
+            // Test 1: Fetch cafe locations
+            html += '<div class="section"><h3>Test 1: Cafe Locations</h3>';
+            try {
+                const { data: locations, error } = await supabase
+                    .from('cafe_locations')
+                    .select('*');
+                
+                if (error) throw error;
+                
+                html += '<div class="success">✓ Found ' + locations.length + ' locations</div>';
+                html += '<pre>' + JSON.stringify(locations, null, 2) + '</pre>';
+            } catch (error) {
+                html += '<div class="error">✗ Error: ' + error.message + '</div>';
+            }
+            html += '</div>';
+            
+            // Test 2: Fetch cafe orders with location join
+            html += '<div class="section"><h3>Test 2: Cafe Orders for ' + date + '</h3>';
+            try {
+                let query = supabase
+                    .from('cafe_orders')
+                    .select('*, cafe_locations(name, code)')
+                    .gte('created_at', startOfDay)
+                    .lte('created_at', endOfDay)
+                    .in('status', ['paid', 'completed']);
+                
+                const { data: allOrders, error } = await query;
+                
+                if (error) throw error;
+                
+                html += '<div class="success">✓ Found ' + allOrders.length + ' total orders</div>';
+                
+                // Filter by location if needed
+                let filteredOrders = allOrders || [];
+                if (location !== 'all') {
+                    filteredOrders = filteredOrders.filter(order => {
+                        return order.cafe_locations && 
+                               (order.cafe_locations.name === location || 
+                                order.cafe_locations.code === location.toUpperCase());
+                    });
+                    html += '<div class="info">Filtered to ' + filteredOrders.length + ' orders for ' + location + '</div>';
+                }
+                
+                // Calculate total
+                const total = filteredOrders.reduce((sum, order) => sum + (order.total_cents || 0), 0) / 100;
+                html += '<div class="success">Total cafe sales: $' + total.toFixed(2) + '</div>';
+                
+                // Show first few orders
+                html += '<h4>Sample Orders:</h4>';
+                html += '<pre>' + JSON.stringify(filteredOrders.slice(0, 3), null, 2) + '</pre>';
+                
+            } catch (error) {
+                html += '<div class="error">✗ Error: ' + error.message + '</div>';
+            }
+            html += '</div>';
+            
+            // Test 3: Retail orders (from 'orders' table)
+            html += '<div class="section"><h3>Test 3: Retail Orders for ' + date + '</h3>';
+            try {
+                const { data: retailOrders, error: retailError } = await supabase
+                    .from('orders')
+                    .select('*, order_items(*, products(*))')
+                    .gte('created_at', startOfDay)
+                    .lte('created_at', endOfDay)
+                    .eq('status', 'paid');
+                
+                if (retailError) throw retailError;
+                
+                html += '<div class="success">✓ Found ' + (retailOrders?.length || 0) + ' retail orders</div>';
+                
+                // Calculate total
+                let retailTotal = 0;
+                if (retailOrders) {
+                    retailTotal = retailOrders.reduce((sum, order) => sum + (order.total_cents || 0), 0) / 100;
+                }
+                
+                html += '<div class="success">Total retail sales: $' + retailTotal.toFixed(2) + '</div>';
+                
+                if (retailOrders && retailOrders.length > 0) {
+                    html += '<h4>Sample Orders:</h4>';
+                    html += '<pre>' + JSON.stringify(retailOrders.slice(0, 2), null, 2) + '</pre>';
+                }
+                
+            } catch (error) {
+                html += '<div class="error">✗ Error fetching retail orders: ' + error.message + '</div>';
+            }
+            html += '</div>';
+            
+            // Test 4: Shop/E-commerce orders (from 'shop_orders' table if it exists)
+            html += '<div class="section"><h3>Test 4: Shop/E-commerce Orders for ' + date + '</h3>';
+            try {
+                // First check if table exists
+                const { data: tableCheck, error: tableError } = await supabase
+                    .from('shop_orders')
+                    .select('*')
+                    .limit(1);
+                
+                if (tableError && tableError.message.includes('does not exist')) {
+                    html += '<div class="info">ℹ shop_orders table does not exist (may not be using e-commerce features)</div>';
+                } else {
+                    // Table exists, fetch orders
+                    const { data: shopOrders, error: shopError } = await supabase
+                        .from('shop_orders')
+                        .select('*')
+                        .gte('created_at', startOfDay)
+                        .lte('created_at', endOfDay)
+                        .in('status', ['paid', 'shipped', 'delivered']);
+                    
+                    if (shopError) throw shopError;
+                    
+                    html += '<div class="success">✓ Found ' + (shopOrders?.length || 0) + ' shop orders</div>';
+                    
+                    // Calculate total
+                    let shopTotal = 0;
+                    if (shopOrders) {
+                        shopTotal = shopOrders.reduce((sum, order) => {
+                            const subtotal = parseFloat(order.subtotal) || 0;
+                            const tax = parseFloat(order.sales_tax) || 0;
+                            const shipping = parseFloat(order.shipping_cost) || 0;
+                            return sum + subtotal + tax + shipping;
+                        }, 0);
+                    }
+                    
+                    html += '<div class="success">Total shop sales: $' + shopTotal.toFixed(2) + '</div>';
+                    
+                    if (shopOrders && shopOrders.length > 0) {
+                        html += '<h4>Sample Orders:</h4>';
+                        html += '<pre>' + JSON.stringify(shopOrders.slice(0, 2), null, 2) + '</pre>';
+                    }
+                }
+                
+            } catch (error) {
+                html += '<div class="error">✗ Error: ' + error.message + '</div>';
+            }
+            html += '</div>';
+            
+            // Test 5: Check if data appears in localStorage
+            html += '<div class="section"><h3>Test 5: LocalStorage Check</h3>';
+            const exportData = localStorage.getItem('accounting_export_' + date);
+            const finalData = localStorage.getItem('accounting_final_' + date);
+            
+            if (exportData) {
+                const data = JSON.parse(exportData);
+                html += '<div class="success">✓ Found export data</div>';
+                html += '<div>Cafe sales in export: $' + (data.cafe_sales || 0).toFixed(2) + '</div>';
+                html += '<div>Retail sales in export: $' + (data.retail_sales || 0).toFixed(2) + '</div>';
+            } else {
+                html += '<div class="info">No export data found for ' + date + '</div>';
+            }
+            
+            if (finalData) {
+                const data = JSON.parse(finalData);
+                html += '<div class="success">✓ Found final accounting data</div>';
+                html += '<div>Cafe sales in final: $' + (data.cafe_sales || 0).toFixed(2) + '</div>';
+                html += '<div>Retail sales in final: $' + (data.retail_sales || 0).toFixed(2) + '</div>';
+            } else {
+                html += '<div class="info">No final data found for ' + date + '</div>';
+            }
+            html += '</div>';
+            
+            results.innerHTML = html;
+        }
+        
+        // Run tests on load
+        window.addEventListener('DOMContentLoaded', runTests);
+    </script>
+</body>
+</html>

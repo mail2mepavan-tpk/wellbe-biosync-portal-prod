@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug UWM Check-in</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border: 1px solid #dee2e6;
+            overflow-x: auto;
+        }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning { color: #ffc107; font-weight: bold; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        .highlight {
+            background: yellow;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug UWM Check-in Issue</h1>
+        <p>Current Date/Time: <span id="currentDateTime"></span></p>
+        
+        <div>
+            <button onclick="checkToday()">Check Today's UWM Check-ins</button>
+            <button onclick="checkAllUWM()">Check ALL UWM Check-ins</button>
+            <button onclick="checkLocalStorage()">Check Raw LocalStorage</button>
+            <button onclick="testNewCheckin()">Test New Check-in</button>
+            <button onclick="checkSupabase()">Check Supabase Cloud</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script>
+        const resultsDiv = document.getElementById('results');
+        const today = new Date().toISOString().split('T')[0];
+        
+        // Update current date/time
+        function updateDateTime() {
+            const now = new Date();
+            document.getElementById('currentDateTime').textContent = 
+                `${now.toLocaleDateString('en-CA')} ${now.toLocaleTimeString('en-US', { 
+                    hour: '2-digit', 
+                    minute: '2-digit', 
+                    hour12: true 
+                })}`;
+        }
+        updateDateTime();
+        setInterval(updateDateTime, 1000);
+        
+        function checkToday() {
+            resultsDiv.innerHTML = '<h2>Today\'s UWM Check-ins</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayUWM = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today) && 
+                c.location === 'UWM'
+            );
+            
+            resultsDiv.innerHTML += `
+                <p>Today's Date: <span class="highlight">${today}</span></p>
+                <p>Total check-ins in localStorage: ${allCheckins.length}</p>
+                <p>Today's UWM check-ins: <span class="${todayUWM.length > 0 ? 'success' : 'error'}">${todayUWM.length}</span></p>
+            `;
+            
+            if (todayUWM.length > 0) {
+                let table = '<table><tr><th>Time</th><th>Name</th><th>Status</th><th>ID</th><th>Date Fields</th></tr>';
+                todayUWM.forEach(c => {
+                    table += `<tr>
+                        <td>${c.timeIn || c.check_in_time || 'N/A'}</td>
+                        <td>${c.name || c.patient_name || 'N/A'}</td>
+                        <td>${c.status}</td>
+                        <td>${c.id}</td>
+                        <td>dateIn: ${c.dateIn}<br>date_in: ${c.date_in}</td>
+                    </tr>`;
+                });
+                table += '</table>';
+                resultsDiv.innerHTML += table;
+            }
+        }
+        
+        function checkAllUWM() {
+            resultsDiv.innerHTML = '<h2>ALL UWM Check-ins (Any Date)</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const uwmCheckins = allCheckins.filter(c => c.location === 'UWM');
+            
+            // Group by date
+            const byDate = {};
+            uwmCheckins.forEach(c => {
+                const date = c.dateIn || c.date_in || 'NO_DATE';
+                if (!byDate[date]) byDate[date] = [];
+                byDate[date].push(c);
+            });
+            
+            resultsDiv.innerHTML += `<p>Total UWM check-ins: ${uwmCheckins.length}</p>`;
+            
+            Object.entries(byDate).forEach(([date, checkins]) => {
+                resultsDiv.innerHTML += `<h3>Date: ${date} (${checkins.length} check-ins)</h3>`;
+                let table = '<table><tr><th>Time</th><th>Name</th><th>Status</th></tr>';
+                checkins.forEach(c => {
+                    table += `<tr>
+                        <td>${c.timeIn || c.check_in_time || 'N/A'}</td>
+                        <td>${c.name || c.patient_name || 'N/A'}</td>
+                        <td>${c.status}</td>
+                    </tr>`;
+                });
+                table += '</table>';
+                resultsDiv.innerHTML += table;
+            });
+        }
+        
+        function checkLocalStorage() {
+            resultsDiv.innerHTML = '<h2>Raw LocalStorage Data</h2>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const last5 = allCheckins.slice(-5);
+            
+            resultsDiv.innerHTML += `<p>Total entries: ${allCheckins.length}</p>`;
+            resultsDiv.innerHTML += '<h3>Last 5 Check-ins:</h3>';
+            resultsDiv.innerHTML += `<pre>${JSON.stringify(last5, null, 2)}</pre>`;
+            
+            // Check for issues
+            resultsDiv.innerHTML += '<h3>Data Analysis:</h3>';
+            const issues = [];
+            
+            allCheckins.forEach((c, i) => {
+                if (!c.location) issues.push(`Entry ${i}: Missing location`);
+                if (!c.dateIn && !c.date_in) issues.push(`Entry ${i}: Missing date`);
+                if (c.location && c.location !== 'Birmingham' && c.location !== 'UWM' && c.location !== 'Berkley') {
+                    issues.push(`Entry ${i}: Invalid location "${c.location}"`);
+                }
+            });
+            
+            if (issues.length > 0) {
+                resultsDiv.innerHTML += '<p class="error">Issues found:</p><ul>';
+                issues.forEach(issue => {
+                    resultsDiv.innerHTML += `<li>${issue}</li>`;
+                });
+                resultsDiv.innerHTML += '</ul>';
+            } else {
+                resultsDiv.innerHTML += '<p class="success">No data issues found</p>';
+            }
+        }
+        
+        function testNewCheckin() {
+            const testCheckin = {
+                id: 'TEST-' + Date.now(),
+                name: 'Test UWM Patient',
+                patient_name: 'Test UWM Patient',
+                phone: '555-1234',
+                location: 'UWM',
+                dateIn: today,
+                date_in: today,
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+                check_in_time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+                status: 'waiting',
+                services: ['Test Service'],
+                reason: 'Test Service',
+                timestamp: new Date().toISOString()
+            };
+            
+            // Add to localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(testCheckin);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            
+            resultsDiv.innerHTML = '<h2>Test Check-in Created</h2>';
+            resultsDiv.innerHTML += `<pre>${JSON.stringify(testCheckin, null, 2)}</pre>`;
+            resultsDiv.innerHTML += '<p class="success">✅ Added to localStorage</p>';
+            resultsDiv.innerHTML += '<p>Now refresh the Front Desk Dashboard to see if it appears</p>';
+        }
+        
+        async function checkSupabase() {
+            resultsDiv.innerHTML = '<h2>Checking Supabase Cloud...</h2>';
+            
+            try {
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=UWM`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    resultsDiv.innerHTML += `<p class="success">✅ Supabase connection successful</p>`;
+                    resultsDiv.innerHTML += `<p>Cloud check-ins for UWM today: ${data.checkins.length}</p>`;
+                    
+                    if (data.checkins.length > 0) {
+                        resultsDiv.innerHTML += '<h3>Cloud Data:</h3>';
+                        resultsDiv.innerHTML += `<pre>${JSON.stringify(data.checkins, null, 2)}</pre>`;
+                    }
+                } else {
+                    resultsDiv.innerHTML += `<p class="error">❌ Supabase error: ${data.error}</p>`;
+                }
+            } catch (error) {
+                resultsDiv.innerHTML += `<p class="error">❌ Failed to connect: ${error.message}</p>`;
+            }
+        }
+        
+        // Initial check
+        checkToday();
+    </script>
+</body>
+</html>

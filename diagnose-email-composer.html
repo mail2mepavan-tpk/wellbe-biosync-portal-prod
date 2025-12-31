@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Email Composer Diagnostics</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #6B46C1; }
+        .diagnostic {
+            background: #f8f9fa;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 4px;
+            border: 1px solid #dee2e6;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        .warning { background: #fff3cd; color: #856404; }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #553C9A; }
+        .patient-list {
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin: 10px 0;
+        }
+        .patient-item {
+            padding: 8px;
+            margin: 4px 0;
+            background: #f8f9fa;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .patient-item:hover {
+            background: #e9ecef;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Email Composer Diagnostics</h1>
+        
+        <div class="diagnostic info">
+            <h3>Purpose</h3>
+            <p>This tool helps diagnose why the email composer is not showing the correct patient data.</p>
+        </div>
+        
+        <div class="diagnostic">
+            <h3>Test Parameters</h3>
+            <label>Patient ID: <input type="text" id="patient-id" value="BW3BCP7Y48" style="width: 200px;"></label>
+            <label style="margin-left: 20px;">Dr Bio ID: <input type="text" id="drbio-id" placeholder="Optional" style="width: 200px;"></label>
+            <button onclick="runDiagnostics()">Run Diagnostics</button>
+            <button onclick="searchPatients()">Search for Silvio</button>
+            <button onclick="listAllPatients()">List All Patients</button>
+        </div>
+        
+        <div id="results"></div>
+        
+        <div id="patient-list" class="patient-list" style="display: none;"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+        
+        async function runDiagnostics() {
+            const patientId = document.getElementById('patient-id').value;
+            const drBioId = document.getElementById('drbio-id').value;
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="diagnostic info">Running diagnostics...</div>';
+            
+            let html = '';
+            
+            // Test 1: Direct ID lookup
+            html += '<div class="diagnostic">';
+            html += '<h3>Test 1: Direct ID Lookup</h3>';
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('id', patientId)
+                    .single();
+                
+                if (error) {
+                    html += `<div class="error">Error: ${error.message}</div>`;
+                } else if (data) {
+                    html += `<div class="success">✓ Found patient by ID</div>`;
+                    html += `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                } else {
+                    html += '<div class="warning">No patient found with this ID</div>';
+                }
+            } catch (e) {
+                html += `<div class="error">Exception: ${e.message}</div>`;
+            }
+            html += '</div>';
+            
+            // Test 2: Legacy ID lookup
+            html += '<div class="diagnostic">';
+            html += '<h3>Test 2: Legacy Customer ID Lookup</h3>';
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('legacy_customer_id', patientId)
+                    .single();
+                
+                if (error && error.code !== 'PGRST116') {
+                    html += `<div class="error">Error: ${error.message}</div>`;
+                } else if (data) {
+                    html += `<div class="success">✓ Found patient by legacy ID</div>`;
+                    html += `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                } else {
+                    html += '<div class="warning">No patient found with this legacy ID</div>';
+                }
+            } catch (e) {
+                html += `<div class="error">Exception: ${e.message}</div>`;
+            }
+            html += '</div>';
+            
+            // Test 3: Dr Bio Lab lookup
+            if (drBioId) {
+                html += '<div class="diagnostic">';
+                html += '<h3>Test 3: Dr Bio Lab Lookup</h3>';
+                try {
+                    const { data, error } = await supabase
+                        .from('master_patient_labs')
+                        .select('*')
+                        .eq('dr_bio_session_id', drBioId)
+                        .single();
+                    
+                    if (error) {
+                        html += `<div class="error">Error: ${error.message}</div>`;
+                    } else if (data) {
+                        html += `<div class="success">✓ Found lab record</div>`;
+                        html += `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                        
+                        // Try to get patient from lab's patient_id
+                        if (data.patient_id) {
+                            const { data: patient, error: patientError } = await supabase
+                                .from('master_patients')
+                                .select('*')
+                                .eq('id', data.patient_id)
+                                .single();
+                            
+                            if (patient) {
+                                html += `<div class="success">✓ Found patient from lab: ${patient.first_name} ${patient.last_name}</div>`;
+                            }
+                        }
+                    } else {
+                        html += '<div class="warning">No lab found with this Dr Bio ID</div>';
+                    }
+                } catch (e) {
+                    html += `<div class="error">Exception: ${e.message}</div>`;
+                }
+                html += '</div>';
+            }
+            
+            // Test 4: ID Format Analysis
+            html += '<div class="diagnostic">';
+            html += '<h3>Test 4: ID Format Analysis</h3>';
+            html += `<p>Patient ID: "${patientId}"</p>`;
+            html += `<p>Length: ${patientId.length} characters</p>`;
+            html += `<p>Format: ${patientId.includes('-') ? 'GUID format' : 'BeWell format'}</p>`;
+            html += `<p>Starts with BW: ${patientId.startsWith('BW') ? 'Yes' : 'No'}</p>`;
+            html += '</div>';
+            
+            resultsDiv.innerHTML = html;
+        }
+        
+        async function searchPatients() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="diagnostic info">Searching for Silvio...</div>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .or('first_name.ilike.%silvio%,last_name.ilike.%cozzetto%')
+                    .limit(10);
+                
+                let html = '<div class="diagnostic">';
+                html += '<h3>Search Results for "Silvio"</h3>';
+                
+                if (error) {
+                    html += `<div class="error">Error: ${error.message}</div>`;
+                } else if (data && data.length > 0) {
+                    html += `<div class="success">Found ${data.length} patient(s)</div>`;
+                    data.forEach(patient => {
+                        html += `<div class="patient-item" onclick="usePatientId('${patient.id}')">`;
+                        html += `<strong>${patient.first_name} ${patient.last_name}</strong><br>`;
+                        html += `ID: ${patient.id}<br>`;
+                        html += `Legacy ID: ${patient.legacy_customer_id || 'None'}<br>`;
+                        html += `Email: ${patient.email || 'No email'}`;
+                        html += '</div>';
+                    });
+                } else {
+                    html += '<div class="warning">No patients found named Silvio</div>';
+                }
+                html += '</div>';
+                
+                resultsDiv.innerHTML = html;
+            } catch (e) {
+                resultsDiv.innerHTML = `<div class="diagnostic error">Exception: ${e.message}</div>`;
+            }
+        }
+        
+        async function listAllPatients() {
+            const listDiv = document.getElementById('patient-list');
+            listDiv.style.display = 'block';
+            listDiv.innerHTML = '<div class="info">Loading patients...</div>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name, email, legacy_customer_id')
+                    .order('last_name', { ascending: true })
+                    .limit(100);
+                
+                if (error) {
+                    listDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                } else if (data && data.length > 0) {
+                    let html = `<h3>Patient List (${data.length} shown)</h3>`;
+                    data.forEach(patient => {
+                        html += `<div class="patient-item" onclick="usePatientId('${patient.id}')">`;
+                        html += `<strong>${patient.first_name} ${patient.last_name}</strong><br>`;
+                        html += `ID: ${patient.id}`;
+                        if (patient.legacy_customer_id) {
+                            html += ` | Legacy: ${patient.legacy_customer_id}`;
+                        }
+                        html += '</div>';
+                    });
+                    listDiv.innerHTML = html;
+                } else {
+                    listDiv.innerHTML = '<div class="warning">No patients found</div>';
+                }
+            } catch (e) {
+                listDiv.innerHTML = `<div class="error">Exception: ${e.message}</div>`;
+            }
+        }
+        
+        function usePatientId(id) {
+            document.getElementById('patient-id').value = id;
+            runDiagnostics();
+        }
+        
+        // Auto-run if we have a patient ID
+        window.addEventListener('load', () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            const patientId = urlParams.get('patientId');
+            const drBioId = urlParams.get('drBioId');
+            
+            if (patientId) {
+                document.getElementById('patient-id').value = patientId;
+            }
+            if (drBioId) {
+                document.getElementById('drbio-id').value = drBioId;
+            }
+            
+            if (patientId) {
+                runDiagnostics();
+            }
+        });
+    </script>
+</body>
+</html>

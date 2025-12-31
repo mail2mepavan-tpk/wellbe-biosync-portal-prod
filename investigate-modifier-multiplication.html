@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔍 Investigate Modifier Multiplication Issue - Be Well</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            font-size: 2rem;
+        }
+        
+        h2 {
+            color: #555;
+            margin: 30px 0 20px;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+        }
+        
+        .section {
+            margin-bottom: 40px;
+            background: #f9f9f9;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.08);
+            text-align: center;
+            border: 2px solid #e0e0e0;
+        }
+        
+        .stat-card.danger {
+            border-color: #dc3545;
+            background: #fff5f5;
+        }
+        
+        .stat-card.warning {
+            border-color: #ffc107;
+            background: #fffbf0;
+        }
+        
+        .stat-card.success {
+            border-color: #28a745;
+            background: #f0fff0;
+        }
+        
+        .stat-number {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: #667eea;
+        }
+        
+        .stat-label {
+            color: #666;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            background: white;
+        }
+        
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        
+        th {
+            background: #667eea;
+            color: white;
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+        }
+        
+        tr:hover {
+            background: #f5f5f5;
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.3s ease;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #5a67d8;
+        }
+        
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #c82333;
+        }
+        
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        
+        .btn-success:hover {
+            background: #218838;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 50px;
+            color: #666;
+        }
+        
+        .error {
+            background: #fee;
+            color: #c00;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+            border: 1px solid #fcc;
+        }
+        
+        .success {
+            background: #efe;
+            color: #060;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+            border: 1px solid #cfc;
+        }
+        
+        .warning {
+            background: #ffeaa7;
+            color: #856404;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+            border: 1px solid #ffd93d;
+        }
+        
+        .code {
+            background: #333;
+            color: #fff;
+            padding: 20px;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        
+        .finding {
+            background: white;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        
+        .finding-title {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 5px;
+        }
+        
+        .finding-detail {
+            color: #666;
+            font-size: 0.95rem;
+        }
+        
+        .suspect-row {
+            background: #ffe0e0 !important;
+        }
+        
+        .cache-item {
+            background: #fff0e0 !important;
+        }
+        
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        .log {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 0.85rem;
+            max-height: 400px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            border: 1px solid #ddd;
+        }
+        
+        .timeline-item {
+            padding: 15px;
+            border-left: 3px solid #667eea;
+            margin-left: 20px;
+            margin-bottom: 20px;
+            background: white;
+            border-radius: 4px;
+        }
+        
+        .timeline-time {
+            font-weight: 600;
+            color: #667eea;
+        }
+        
+        .timeline-event {
+            margin-top: 5px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>
+            🔍 Investigate Modifier Multiplication Issue
+        </h1>
+        
+        <div class="warning">
+            <strong>⚠️ Investigation Mode:</strong> This tool helps identify why deleted modifiers are reappearing and multiplying in the system.
+            It checks for caching issues, sync problems, background jobs, and database triggers.
+        </div>
+        
+        <div id="loadingMessage" class="loading">
+            Starting comprehensive investigation...
+        </div>
+        
+        <div id="results" style="display: none;">
+            <!-- Investigation Summary -->
+            <div class="section">
+                <h2>📊 Investigation Summary</h2>
+                <div class="stats-grid" id="summaryStats"></div>
+            </div>
+            
+            <!-- Cache Analysis -->
+            <div class="section">
+                <h2>💾 Cache & Storage Analysis</h2>
+                <div id="cacheAnalysis"></div>
+            </div>
+            
+            <!-- Database Analysis -->
+            <div class="section">
+                <h2>🗄️ Database Analysis</h2>
+                <div id="databaseAnalysis"></div>
+            </div>
+            
+            <!-- Sync System Analysis -->
+            <div class="section">
+                <h2>🔄 Sync System Analysis</h2>
+                <div id="syncAnalysis"></div>
+            </div>
+            
+            <!-- Recent Activity Timeline -->
+            <div class="section">
+                <h2>📅 Recent Modifier Activity Timeline</h2>
+                <div id="activityTimeline"></div>
+            </div>
+            
+            <!-- Duplicate Patterns -->
+            <div class="section">
+                <h2>🔴 Duplicate Patterns</h2>
+                <div id="duplicatePatterns"></div>
+            </div>
+            
+            <!-- Root Cause Analysis -->
+            <div class="section">
+                <h2>🎯 Root Cause Analysis</h2>
+                <div id="rootCauseAnalysis"></div>
+            </div>
+            
+            <!-- Recommendations -->
+            <div class="section">
+                <h2>💡 Recommendations</h2>
+                <div id="recommendations"></div>
+            </div>
+            
+            <!-- Action Buttons -->
+            <div class="section">
+                <h2>🛠️ Actions</h2>
+                <div class="actions">
+                    <button class="btn btn-primary" onclick="clearAllCaches()">
+                        🧹 Clear All Caches
+                    </button>
+                    <button class="btn btn-primary" onclick="forceCatalogRefresh()">
+                        🔄 Force Catalog Refresh
+                    </button>
+                    <button class="btn btn-danger" onclick="stopAllSyncing()">
+                        ⏹️ Stop All Syncing
+                    </button>
+                    <button class="btn btn-success" onclick="runFullCleanup()">
+                        🧽 Run Full Cleanup
+                    </button>
+                    <button class="btn btn-primary" onclick="exportInvestigationReport()">
+                        📥 Export Report
+                    </button>
+                </div>
+                <div class="log" id="actionLog" style="margin-top: 20px;">Action log will appear here...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let investigationData = {
+            cacheFindings: [],
+            databaseFindings: [],
+            syncFindings: [],
+            duplicatePatterns: [],
+            rootCauses: [],
+            recommendations: []
+        };
+
+        function log(message, type = 'info') {
+            const logElement = document.getElementById('actionLog');
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = type === 'error' ? '❌' : type === 'success' ? '✅' : type === 'warning' ? '⚠️' : '📝';
+            logElement.textContent += `\n[${timestamp}] ${prefix} ${message}`;
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        async function investigateModifierIssue() {
+            try {
+                document.getElementById('loadingMessage').textContent = 'Analyzing cache and storage...';
+                await analyzeCacheAndStorage();
+                
+                document.getElementById('loadingMessage').textContent = 'Analyzing database...';
+                await analyzeDatabaseIssues();
+                
+                document.getElementById('loadingMessage').textContent = 'Analyzing sync systems...';
+                await analyzeSyncSystems();
+                
+                document.getElementById('loadingMessage').textContent = 'Analyzing activity patterns...';
+                await analyzeActivityPatterns();
+                
+                document.getElementById('loadingMessage').textContent = 'Identifying root causes...';
+                await identifyRootCauses();
+                
+                document.getElementById('loadingMessage').textContent = 'Generating recommendations...';
+                generateRecommendations();
+                
+                displayResults();
+                
+            } catch (error) {
+                console.error('Investigation error:', error);
+                document.getElementById('loadingMessage').innerHTML = 
+                    `<div class="error">Investigation Error: ${error.message}</div>`;
+            }
+        }
+
+        async function analyzeCacheAndStorage() {
+            // Check localStorage
+            const localStorageKeys = Object.keys(localStorage);
+            const cacheKeys = localStorageKeys.filter(key => 
+                key.includes('cafe') || key.includes('modifier') || key.includes('catalog')
+            );
+            
+            if (cacheKeys.length > 0) {
+                investigationData.cacheFindings.push({
+                    type: 'localStorage',
+                    title: 'Local Storage Cache Found',
+                    detail: `Found ${cacheKeys.length} cafe/modifier-related keys in localStorage`,
+                    items: cacheKeys,
+                    severity: 'warning'
+                });
+            }
+            
+            // Check sessionStorage
+            const sessionStorageKeys = Object.keys(sessionStorage);
+            const sessionCacheKeys = sessionStorageKeys.filter(key => 
+                key.includes('cafe') || key.includes('modifier') || key.includes('catalog')
+            );
+            
+            if (sessionCacheKeys.length > 0) {
+                investigationData.cacheFindings.push({
+                    type: 'sessionStorage',
+                    title: 'Session Storage Cache Found',
+                    detail: `Found ${sessionCacheKeys.length} cafe/modifier-related keys in sessionStorage`,
+                    items: sessionCacheKeys,
+                    severity: 'warning'
+                });
+            }
+            
+            // Check for service workers
+            if ('serviceWorker' in navigator) {
+                const registrations = await navigator.serviceWorker.getRegistrations();
+                if (registrations.length > 0) {
+                    investigationData.cacheFindings.push({
+                        type: 'serviceWorker',
+                        title: 'Service Workers Detected',
+                        detail: `Found ${registrations.length} service worker(s) that might cache data`,
+                        items: registrations.map(r => r.scope),
+                        severity: 'warning'
+                    });
+                }
+            }
+        }
+
+        async function analyzeDatabaseIssues() {
+            // Check for duplicate modifiers
+            const { data: duplicates, error: dupError } = await supabase
+                .rpc('get_duplicate_modifiers_detailed');
+            
+            if (!dupError && duplicates && duplicates.length > 0) {
+                investigationData.databaseFindings.push({
+                    title: 'Duplicate Modifiers in Database',
+                    detail: `Found ${duplicates.length} sets of duplicate modifiers`,
+                    data: duplicates,
+                    severity: 'danger'
+                });
+            }
+            
+            // Check creation timestamps
+            const { data: recentModifiers, error: recentError } = await supabase
+                .from('cafe_modifiers')
+                .select('id, name, group_name, created_at')
+                .order('created_at', { ascending: false })
+                .limit(50);
+            
+            if (!recentError && recentModifiers) {
+                // Check for rapid creation patterns
+                const creationTimes = recentModifiers.map(m => new Date(m.created_at).getTime());
+                const rapidCreations = [];
+                
+                for (let i = 1; i < creationTimes.length; i++) {
+                    const timeDiff = creationTimes[i-1] - creationTimes[i];
+                    if (timeDiff < 60000) { // Less than 1 minute
+                        rapidCreations.push({
+                            modifier1: recentModifiers[i-1],
+                            modifier2: recentModifiers[i],
+                            timeDiff: timeDiff / 1000 + ' seconds'
+                        });
+                    }
+                }
+                
+                if (rapidCreations.length > 0) {
+                    investigationData.databaseFindings.push({
+                        title: 'Rapid Modifier Creation Detected',
+                        detail: `Found ${rapidCreations.length} modifiers created within 1 minute of each other`,
+                        data: rapidCreations,
+                        severity: 'danger'
+                    });
+                }
+            }
+            
+            // Check for orphaned modifiers
+            const { data: orphans, error: orphanError } = await supabase
+                .from('cafe_modifiers')
+                .select('*')
+                .is('group_id', null)
+                .is('group_name', null);
+            
+            if (!orphanError && orphans && orphans.length > 0) {
+                investigationData.databaseFindings.push({
+                    title: 'Orphaned Modifiers Found',
+                    detail: `Found ${orphans.length} modifiers without group assignment`,
+                    data: orphans,
+                    severity: 'warning'
+                });
+            }
+        }
+
+        async function analyzeSyncSystems() {
+            // Check for sync-related localStorage flags
+            const syncFlags = [
+                'CLOUD_SYNC_ENABLED',
+                'LOCAL_ONLY_MODE',
+                'lastSync',
+                'syncQueue',
+                'offlineQueue'
+            ];
+            
+            const activeSyncFlags = syncFlags.filter(flag => localStorage.getItem(flag));
+            
+            if (activeSyncFlags.length > 0) {
+                investigationData.syncFindings.push({
+                    title: 'Active Sync Flags Found',
+                    detail: `Found ${activeSyncFlags.length} sync-related flags in localStorage`,
+                    items: activeSyncFlags.map(flag => ({
+                        key: flag,
+                        value: localStorage.getItem(flag)
+                    })),
+                    severity: 'info'
+                });
+            }
+            
+            // Check for running intervals (requires page inspection)
+            // This is a heuristic check based on common patterns
+            if (window.supabaseSyncSystem || window.syncInterval || window.catalogRefreshInterval) {
+                investigationData.syncFindings.push({
+                    title: 'Active Sync Intervals Detected',
+                    detail: 'Found active JavaScript intervals that might be syncing data',
+                    items: [
+                        window.supabaseSyncSystem ? 'supabaseSyncSystem' : null,
+                        window.syncInterval ? 'syncInterval' : null,
+                        window.catalogRefreshInterval ? 'catalogRefreshInterval' : null
+                    ].filter(Boolean),
+                    severity: 'warning'
+                });
+            }
+        }
+
+        async function analyzeActivityPatterns() {
+            // Get activity logs if available
+            const { data: activities, error: actError } = await supabase
+                .from('activity_logs')
+                .select('*')
+                .or('activity_type.eq.modifier_created,activity_type.eq.modifier_deleted,activity_type.eq.modifier_updated')
+                .order('created_at', { ascending: false })
+                .limit(100);
+            
+            if (!actError && activities && activities.length > 0) {
+                // Group by time periods
+                const hourlyActivity = {};
+                activities.forEach(act => {
+                    const hour = new Date(act.created_at).getHours();
+                    if (!hourlyActivity[hour]) hourlyActivity[hour] = 0;
+                    hourlyActivity[hour]++;
+                });
+                
+                investigationData.duplicatePatterns.push({
+                    title: 'Modifier Activity by Hour',
+                    detail: 'Distribution of modifier operations by hour of day',
+                    data: hourlyActivity,
+                    severity: 'info'
+                });
+            }
+            
+            // Check for patterns in modifier names
+            const { data: modifiers, error: modError } = await supabase
+                .from('cafe_modifiers')
+                .select('name, group_name')
+                .order('name');
+            
+            if (!modError && modifiers) {
+                const namePatterns = {};
+                modifiers.forEach(mod => {
+                    const baseName = mod.name.replace(/\s*\(\d+\)$/, '').trim(); // Remove (1), (2), etc.
+                    if (!namePatterns[baseName]) namePatterns[baseName] = [];
+                    namePatterns[baseName].push(mod.name);
+                });
+                
+                const duplicateNamePatterns = Object.entries(namePatterns)
+                    .filter(([base, names]) => names.length > 1)
+                    .map(([base, names]) => ({ baseName: base, variations: names, count: names.length }));
+                
+                if (duplicateNamePatterns.length > 0) {
+                    investigationData.duplicatePatterns.push({
+                        title: 'Numbered Duplicate Patterns',
+                        detail: `Found ${duplicateNamePatterns.length} modifier names with numbered variations`,
+                        data: duplicateNamePatterns,
+                        severity: 'danger'
+                    });
+                }
+            }
+        }
+
+        async function identifyRootCauses() {
+            // Analyze findings to identify root causes
+            
+            // Check for cache without proper invalidation
+            if (investigationData.cacheFindings.length > 0 && investigationData.databaseFindings.some(f => f.severity === 'danger')) {
+                investigationData.rootCauses.push({
+                    cause: 'Stale Cache with Database Modifications',
+                    description: 'The system appears to be caching modifier data but not properly invalidating the cache when deletions occur.',
+                    evidence: 'Found both cache storage and database duplicates',
+                    impact: 'High'
+                });
+            }
+            
+            // Check for sync conflicts
+            if (investigationData.syncFindings.some(f => f.items && f.items.length > 0)) {
+                investigationData.rootCauses.push({
+                    cause: 'Multiple Sync Systems Active',
+                    description: 'Multiple synchronization mechanisms may be running simultaneously, causing data conflicts.',
+                    evidence: 'Found active sync flags and intervals',
+                    impact: 'High'
+                });
+            }
+            
+            // Check for rapid creation patterns
+            if (investigationData.databaseFindings.some(f => f.title.includes('Rapid'))) {
+                investigationData.rootCauses.push({
+                    cause: 'Automated Recreation Process',
+                    description: 'Something is automatically recreating modifiers shortly after deletion.',
+                    evidence: 'Found modifiers created within seconds of each other',
+                    impact: 'Critical'
+                });
+            }
+            
+            // Check for numbered duplicates
+            if (investigationData.duplicatePatterns.some(p => p.title.includes('Numbered'))) {
+                investigationData.rootCauses.push({
+                    cause: 'Duplicate Handling Logic',
+                    description: 'The system is appending numbers to duplicate names instead of preventing duplicates.',
+                    evidence: 'Found modifier names with (1), (2), etc. patterns',
+                    impact: 'High'
+                });
+            }
+            
+            // Check for missing constraints
+            const { data: constraints, error: constError } = await supabase
+                .rpc('check_modifier_constraints');
+            
+            if (constError || !constraints || constraints.length === 0) {
+                investigationData.rootCauses.push({
+                    cause: 'Missing Database Constraints',
+                    description: 'The database may lack unique constraints to prevent duplicate modifiers.',
+                    evidence: 'No unique constraints found on modifier tables',
+                    impact: 'Critical'
+                });
+            }
+        }
+
+        function generateRecommendations() {
+            // Generate recommendations based on root causes
+            
+            investigationData.recommendations.push({
+                priority: 'Critical',
+                action: 'Add Database Constraints',
+                description: 'Add unique constraints to prevent duplicate modifiers at the database level',
+                sql: `ALTER TABLE cafe_modifiers ADD CONSTRAINT unique_modifier_name_group UNIQUE (name, group_name);`
+            });
+            
+            investigationData.recommendations.push({
+                priority: 'High',
+                action: 'Implement Cache Invalidation',
+                description: 'Clear all caches when modifiers are added, updated, or deleted',
+                code: `// Add to modifier operations
+localStorage.removeItem('cafeModifiers');
+localStorage.removeItem('catalogCache');
+sessionStorage.clear();`
+            });
+            
+            investigationData.recommendations.push({
+                priority: 'High',
+                action: 'Disable Automatic Sync',
+                description: 'Temporarily disable all automatic synchronization to identify the source',
+                steps: [
+                    'Stop all sync intervals',
+                    'Disable cloud sync',
+                    'Monitor for new duplicates'
+                ]
+            });
+            
+            investigationData.recommendations.push({
+                priority: 'Medium',
+                action: 'Implement Deduplication Logic',
+                description: 'Add logic to check for existing modifiers before creating new ones',
+                code: `// Check before creating
+const existing = await supabase
+    .from('cafe_modifiers')
+    .select('id')
+    .eq('name', modifierName)
+    .eq('group_name', groupName)
+    .single();
+    
+if (!existing) {
+    // Create new modifier
+}`
+            });
+            
+            investigationData.recommendations.push({
+                priority: 'Medium',
+                action: 'Add Activity Logging',
+                description: 'Log all modifier operations with source information to track where duplicates originate',
+                fields: ['operation', 'modifier_id', 'source_page', 'user_id', 'timestamp']
+            });
+        }
+
+        function displayResults() {
+            document.getElementById('loadingMessage').style.display = 'none';
+            document.getElementById('results').style.display = 'block';
+            
+            // Summary Statistics
+            const totalFindings = 
+                investigationData.cacheFindings.length +
+                investigationData.databaseFindings.length +
+                investigationData.syncFindings.length +
+                investigationData.duplicatePatterns.length;
+            
+            const criticalFindings = [
+                ...investigationData.databaseFindings,
+                ...investigationData.rootCauses
+            ].filter(f => f.severity === 'danger' || f.impact === 'Critical').length;
+            
+            document.getElementById('summaryStats').innerHTML = `
+                <div class="stat-card">
+                    <div class="stat-number">${totalFindings}</div>
+                    <div class="stat-label">Total Findings</div>
+                </div>
+                <div class="stat-card ${criticalFindings > 0 ? 'danger' : 'success'}">
+                    <div class="stat-number">${criticalFindings}</div>
+                    <div class="stat-label">Critical Issues</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${investigationData.rootCauses.length}</div>
+                    <div class="stat-label">Root Causes</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${investigationData.recommendations.length}</div>
+                    <div class="stat-label">Recommendations</div>
+                </div>
+            `;
+            
+            // Cache Analysis
+            displayCacheAnalysis();
+            
+            // Database Analysis
+            displayDatabaseAnalysis();
+            
+            // Sync Analysis
+            displaySyncAnalysis();
+            
+            // Duplicate Patterns
+            displayDuplicatePatterns();
+            
+            // Root Cause Analysis
+            displayRootCauses();
+            
+            // Recommendations
+            displayRecommendations();
+        }
+
+        function displayCacheAnalysis() {
+            let html = '';
+            
+            if (investigationData.cacheFindings.length === 0) {
+                html = '<div class="success">✅ No problematic cache storage found</div>';
+            } else {
+                investigationData.cacheFindings.forEach(finding => {
+                    html += `
+                        <div class="finding">
+                            <div class="finding-title">${finding.title}</div>
+                            <div class="finding-detail">${finding.detail}</div>
+                            ${finding.items ? `
+                                <div class="code" style="margin-top: 10px;">
+                                    ${finding.items.join('\n')}
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                });
+            }
+            
+            document.getElementById('cacheAnalysis').innerHTML = html;
+        }
+
+        function displayDatabaseAnalysis() {
+            let html = '';
+            
+            if (investigationData.databaseFindings.length === 0) {
+                html = '<div class="success">✅ No database issues found</div>';
+            } else {
+                investigationData.databaseFindings.forEach(finding => {
+                    html += `
+                        <div class="finding">
+                            <div class="finding-title">${finding.title}</div>
+                            <div class="finding-detail">${finding.detail}</div>
+                            ${finding.data && finding.data.length > 0 ? `
+                                <table style="margin-top: 10px;">
+                                    <tr>
+                                        ${Object.keys(finding.data[0]).map(key => `<th>${key}</th>`).join('')}
+                                    </tr>
+                                    ${finding.data.slice(0, 10).map(item => `
+                                        <tr class="suspect-row">
+                                            ${Object.values(item).map(val => `<td>${val}</td>`).join('')}
+                                        </tr>
+                                    `).join('')}
+                                </table>
+                                ${finding.data.length > 10 ? `<p>... and ${finding.data.length - 10} more</p>` : ''}
+                            ` : ''}
+                        </div>
+                    `;
+                });
+            }
+            
+            document.getElementById('databaseAnalysis').innerHTML = html;
+        }
+
+        function displaySyncAnalysis() {
+            let html = '';
+            
+            if (investigationData.syncFindings.length === 0) {
+                html = '<div class="success">✅ No active sync issues detected</div>';
+            } else {
+                investigationData.syncFindings.forEach(finding => {
+                    html += `
+                        <div class="finding">
+                            <div class="finding-title">${finding.title}</div>
+                            <div class="finding-detail">${finding.detail}</div>
+                            ${finding.items ? `
+                                <ul style="margin-top: 10px;">
+                                    ${finding.items.map(item => `
+                                        <li>${typeof item === 'object' ? `${item.key}: ${item.value}` : item}</li>
+                                    `).join('')}
+                                </ul>
+                            ` : ''}
+                        </div>
+                    `;
+                });
+            }
+            
+            document.getElementById('syncAnalysis').innerHTML = html;
+        }
+
+        function displayDuplicatePatterns() {
+            let html = '';
+            
+            if (investigationData.duplicatePatterns.length === 0) {
+                html = '<div class="success">✅ No duplicate patterns detected</div>';
+            } else {
+                investigationData.duplicatePatterns.forEach(pattern => {
+                    html += `
+                        <div class="finding">
+                            <div class="finding-title">${pattern.title}</div>
+                            <div class="finding-detail">${pattern.detail}</div>
+                            ${pattern.data ? `
+                                <div class="code" style="margin-top: 10px;">
+                                    ${JSON.stringify(pattern.data, null, 2)}
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                });
+            }
+            
+            document.getElementById('duplicatePatterns').innerHTML = html;
+        }
+
+        function displayRootCauses() {
+            let html = '';
+            
+            if (investigationData.rootCauses.length === 0) {
+                html = '<div class="warning">No definitive root causes identified yet</div>';
+            } else {
+                investigationData.rootCauses.forEach(cause => {
+                    html += `
+                        <div class="finding">
+                            <div class="finding-title">
+                                ${cause.cause} 
+                                <span style="float: right; color: ${cause.impact === 'Critical' ? '#dc3545' : '#ffc107'}">
+                                    Impact: ${cause.impact}
+                                </span>
+                            </div>
+                            <div class="finding-detail">
+                                <strong>Description:</strong> ${cause.description}<br>
+                                <strong>Evidence:</strong> ${cause.evidence}
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+            
+            document.getElementById('rootCauseAnalysis').innerHTML = html;
+        }
+
+        function displayRecommendations() {
+            let html = '';
+            
+            investigationData.recommendations.forEach(rec => {
+                html += `
+                    <div class="finding">
+                        <div class="finding-title">
+                            ${rec.action}
+                            <span style="float: right; color: ${rec.priority === 'Critical' ? '#dc3545' : rec.priority === 'High' ? '#ffc107' : '#28a745'}">
+                                Priority: ${rec.priority}
+                            </span>
+                        </div>
+                        <div class="finding-detail">
+                            ${rec.description}
+                            ${rec.sql ? `
+                                <div class="code" style="margin-top: 10px;">
+                                    ${rec.sql}
+                                </div>
+                            ` : ''}
+                            ${rec.code ? `
+                                <div class="code" style="margin-top: 10px;">
+                                    ${rec.code}
+                                </div>
+                            ` : ''}
+                            ${rec.steps ? `
+                                <ol style="margin-top: 10px;">
+                                    ${rec.steps.map(step => `<li>${step}</li>`).join('')}
+                                </ol>
+                            ` : ''}
+                            ${rec.fields ? `
+                                <ul style="margin-top: 10px;">
+                                    ${rec.fields.map(field => `<li>${field}</li>`).join('')}
+                                </ul>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            });
+            
+            document.getElementById('recommendations').innerHTML = html;
+        }
+
+        // Action Functions
+        async function clearAllCaches() {
+            log('Starting cache cleanup...');
+            
+            try {
+                // Clear localStorage cafe/modifier items
+                const keysToRemove = Object.keys(localStorage).filter(key => 
+                    key.includes('cafe') || key.includes('modifier') || key.includes('catalog')
+                );
+                
+                keysToRemove.forEach(key => {
+                    localStorage.removeItem(key);
+                    log(`Removed localStorage: ${key}`, 'success');
+                });
+                
+                // Clear sessionStorage
+                sessionStorage.clear();
+                log('Cleared sessionStorage', 'success');
+                
+                // Unregister service workers
+                if ('serviceWorker' in navigator) {
+                    const registrations = await navigator.serviceWorker.getRegistrations();
+                    for (let registration of registrations) {
+                        await registration.unregister();
+                        log(`Unregistered service worker: ${registration.scope}`, 'success');
+                    }
+                }
+                
+                // Clear caches API
+                if ('caches' in window) {
+                    const cacheNames = await caches.keys();
+                    for (let name of cacheNames) {
+                        await caches.delete(name);
+                        log(`Deleted cache: ${name}`, 'success');
+                    }
+                }
+                
+                log('✅ All caches cleared successfully!', 'success');
+                
+            } catch (error) {
+                log(`Error clearing caches: ${error.message}`, 'error');
+            }
+        }
+
+        async function forceCatalogRefresh() {
+            log('Forcing catalog refresh...');
+            
+            try {
+                // Clear any existing catalog cache
+                localStorage.removeItem('catalogCache');
+                localStorage.removeItem('lastCatalogFetch');
+                
+                // Force reload catalog from all locations
+                const locations = ['BIRMINGHAM', 'BERKLEY', 'UWM'];
+                
+                for (const location of locations) {
+                    const response = await fetch(`/.netlify/functions/cafe-catalog?location=${location}`);
+                    if (response.ok) {
+                        log(`Refreshed catalog for ${location}`, 'success');
+                    } else {
+                        log(`Failed to refresh catalog for ${location}`, 'error');
+                    }
+                }
+                
+                log('✅ Catalog refresh complete!', 'success');
+                
+            } catch (error) {
+                log(`Error refreshing catalog: ${error.message}`, 'error');
+            }
+        }
+
+        function stopAllSyncing() {
+            log('Stopping all sync processes...');
+            
+            try {
+                // Set flags to disable syncing
+                localStorage.setItem('LOCAL_ONLY_MODE', 'true');
+                localStorage.setItem('CLOUD_SYNC_ENABLED', 'false');
+                log('Set LOCAL_ONLY_MODE = true', 'success');
+                log('Set CLOUD_SYNC_ENABLED = false', 'success');
+                
+                // Clear any sync intervals
+                if (window.syncInterval) {
+                    clearInterval(window.syncInterval);
+                    window.syncInterval = null;
+                    log('Cleared syncInterval', 'success');
+                }
+                
+                if (window.catalogRefreshInterval) {
+                    clearInterval(window.catalogRefreshInterval);
+                    window.catalogRefreshInterval = null;
+                    log('Cleared catalogRefreshInterval', 'success');
+                }
+                
+                if (window.supabaseSyncSystem) {
+                    window.supabaseSyncSystem = null;
+                    log('Disabled supabaseSyncSystem', 'success');
+                }
+                
+                // Clear any sync queues
+                localStorage.removeItem('syncQueue');
+                localStorage.removeItem('offlineQueue');
+                log('Cleared sync queues', 'success');
+                
+                log('✅ All syncing stopped!', 'success');
+                
+            } catch (error) {
+                log(`Error stopping sync: ${error.message}`, 'error');
+            }
+        }
+
+        async function runFullCleanup() {
+            if (!confirm('This will:\n1. Clear all caches\n2. Stop all syncing\n3. Remove duplicate modifiers\n4. Add database constraints\n\nAre you sure?')) {
+                return;
+            }
+            
+            log('Starting full cleanup process...');
+            
+            try {
+                // Step 1: Clear caches
+                await clearAllCaches();
+                
+                // Step 2: Stop syncing
+                stopAllSyncing();
+                
+                // Step 3: Remove duplicates from database
+                log('Removing duplicate modifiers from database...');
+                
+                // Get all modifiers grouped by name and group
+                const { data: modifiers, error } = await supabase
+                    .from('cafe_modifiers')
+                    .select('*')
+                    .order('created_at');
+                
+                if (error) throw error;
+                
+                // Group by name and group_name
+                const grouped = {};
+                modifiers.forEach(mod => {
+                    const key = `${mod.name}||${mod.group_name || 'none'}`;
+                    if (!grouped[key]) grouped[key] = [];
+                    grouped[key].push(mod);
+                });
+                
+                // Delete duplicates (keep the oldest)
+                let deleteCount = 0;
+                for (const [key, mods] of Object.entries(grouped)) {
+                    if (mods.length > 1) {
+                        // Keep the first (oldest), delete the rest
+                        for (let i = 1; i < mods.length; i++) {
+                            const { error: deleteError } = await supabase
+                                .from('cafe_modifiers')
+                                .delete()
+                                .eq('id', mods[i].id);
+                            
+                            if (!deleteError) {
+                                deleteCount++;
+                                log(`Deleted duplicate: ${mods[i].name} (${mods[i].id})`, 'success');
+                            }
+                        }
+                    }
+                }
+                
+                log(`✅ Removed ${deleteCount} duplicate modifiers!`, 'success');
+                
+                // Step 4: Suggest constraint addition
+                log('Database constraint SQL generated (run in Supabase SQL editor):', 'info');
+                log(`ALTER TABLE cafe_modifiers 
+ADD CONSTRAINT unique_modifier_name_group 
+UNIQUE (name, group_name);`, 'info');
+                
+                log('✅ Full cleanup complete!', 'success');
+                
+            } catch (error) {
+                log(`Error during cleanup: ${error.message}`, 'error');
+            }
+        }
+
+        function exportInvestigationReport() {
+            const report = {
+                timestamp: new Date().toISOString(),
+                findings: investigationData,
+                recommendations: investigationData.recommendations,
+                systemInfo: {
+                    userAgent: navigator.userAgent,
+                    localStorage: Object.keys(localStorage).length,
+                    sessionStorage: Object.keys(sessionStorage).length
+                }
+            };
+            
+            const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `modifier-investigation-${new Date().toISOString().split('T')[0]}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            log('Investigation report exported', 'success');
+        }
+
+        // Create RPC functions if they don't exist
+        async function createRequiredFunctions() {
+            // This would normally be done in Supabase SQL editor
+            const functions = `
+-- Get detailed duplicate modifiers
+CREATE OR REPLACE FUNCTION get_duplicate_modifiers_detailed()
+RETURNS TABLE (
+    modifier_name text,
+    group_name text,
+    duplicate_count bigint,
+    ids uuid[],
+    created_dates timestamptz[]
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT 
+        cm.name as modifier_name,
+        cm.group_name,
+        COUNT(*) as duplicate_count,
+        array_agg(cm.id ORDER BY cm.created_at) as ids,
+        array_agg(cm.created_at ORDER BY cm.created_at) as created_dates
+    FROM cafe_modifiers cm
+    GROUP BY cm.name, cm.group_name
+    HAVING COUNT(*) > 1
+    ORDER BY duplicate_count DESC;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Check modifier constraints
+CREATE OR REPLACE FUNCTION check_modifier_constraints()
+RETURNS TABLE (
+    constraint_name text,
+    table_name text,
+    constraint_type text
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT 
+        tc.constraint_name,
+        tc.table_name,
+        tc.constraint_type
+    FROM information_schema.table_constraints tc
+    WHERE tc.table_name IN ('cafe_modifiers', 'cafe_modifier_groups')
+    AND tc.constraint_type IN ('UNIQUE', 'PRIMARY KEY');
+END;
+$$ LANGUAGE plpgsql;
+            `;
+            
+            console.log('Required SQL functions:', functions);
+        }
+
+        // Start investigation on load
+        window.addEventListener('DOMContentLoaded', () => {
+            createRequiredFunctions();
+            investigateModifierIssue();
+        });
+    </script>
+</body>
+</html>

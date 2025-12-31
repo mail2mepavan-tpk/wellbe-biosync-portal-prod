@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Debug Check-in Save</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #000;
+            color: #0f0;
+        }
+        .error { color: #f00; }
+        button {
+            background: #333;
+            color: #0f0;
+            border: 1px solid #0f0;
+            padding: 10px;
+            margin: 5px;
+            cursor: pointer;
+        }
+        pre { 
+            white-space: pre-wrap;
+            border: 1px solid #0f0;
+            padding: 10px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>Debug Check-in Save</h1>
+    
+    <button onclick="testSave()">Test Save with All Fields</button>
+    <button onclick="checkSchema()">Check Table Schema</button>
+    
+    <div id="output"></div>
+
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <script src="config-test.js"></script>
+    <script>
+        let testClient = null;
+        const output = document.getElementById('output');
+
+        // Initialize
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                if (window.TestConfig) {
+                    testClient = supabase.createClient(
+                        window.TestConfig.api.supabase.url,
+                        window.TestConfig.api.supabase.anonKey
+                    );
+                    output.innerHTML += '✅ Connected to test database\n';
+                }
+            }, 100);
+        });
+
+        async function testSave() {
+            output.innerHTML += '\n=== Testing Save ===\n';
+            
+            const testData = {
+                // Core patient info
+                patient_name: 'TEST PATIENT NAME',
+                phone_number: '999-888-7777',
+                phone: '999-888-7777',
+                
+                // Visit details
+                date_in: new Date().toISOString().split('T')[0],
+                time_in: new Date().toTimeString().split(' ')[0].slice(0, 5),
+                check_in_time: new Date().toISOString(),
+                first_visit: 'NO',
+                
+                // Services
+                service: 'Test Service',
+                reason: 'Test Service',
+                sub_reason: null,
+                
+                // Location and status
+                location: 'Birmingham',
+                status: 'waiting',
+                source: 'Debug Test',
+                
+                // IDs
+                patient_id: crypto.randomUUID(),
+                appointment_id: crypto.randomUUID(),
+                
+                // Timestamps
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString()
+            };
+            
+            output.innerHTML += 'Attempting to save:\n';
+            output.innerHTML += JSON.stringify(testData, null, 2) + '\n\n';
+            
+            try {
+                const { data, error } = await testClient
+                    .from('patient_check_ins')
+                    .insert([testData])
+                    .select();
+                    
+                if (error) {
+                    output.innerHTML += `<span class="error">ERROR: ${error.message}</span>\n`;
+                    output.innerHTML += `Code: ${error.code}\n`;
+                    output.innerHTML += `Details: ${JSON.stringify(error.details)}\n`;
+                } else {
+                    output.innerHTML += `SUCCESS! Saved data:\n`;
+                    output.innerHTML += JSON.stringify(data, null, 2) + '\n';
+                }
+            } catch (e) {
+                output.innerHTML += `<span class="error">EXCEPTION: ${e.message}</span>\n`;
+            }
+        }
+
+        async function checkSchema() {
+            output.innerHTML += '\n=== Checking Schema ===\n';
+            
+            // Get one record to see columns
+            const { data, error } = await testClient
+                .from('patient_check_ins')
+                .select('*')
+                .limit(1);
+                
+            if (error) {
+                output.innerHTML += `<span class="error">ERROR: ${error.message}</span>\n`;
+            } else if (data && data.length > 0) {
+                output.innerHTML += 'Columns in patient_check_ins:\n';
+                const columns = Object.keys(data[0]);
+                columns.forEach(col => {
+                    const value = data[0][col];
+                    const type = value === null ? 'null' : typeof value;
+                    output.innerHTML += `  - ${col} (${type}): ${value}\n`;
+                });
+            } else {
+                output.innerHTML += 'Table is empty, trying insert to get schema...\n';
+                
+                const { error: insertError } = await testClient
+                    .from('patient_check_ins')
+                    .insert({});
+                    
+                if (insertError) {
+                    output.innerHTML += `Schema hint from error: ${insertError.message}\n`;
+                }
+            }
+        }
+    </script>
+</body>
+</html>

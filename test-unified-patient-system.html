@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unified Patient System Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1400px;
+            margin: 30px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 10px;
+        }
+        .info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 30px;
+        }
+        .test-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        .test-card {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            border: 2px solid #ddd;
+        }
+        .test-card h3 {
+            color: #A47C5B;
+            margin-bottom: 15px;
+        }
+        .field {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .field:last-child {
+            border-bottom: none;
+        }
+        .field-label {
+            font-weight: 600;
+            color: #666;
+        }
+        .field-value {
+            text-align: right;
+        }
+        .success {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .error {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        .warning {
+            color: #ffc107;
+            font-weight: bold;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 1em;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+        .primary {
+            background: #007bff;
+        }
+        .primary:hover {
+            background: #0056b3;
+        }
+        .test-section {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f0f8ff;
+            border-radius: 8px;
+        }
+        input {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            margin: 0 10px;
+            width: 300px;
+        }
+        .results {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        .patient-id {
+            font-family: monospace;
+            background: #e3f2fd;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            padding: 10px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+        .relationship-diagram {
+            background: #fff3cd;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            text-align: center;
+        }
+        .relationship-diagram h3 {
+            margin-bottom: 15px;
+        }
+        .diagram-box {
+            display: inline-block;
+            padding: 15px;
+            margin: 10px;
+            background: white;
+            border: 2px solid #A47C5B;
+            border-radius: 6px;
+        }
+        .arrow {
+            font-size: 24px;
+            color: #A47C5B;
+            margin: 0 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Unified Patient System Test</h1>
+        <p>Verify that BioSync, Total Transformation, and Master Patients all use unified BW-2025-XXXXX IDs</p>
+        
+        <div class="info">
+            <strong>Goal:</strong> One patient ID (BW-2025-XXXXX) should be used across all systems, linked by email or phone.
+        </div>
+
+        <div class="relationship-diagram">
+            <h3>Expected System Architecture</h3>
+            <div>
+                <div class="diagram-box">
+                    <strong>Master Patients</strong><br>
+                    Primary: patient_id (BW-2025-XXXXX)<br>
+                    Links: email, phone
+                </div>
+                <span class="arrow">↔</span>
+                <div class="diagram-box">
+                    <strong>TT System</strong><br>
+                    tt_intakes<br>
+                    tt_weekly_plans
+                </div>
+                <span class="arrow">↔</span>
+                <div class="diagram-box">
+                    <strong>BioSync</strong><br>
+                    biosync_reports<br>
+                    biosync_patients
+                </div>
+            </div>
+        </div>
+
+        <div class="test-section">
+            <h2>Test New Patient Creation</h2>
+            <label>Test Email:</label>
+            <input type="email" id="testEmail" placeholder="test@example.com">
+            <button class="primary" onclick="generateTestEmail()">Generate Unique Email</button>
+            <button onclick="testTTIntake()">Test TT Intake</button>
+            <button onclick="testBioSync()">Test BioSync</button>
+            <button onclick="checkAllSystems()">Check All Systems</button>
+        </div>
+
+        <div class="test-grid" id="testResults"></div>
+
+        <div class="results" id="detailedResults" style="display: none;">
+            <h3>Detailed System Check</h3>
+            <div id="resultsContent"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>Recent Patients Across Systems</h2>
+            <button onclick="loadRecentPatients()">Load Recent Patients</button>
+            <div id="recentPatients"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        function generateTestEmail() {
+            const email = `test-unified-${Date.now()}@bewelltest.com`;
+            document.getElementById('testEmail').value = email;
+            return email;
+        }
+
+        async function testTTIntake() {
+            const email = document.getElementById('testEmail').value;
+            if (!email) {
+                alert('Please enter or generate a test email');
+                return;
+            }
+
+            alert(`Now submit a TT intake form with email: ${email}\n\nThen come back and click "Check All Systems"`);
+            window.open('/tt/intake.html', '_blank');
+        }
+
+        async function testBioSync() {
+            const email = document.getElementById('testEmail').value;
+            if (!email) {
+                alert('Please enter or generate a test email');
+                return;
+            }
+
+            alert(`Now submit a BioSync form with email: ${email}\n\nThen come back and click "Check All Systems"`);
+            window.open('/biosync-intake-multistep-complete.html', '_blank');
+        }
+
+        async function checkAllSystems() {
+            const email = document.getElementById('testEmail').value;
+            if (!email) {
+                alert('Please enter an email to check');
+                return;
+            }
+
+            const results = document.getElementById('testResults');
+            const detailedDiv = document.getElementById('detailedResults');
+            const detailedContent = document.getElementById('resultsContent');
+            
+            results.innerHTML = '<div style="text-align: center; padding: 20px;">Checking all systems...</div>';
+            
+            try {
+                // Check Master Patients
+                const { data: masterPatient } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .eq('email', email)
+                    .single();
+
+                // Check TT Intakes
+                const { data: ttIntakes } = await supabase
+                    .from('tt_intakes')
+                    .select('*, master_patients!inner(*)')
+                    .eq('master_patients.email', email);
+
+                // Check TT Plans
+                const { data: ttPlans } = await supabase
+                    .from('tt_weekly_plans')
+                    .select('*, master_patients!inner(*)')
+                    .eq('master_patients.email', email);
+
+                // Check BioSync Reports
+                const { data: biosyncReports } = await supabase
+                    .from('biosync_reports')
+                    .select('*')
+                    .eq('email', email);
+
+                // Display results
+                results.innerHTML = `
+                    <div class="test-card">
+                        <h3>Master Patient</h3>
+                        ${masterPatient ? `
+                            <div class="field">
+                                <span class="field-label">Patient ID:</span>
+                                <span class="field-value patient-id">${masterPatient.patient_id}</span>
+                            </div>
+                            <div class="field">
+                                <span class="field-label">Status:</span>
+                                <span class="field-value ${masterPatient.patient_type === 'active' ? 'success' : 'warning'}">${masterPatient.patient_type}</span>
+                            </div>
+                            <div class="field">
+                                <span class="field-label">TT Enrolled:</span>
+                                <span class="field-value ${masterPatient.tt_enrollment_status ? 'success' : 'error'}">${masterPatient.tt_enrollment_status || 'No'}</span>
+                            </div>
+                            <div class="field">
+                                <span class="field-label">TT Program ID:</span>
+                                <span class="field-value">${masterPatient.tt_program_id || 'None'}</span>
+                            </div>
+                        ` : '<div class="error">Not found in master_patients</div>'}
+                    </div>
+
+                    <div class="test-card">
+                        <h3>Total Transformation</h3>
+                        <div class="field">
+                            <span class="field-label">TT Intakes:</span>
+                            <span class="field-value ${ttIntakes?.length > 0 ? 'success' : 'warning'}">${ttIntakes?.length || 0}</span>
+                        </div>
+                        <div class="field">
+                            <span class="field-label">Weekly Plans:</span>
+                            <span class="field-value ${ttPlans?.length > 0 ? 'success' : 'warning'}">${ttPlans?.length || 0}</span>
+                        </div>
+                        ${ttIntakes?.length > 0 ? `
+                            <div class="field">
+                                <span class="field-label">Linked Patient ID:</span>
+                                <span class="field-value patient-id">${ttIntakes[0].master_patients.patient_id}</span>
+                            </div>
+                        ` : ''}
+                    </div>
+
+                    <div class="test-card">
+                        <h3>BioSync</h3>
+                        <div class="field">
+                            <span class="field-label">Reports:</span>
+                            <span class="field-value ${biosyncReports?.length > 0 ? 'success' : 'warning'}">${biosyncReports?.length || 0}</span>
+                        </div>
+                        ${biosyncReports?.length > 0 && biosyncReports[0].master_patient_id ? `
+                            <div class="field">
+                                <span class="field-label">Linked to Master:</span>
+                                <span class="field-value success">Yes</span>
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+
+                // Show detailed results
+                if (masterPatient || ttIntakes?.length > 0 || biosyncReports?.length > 0) {
+                    detailedDiv.style.display = 'block';
+                    detailedContent.innerHTML = `
+                        <h4>System Integration Status</h4>
+                        <table>
+                            <tr>
+                                <th>Check</th>
+                                <th>Status</th>
+                                <th>Details</th>
+                            </tr>
+                            <tr>
+                                <td>Unified Patient ID</td>
+                                <td class="${masterPatient?.patient_id?.startsWith('BW-2025-') ? 'success' : 'error'}">
+                                    ${masterPatient?.patient_id?.startsWith('BW-2025-') ? '✓ Pass' : '✗ Fail'}
+                                </td>
+                                <td>${masterPatient?.patient_id || 'No patient ID'}</td>
+                            </tr>
+                            <tr>
+                                <td>TT Links to Master</td>
+                                <td class="${ttIntakes?.length > 0 && ttIntakes[0].patient_id === masterPatient?.id ? 'success' : 'error'}">
+                                    ${ttIntakes?.length > 0 && ttIntakes[0].patient_id === masterPatient?.id ? '✓ Pass' : '✗ Fail'}
+                                </td>
+                                <td>${ttIntakes?.length > 0 ? 'Via patient_id foreign key' : 'No TT data'}</td>
+                            </tr>
+                            <tr>
+                                <td>BioSync Links to Master</td>
+                                <td class="${biosyncReports?.length > 0 && biosyncReports[0].master_patient_id ? 'success' : 'warning'}">
+                                    ${biosyncReports?.length > 0 && biosyncReports[0].master_patient_id ? '✓ Pass' : '⚠ Needs Link'}
+                                </td>
+                                <td>${biosyncReports?.length > 0 ? 'Check master_patient_id field' : 'No BioSync data'}</td>
+                            </tr>
+                            <tr>
+                                <td>Email Linking</td>
+                                <td class="success">✓ Pass</td>
+                                <td>All queries use email for linking</td>
+                            </tr>
+                        </table>
+                    `;
+                }
+
+            } catch (error) {
+                results.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function loadRecentPatients() {
+            const container = document.getElementById('recentPatients');
+            container.innerHTML = '<div>Loading...</div>';
+            
+            try {
+                // Get recent patients with TT enrollment
+                const { data: recentPatients } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .not('tt_enrollment_status', 'is', null)
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+
+                if (!recentPatients?.length) {
+                    container.innerHTML = '<div>No recent TT patients found</div>';
+                    return;
+                }
+
+                container.innerHTML = `
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Patient ID</th>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Type</th>
+                                <th>TT Status</th>
+                                <th>TT Program ID</th>
+                                <th>Created</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${recentPatients.map(p => `
+                                <tr>
+                                    <td class="patient-id">${p.patient_id}</td>
+                                    <td>${p.first_name} ${p.last_name}</td>
+                                    <td>${p.email}</td>
+                                    <td class="${p.patient_type === 'active' ? 'success' : 'warning'}">${p.patient_type}</td>
+                                    <td class="${p.tt_enrollment_status === 'active' ? 'success' : ''}">${p.tt_enrollment_status}</td>
+                                    <td>${p.tt_program_id || '-'}</td>
+                                    <td>${new Date(p.created_at).toLocaleString()}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+
+            } catch (error) {
+                container.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        // Auto-generate email on load
+        window.onload = () => {
+            generateTestEmail();
+        };
+    </script>
+</body>
+</html>

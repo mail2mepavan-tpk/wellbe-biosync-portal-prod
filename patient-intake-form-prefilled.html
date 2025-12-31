@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Intake Form - Be Well Lifestyle Centers</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        .form-container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .loading {
+            text-align: center;
+            padding: 50px;
+            font-size: 1.2rem;
+            color: #666;
+        }
+        .error-message {
+            background-color: #fee;
+            border: 1px solid #fcc;
+            color: #c00;
+            padding: 20px;
+            margin: 20px;
+            border-radius: 5px;
+            text-align: center;
+        }
+        .success-message {
+            background-color: #efe;
+            border: 1px solid #cfc;
+            color: #060;
+            padding: 20px;
+            margin: 20px;
+            border-radius: 5px;
+            text-align: center;
+        }
+        .form-header {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 20px;
+            margin: -20px -20px 20px -20px;
+            text-align: center;
+        }
+        .form-section {
+            background-color: #f9f9f9;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        .form-section h3 {
+            color: var(--primary-color);
+            margin-top: 0;
+        }
+        .form-field {
+            margin-bottom: 15px;
+        }
+        .form-field label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        .form-field input,
+        .form-field select,
+        .form-field textarea {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .form-field input[readonly] {
+            background-color: #f0f0f0;
+            color: #666;
+        }
+        .submit-button {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            margin-top: 20px;
+            width: 100%;
+        }
+        .submit-button:hover {
+            opacity: 0.9;
+        }
+        .submit-button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .prefilled-indicator {
+            background-color: #fff9e6;
+            padding: 5px 10px;
+            margin: 10px 0;
+            border-left: 4px solid #ffcc00;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="form-container">
+        <div id="loading" class="loading">
+            Loading your personalized form...
+        </div>
+        
+        <div id="error-container" style="display: none;"></div>
+        
+        <div id="form-container" style="display: none;">
+            <div class="form-header">
+                <h1 id="form-title">Patient Intake Form</h1>
+                <p>Be Well Lifestyle Centers</p>
+            </div>
+            
+            <div class="prefilled-indicator">
+                ✓ This form has been personalized for you. Please review the pre-filled information and complete any remaining sections.
+            </div>
+            
+            <form id="patient-intake-form">
+                <!-- Form sections will be dynamically inserted here -->
+            </form>
+        </div>
+        
+        <div id="success-container" style="display: none;">
+            <div class="success-message">
+                <h2>Thank You!</h2>
+                <p>Your form has been submitted successfully.</p>
+                <p>We'll review your information and contact you soon.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://fknfkqovqfjdvujepxsw.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZrbmZrcW92cWZqZHZ1amVweHN3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTQzMTM2NDksImV4cCI6MjAyOTg4OTY0OX0.Kw5hRBB5Dyl3TrLy6TjxaQWyI6SFsF5nXP7a2v-_4_4';
+        const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        // Get token from URL
+        const urlParams = new URLSearchParams(window.location.search);
+        const token = urlParams.get('token');
+
+        // Form configuration - matching existing forms
+        const formConfigs = {
+            'blood-urine-consent': {
+                title: 'Blood/Urine Lab Testing Consent',
+                sections: [
+                    {
+                        title: 'Personal Information',
+                        fields: [
+                            { name: 'patient_name', label: 'Full Name', type: 'text', required: true },
+                            { name: 'date_of_birth', label: 'Date of Birth', type: 'date', required: true },
+                            { name: 'email', label: 'Email', type: 'email', required: true },
+                            { name: 'phone', label: 'Phone Number', type: 'tel', required: true }
+                        ]
+                    },
+                    {
+                        title: 'Consent Information',
+                        fields: [
+                            { name: 'consent_blood_draw', label: 'I consent to blood draw procedures', type: 'checkbox', required: true },
+                            { name: 'consent_urine_collection', label: 'I consent to urine collection procedures', type: 'checkbox', required: true },
+                            { name: 'consent_results_sharing', label: 'I consent to sharing results with my healthcare provider', type: 'checkbox', required: true }
+                        ]
+                    }
+                ]
+            },
+            'chiropractic-intake': {
+                title: 'Chiropractic Client Initial Intake',
+                sections: [
+                    {
+                        title: 'Personal Information',
+                        fields: [
+                            { name: 'patient_name', label: 'Full Name', type: 'text', required: true },
+                            { name: 'date_of_birth', label: 'Date of Birth', type: 'date', required: true },
+                            { name: 'email', label: 'Email', type: 'email', required: true },
+                            { name: 'phone', label: 'Phone Number', type: 'tel', required: true },
+                            { name: 'address', label: 'Address', type: 'text' }
+                        ]
+                    },
+                    {
+                        title: 'Health History',
+                        fields: [
+                            { name: 'chief_complaint', label: 'Main reason for visit', type: 'textarea', required: true },
+                            { name: 'pain_level', label: 'Pain level (1-10)', type: 'number', required: true },
+                            { name: 'previous_chiropractic', label: 'Previous chiropractic care?', type: 'textarea' },
+                            { name: 'medications', label: 'Current medications', type: 'textarea' }
+                        ]
+                    }
+                ]
+            },
+            'colon-therapy-consent': {
+                title: 'Colon Therapy Consent',
+                sections: [
+                    {
+                        title: 'Personal Information',
+                        fields: [
+                            { name: 'patient_name', label: 'Full Name', type: 'text', required: true },
+                            { name: 'date_of_birth', label: 'Date of Birth', type: 'date', required: true },
+                            { name: 'email', label: 'Email', type: 'email', required: true },
+                            { name: 'phone', label: 'Phone Number', type: 'tel', required: true }
+                        ]
+                    },
+                    {
+                        title: 'Medical History',
+                        fields: [
+                            { name: 'digestive_concerns', label: 'Digestive concerns', type: 'textarea', required: true },
+                            { name: 'contraindications', label: 'Medical conditions', type: 'textarea' },
+                            { name: 'consent_procedure', label: 'I understand and consent to the procedure', type: 'checkbox', required: true }
+                        ]
+                    }
+                ]
+            },
+            'massage-intake': {
+                title: 'Massage Initial Intake',
+                sections: [
+                    {
+                        title: 'Personal Information',
+                        fields: [
+                            { name: 'patient_name', label: 'Full Name', type: 'text', required: true },
+                            { name: 'email', label: 'Email', type: 'email', required: true },
+                            { name: 'phone', label: 'Phone Number', type: 'tel', required: true }
+                        ]
+                    },
+                    {
+                        title: 'Massage Preferences',
+                        fields: [
+                            { name: 'areas_of_concern', label: 'Areas of concern', type: 'textarea', required: true },
+                            { name: 'pressure_preference', label: 'Pressure preference', type: 'select', options: ['Light', 'Medium', 'Deep'] },
+                            { name: 'allergies', label: 'Allergies to oils/lotions', type: 'textarea' }
+                        ]
+                    }
+                ]
+            },
+            'iv-therapy-consent': {
+                title: 'IV/Vitamin/Peptide Therapy Consent',
+                sections: [
+                    {
+                        title: 'Personal Information',
+                        fields: [
+                            { name: 'patient_name', label: 'Full Name', type: 'text', required: true },
+                            { name: 'date_of_birth', label: 'Date of Birth', type: 'date', required: true },
+                            { name: 'email', label: 'Email', type: 'email', required: true },
+                            { name: 'phone', label: 'Phone Number', type: 'tel', required: true }
+                        ]
+                    },
+                    {
+                        title: 'Medical Information',
+                        fields: [
+                            { name: 'allergies', label: 'Allergies', type: 'textarea', required: true },
+                            { name: 'medications', label: 'Current medications', type: 'textarea' },
+                            { name: 'medical_conditions', label: 'Medical conditions', type: 'textarea' },
+                            { name: 'consent_iv_therapy', label: 'I consent to IV therapy treatment', type: 'checkbox', required: true }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        // Load and validate token
+        async function loadForm() {
+            try {
+                if (!token) {
+                    throw new Error('No access token provided');
+                }
+
+                // Hash the token to match database
+                const tokenHash = await hashToken(token);
+
+                // Fetch token data
+                const { data: tokenData, error } = await supabase
+                    .from('patient_form_tokens')
+                    .select('*')
+                    .eq('token_hash', tokenHash)
+                    .eq('used', false)
+                    .gt('expires_at', new Date().toISOString())
+                    .single();
+
+                if (error || !tokenData) {
+                    throw new Error('Invalid or expired form link');
+                }
+
+                // Get form configuration
+                const formConfig = formConfigs[tokenData.form_type] || formConfigs['new-patient'];
+                document.getElementById('form-title').textContent = formConfig.title;
+
+                // Build form
+                const formContainer = document.getElementById('patient-intake-form');
+                formContainer.innerHTML = '';
+
+                formConfig.sections.forEach((section, sectionIndex) => {
+                    const sectionDiv = document.createElement('div');
+                    sectionDiv.className = 'form-section';
+                    
+                    const sectionTitle = document.createElement('h3');
+                    sectionTitle.textContent = section.title;
+                    sectionDiv.appendChild(sectionTitle);
+
+                    section.fields.forEach(field => {
+                        const fieldDiv = document.createElement('div');
+                        fieldDiv.className = 'form-field';
+
+                        const label = document.createElement('label');
+                        label.textContent = field.label;
+                        if (field.required) label.textContent += ' *';
+                        fieldDiv.appendChild(label);
+
+                        let input;
+                        if (field.type === 'textarea') {
+                            input = document.createElement('textarea');
+                            input.rows = 3;
+                        } else if (field.type === 'select' && field.options) {
+                            input = document.createElement('select');
+                            field.options.forEach(opt => {
+                                const option = document.createElement('option');
+                                option.value = opt;
+                                option.textContent = opt;
+                                input.appendChild(option);
+                            });
+                        } else if (field.type === 'checkbox') {
+                            const wrapper = document.createElement('div');
+                            wrapper.style.display = 'flex';
+                            wrapper.style.alignItems = 'center';
+                            wrapper.style.gap = '0.5rem';
+                            
+                            input = document.createElement('input');
+                            input.type = 'checkbox';
+                            input.id = field.name;
+                            
+                            const checkLabel = document.createElement('label');
+                            checkLabel.htmlFor = field.name;
+                            checkLabel.textContent = label.textContent.replace(' *', '');
+                            checkLabel.style.fontWeight = 'normal';
+                            checkLabel.style.marginBottom = '0';
+                            
+                            wrapper.appendChild(input);
+                            wrapper.appendChild(checkLabel);
+                            
+                            fieldDiv.innerHTML = ''; // Clear the original label
+                            fieldDiv.appendChild(wrapper);
+                        } else {
+                            input = document.createElement('input');
+                            input.type = field.type;
+                        }
+
+                        if (field.type !== 'checkbox') {
+                            input.name = field.name;
+                            input.required = field.required || false;
+                        } else {
+                            input.name = field.name;
+                            input.required = field.required || false;
+                        }
+
+                        // Prefill data if available
+                        if (tokenData.prefilled_data && tokenData.prefilled_data[field.name]) {
+                            input.value = tokenData.prefilled_data[field.name];
+                            if (sectionIndex === 0) { // Only make first section readonly
+                                input.readOnly = true;
+                            }
+                        }
+
+                        if (field.type !== 'checkbox') {
+                            fieldDiv.appendChild(input);
+                        }
+                        sectionDiv.appendChild(fieldDiv);
+                    });
+
+                    formContainer.appendChild(sectionDiv);
+                });
+
+                // Add submit button
+                const submitButton = document.createElement('button');
+                submitButton.type = 'submit';
+                submitButton.className = 'submit-button';
+                submitButton.textContent = 'Submit Form';
+                formContainer.appendChild(submitButton);
+
+                // Show form
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('form-container').style.display = 'block';
+
+                // Handle form submission
+                formContainer.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    await submitForm(tokenData);
+                });
+
+            } catch (error) {
+                showError(error.message);
+            }
+        }
+
+        // Hash token for security
+        async function hashToken(token) {
+            const encoder = new TextEncoder();
+            const data = encoder.encode(token);
+            const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+            const hashArray = Array.from(new Uint8Array(hashBuffer));
+            return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+
+        // Submit form
+        async function submitForm(tokenData) {
+            try {
+                const submitButton = document.querySelector('.submit-button');
+                submitButton.disabled = true;
+                submitButton.textContent = 'Submitting...';
+
+                // Collect form data
+                const formData = new FormData(document.getElementById('patient-intake-form'));
+                const formObject = {};
+                formData.forEach((value, key) => {
+                    formObject[key] = value;
+                });
+
+                // Add metadata
+                formObject.submitted_via = 'email_link';
+                formObject.token_id = tokenData.id;
+                formObject.location = tokenData.location;
+
+                // Submit to patient_forms table
+                const { error: submitError } = await supabase
+                    .from('patient_forms')
+                    .insert({
+                        form_data: formObject,
+                        form_type: tokenData.form_type,
+                        patient_email: formObject.email || tokenData.email,
+                        source: 'Email Link',
+                        location: tokenData.location,
+                        created_by: tokenData.created_by,
+                        is_offline: false
+                    });
+
+                if (submitError) {
+                    throw new Error('Failed to submit form');
+                }
+
+                // Mark token as used
+                await supabase
+                    .from('patient_form_tokens')
+                    .update({ used: true, used_at: new Date().toISOString() })
+                    .eq('id', tokenData.id);
+
+                // Show success
+                document.getElementById('form-container').style.display = 'none';
+                document.getElementById('success-container').style.display = 'block';
+
+            } catch (error) {
+                submitButton.disabled = false;
+                submitButton.textContent = 'Submit Form';
+                alert('Error submitting form: ' + error.message);
+            }
+        }
+
+        // Show error
+        function showError(message) {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('error-container').innerHTML = `
+                <div class="error-message">
+                    <h2>Unable to Load Form</h2>
+                    <p>${message}</p>
+                    <p>Please contact Be Well Lifestyle Centers if you need assistance.</p>
+                    <p>Phone: (256) 882-4440</p>
+                </div>
+            `;
+            document.getElementById('error-container').style.display = 'block';
+        }
+
+        // Initialize on load
+        loadForm();
+    </script>
+</body>
+</html>

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Delete Function</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #dc3545;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #c82333;
+        }
+        .patient {
+            background: #f8f9fa;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Test Delete Function</h1>
+        
+        <button onclick="loadPatients()">Refresh Patient List</button>
+        
+        <div id="patientList"></div>
+        
+        <h3>Console Output:</h3>
+        <div id="console" style="background: #000; color: #0f0; padding: 10px; font-family: monospace; max-height: 300px; overflow-y: auto;"></div>
+    </div>
+    
+    <script>
+        // Custom console to show output on page
+        const customConsole = document.getElementById('console');
+        const originalLog = console.log;
+        const originalError = console.error;
+        
+        console.log = function(...args) {
+            originalLog.apply(console, args);
+            customConsole.innerHTML += '<div style="color: #0f0;">' + args.join(' ') + '</div>';
+            customConsole.scrollTop = customConsole.scrollHeight;
+        };
+        
+        console.error = function(...args) {
+            originalError.apply(console, args);
+            customConsole.innerHTML += '<div style="color: #f00;">' + args.join(' ') + '</div>';
+            customConsole.scrollTop = customConsole.scrollHeight;
+        };
+        
+        function loadPatients() {
+            const patientListDiv = document.getElementById('patientList');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toISOString().split('T')[0];
+            const todayPatients = allCheckins.filter(c => c.dateIn === today || c.date_in === today);
+            
+            console.log(`Found ${todayPatients.length} patients for today`);
+            
+            let html = '<h2>Today\'s Patients:</h2>';
+            todayPatients.forEach(patient => {
+                html += `
+                    <div class="patient">
+                        <div>
+                            <strong>${patient.name || patient.patient_name}</strong> - 
+                            ${patient.location} - 
+                            ${patient.timeIn || patient.check_in_time}
+                            (ID: ${patient.id})
+                        </div>
+                        <button onclick="testDelete('${patient.id}', '${patient.name || patient.patient_name}')">
+                            Delete
+                        </button>
+                    </div>
+                `;
+            });
+            
+            patientListDiv.innerHTML = html;
+        }
+        
+        async function testDelete(id, name) {
+            console.log(`\n--- STARTING DELETE TEST ---`);
+            console.log(`Deleting: ${name} (ID: ${id})`);
+            
+            if (!confirm(`Delete ${name}?`)) {
+                console.log('Delete cancelled by user');
+                return;
+            }
+            
+            try {
+                // Test 1: Direct localStorage delete
+                console.log('\n1. Testing localStorage delete...');
+                const before = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                console.log(`Before: ${before.length} patients`);
+                
+                const filtered = before.filter(c => String(c.id) !== String(id));
+                localStorage.setItem('allCheckins', JSON.stringify(filtered));
+                
+                const after = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                console.log(`After: ${after.length} patients`);
+                console.log(`Deleted from localStorage: ${before.length !== after.length ? 'SUCCESS' : 'FAILED'}`);
+                
+                // Test 2: Cloud delete
+                console.log('\n2. Testing cloud delete...');
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        action: 'delete',
+                        id: id 
+                    })
+                });
+                
+                console.log(`Cloud response status: ${response.status}`);
+                const result = await response.json();
+                console.log(`Cloud response:`, JSON.stringify(result));
+                
+                if (result.success) {
+                    console.log('✅ Cloud delete successful');
+                } else {
+                    console.error('❌ Cloud delete failed:', result.error);
+                }
+                
+                // Reload list
+                loadPatients();
+                
+            } catch (error) {
+                console.error('Delete error:', error.message);
+                console.error('Full error:', error);
+            }
+        }
+        
+        // Load on startup
+        loadPatients();
+    </script>
+</body>
+</html>

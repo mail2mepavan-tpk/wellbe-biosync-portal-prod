@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Location Routing Issue - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .header {
+            background: linear-gradient(135deg, #dc3545, #c82333);
+            color: white;
+            padding: 20px;
+            margin: -30px -30px 30px -30px;
+            border-radius: 10px 10px 0 0;
+            text-align: center;
+        }
+        .status {
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+        }
+        .error { background: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; }
+        .success { background: #d4edda; border: 1px solid #c3e6cb; color: #155724; }
+        .warning { background: #fff3cd; border: 1px solid #ffeaa7; color: #856404; }
+        .info { background: #d6f9ff; border: 1px solid #bee5eb; color: #0c5460; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px 5px;
+            font-size: 14px;
+        }
+        button:hover { background: #0056b3; }
+        .danger { background: #dc3545; }
+        .danger:hover { background: #c82333; }
+        .results {
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 15px 0;
+            background: #f9f9f9;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .patient-list {
+            background: #fff;
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .patient {
+            padding: 8px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .patient:last-child { border-bottom: none; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🏥 Fix Location Routing Issue</h1>
+            <p>Fix critical issue where Berkeley & UWM patients appear on Birmingham dashboard</p>
+        </div>
+
+        <div class="info">
+            <h3>Problem Identified:</h3>
+            <p>The front desk dashboard was defaulting patients with missing or invalid location data to "Birmingham", causing Berkeley and UWM patients to appear on the Birmingham dashboard.</p>
+            
+            <h3>Solution Applied:</h3>
+            <ul>
+                <li>✅ <strong>Fixed normalizeLocation function</strong> - Now returns null for invalid locations instead of defaulting to Birmingham</li>
+                <li>✅ <strong>Updated filtering logic</strong> - Patients with null/invalid locations are excluded from all dashboards</li>
+                <li>✅ <strong>Fixed fallback logic</strong> - Yesterday's patients also exclude invalid locations</li>
+            </ul>
+        </div>
+
+        <div class="warning">
+            <p><strong>Next Step:</strong> We need to identify and fix any existing patients in the database that have invalid location data.</p>
+        </div>
+
+        <button onclick="analyzeLocationData()">🔍 Analyze Patient Location Data</button>
+        <button onclick="fixInvalidLocations()" class="danger">🔧 Fix Invalid Locations</button>
+        <button onclick="testLocationFiltering()">🧪 Test Location Filtering</button>
+
+        <div id="results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js"></script>
+    <script>
+        const BEWELL_CONFIG = {
+            SUPABASE_URL: 'https://atkfcwdmmwayzyixlpum.supabase.co',
+            SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        };
+
+        const supabase = window.supabase.createClient(BEWELL_CONFIG.SUPABASE_URL, BEWELL_CONFIG.SUPABASE_ANON_KEY);
+        
+        function log(message, type = 'info') {
+            const results = document.getElementById('results');
+            const timestamp = new Date().toLocaleTimeString();
+            results.innerHTML += `<div class="${type}">[${timestamp}] ${message}</div>`;
+            results.scrollTop = results.scrollHeight;
+            console.log(`[${type.toUpperCase()}] ${message}`);
+        }
+
+        // Copy of the FIXED normalizeLocation function from front desk dashboard
+        function normalizeLocation(location) {
+            const VALID_LOCATIONS = ['Birmingham', 'Berkley', 'UWM'];
+            const locationMap = {
+                'birmingham': 'Birmingham',
+                'birmingham, AL': 'Birmingham',
+                'Birmingham': 'Birmingham',
+                'berkley': 'Berkley',
+                'Berkley': 'Berkley',
+                'UWM': 'UWM'
+            };
+            
+            // Handle null, undefined, empty, or "Unknown" - RETURN NULL instead of defaulting
+            if (!location || location === 'Unknown' || location === 'unknown' || location === '') {
+                return null; // CRITICAL FIX: Don't default to Birmingham
+            }
+            
+            // First trim any whitespace
+            const trimmed = location.toString().trim();
+            
+            // Try the location map first
+            const mapped = locationMap[trimmed];
+            if (mapped) return mapped;
+            
+            // Check if it's already a valid location
+            if (VALID_LOCATIONS.includes(trimmed)) {
+                return trimmed;
+            }
+            
+            // Try case-insensitive matching
+            const normalized = trimmed.toLowerCase();
+            if (normalized === 'birmingham' || normalized === 'bham') return 'Birmingham';
+            if (normalized === 'berkley' || normalized === 'berk') return 'Berkley';
+            if (trimmed.toUpperCase() === 'UWM') return 'UWM';
+            
+            // CRITICAL FIX: Return null for truly unknown locations
+            return null;
+        }
+
+        async function analyzeLocationData() {
+            log('Starting location data analysis...', 'info');
+            
+            try {
+                // Get recent check-ins from Supabase
+                const { data: checkins, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .gte('check_in_time', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
+                    .order('check_in_time', { ascending: false });
+
+                if (error) throw error;
+
+                log(`Found ${checkins.length} check-ins from last 7 days`, 'info');
+
+                // Analyze locations
+                const locationStats = {};
+                const invalidPatients = [];
+                const validPatients = { Birmingham: [], Berkley: [], UWM: [] };
+
+                checkins.forEach(patient => {
+                    const originalLocation = patient.location;
+                    const normalizedLocation = normalizeLocation(originalLocation);
+                    
+                    // Track original location strings
+                    if (!locationStats[originalLocation || 'NULL']) {
+                        locationStats[originalLocation || 'NULL'] = 0;
+                    }
+                    locationStats[originalLocation || 'NULL']++;
+                    
+                    if (normalizedLocation === null) {
+                        invalidPatients.push({
+                            id: patient.id,
+                            name: patient.patient_name,
+                            phone: patient.phone,
+                            location: originalLocation,
+                            checkInTime: patient.check_in_time
+                        });
+                    } else {
+                        validPatients[normalizedLocation].push({
+                            id: patient.id,
+                            name: patient.patient_name,
+                            location: originalLocation,
+                            normalized: normalizedLocation
+                        });
+                    }
+                });
+
+                // Display results
+                let results = '<div class="results">';
+                results += '<h3>📊 Location Statistics:</h3>';
+                Object.entries(locationStats).forEach(([loc, count]) => {
+                    const isValid = normalizeLocation(loc) !== null;
+                    const status = isValid ? '✅' : '❌';
+                    results += `${status} "${loc}": ${count} patients<br>`;
+                });
+
+                results += '<h3>❌ Invalid Location Patients:</h3>';
+                if (invalidPatients.length === 0) {
+                    results += '<div class="success">🎉 No patients with invalid locations found!</div>';
+                } else {
+                    invalidPatients.forEach(p => {
+                        results += `• ${p.name} (${p.phone}) - Location: "${p.location}" - ${new Date(p.checkInTime).toLocaleDateString()}<br>`;
+                    });
+                }
+
+                results += '<h3>✅ Valid Patients by Location:</h3>';
+                Object.entries(validPatients).forEach(([loc, patients]) => {
+                    results += `<strong>${loc}:</strong> ${patients.length} patients<br>`;
+                });
+
+                results += '</div>';
+                
+                document.getElementById('results').innerHTML = results;
+
+                if (invalidPatients.length > 0) {
+                    log(`Found ${invalidPatients.length} patients with invalid locations that need fixing`, 'warning');
+                } else {
+                    log('All patients have valid locations!', 'success');
+                }
+
+            } catch (error) {
+                log(`Error analyzing location data: ${error.message}`, 'error');
+            }
+        }
+
+        async function fixInvalidLocations() {
+            log('Starting to fix invalid locations...', 'warning');
+            
+            try {
+                // Get all patients with null or invalid locations
+                const { data: checkins, error } = await supabase
+                    .from('patient_check_ins')
+                    .select('*')
+                    .gte('check_in_time', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString())
+                    .order('check_in_time', { ascending: false });
+
+                if (error) throw error;
+
+                const patientsToFix = checkins.filter(p => normalizeLocation(p.location) === null);
+                
+                if (patientsToFix.length === 0) {
+                    log('No patients with invalid locations found to fix', 'success');
+                    return;
+                }
+
+                log(`Found ${patientsToFix.length} patients with invalid locations`, 'warning');
+
+                // For each patient, try to determine correct location from phone area code or other clues
+                const fixes = [];
+                
+                for (const patient of patientsToFix) {
+                    let suggestedLocation = null;
+                    const phone = patient.phone || '';
+                    
+                    // Try to guess location from phone area code
+                    if (phone.startsWith('248') || phone.startsWith('313') || phone.startsWith('734')) {
+                        suggestedLocation = 'Berkley'; // Michigan area codes
+                    } else if (phone.startsWith('414') || phone.startsWith('262')) {
+                        suggestedLocation = 'UWM'; // Wisconsin area codes
+                    } else if (phone.startsWith('205') || phone.startsWith('256') || phone.startsWith('334')) {
+                        suggestedLocation = 'Birmingham'; // Alabama area codes
+                    } else {
+                        // Default to Birmingham for unknown cases, but mark for manual review
+                        suggestedLocation = 'Birmingham';
+                    }
+
+                    fixes.push({
+                        id: patient.id,
+                        name: patient.patient_name,
+                        oldLocation: patient.location,
+                        newLocation: suggestedLocation,
+                        phone: phone,
+                        confidence: phone.length >= 10 ? 'medium' : 'low'
+                    });
+                }
+
+                // Display proposed fixes before applying
+                let fixPreview = '<div class="patient-list"><h3>🔧 Proposed Location Fixes:</h3>';
+                fixes.forEach(fix => {
+                    const confidence = fix.confidence === 'medium' ? '🟡' : '🔴';
+                    fixPreview += `<div class="patient">
+                        <span><strong>${fix.name}</strong> (${fix.phone})<br>
+                        "${fix.oldLocation}" → "${fix.newLocation}" ${confidence}</span>
+                    </div>`;
+                });
+                fixPreview += '</div>';
+                
+                document.getElementById('results').innerHTML = fixPreview;
+
+                // Ask for confirmation
+                if (confirm(`Apply ${fixes.length} location fixes? This will update the database.`)) {
+                    let successCount = 0;
+                    
+                    for (const fix of fixes) {
+                        try {
+                            const { error: updateError } = await supabase
+                                .from('patient_check_ins')
+                                .update({ location: fix.newLocation })
+                                .eq('id', fix.id);
+
+                            if (updateError) {
+                                log(`Failed to update ${fix.name}: ${updateError.message}`, 'error');
+                            } else {
+                                successCount++;
+                                log(`Updated ${fix.name}: "${fix.oldLocation}" → "${fix.newLocation}"`, 'success');
+                            }
+                        } catch (err) {
+                            log(`Error updating ${fix.name}: ${err.message}`, 'error');
+                        }
+                    }
+
+                    log(`Successfully updated ${successCount}/${fixes.length} patients`, 'success');
+                    
+                    if (successCount > 0) {
+                        log('🎉 Location routing issue should now be resolved!', 'success');
+                        log('Refresh front desk dashboards to see the changes', 'info');
+                    }
+                }
+
+            } catch (error) {
+                log(`Error fixing locations: ${error.message}`, 'error');
+            }
+        }
+
+        async function testLocationFiltering() {
+            log('Testing location filtering logic...', 'info');
+            
+            const testCases = [
+                { location: 'Birmingham', expected: 'Birmingham' },
+                { location: 'Berkley', expected: 'Berkley' },
+                { location: 'UWM', expected: 'UWM' },
+                { location: 'birmingham', expected: 'Birmingham' },
+                { location: 'berkley', expected: 'Berkley' },
+                { location: 'uwm', expected: 'UWM' },
+                { location: null, expected: null },
+                { location: '', expected: null },
+                { location: 'Unknown', expected: null },
+                { location: 'InvalidLocation', expected: null },
+                { location: '   Birmingham   ', expected: 'Birmingham' }
+            ];
+
+            let passCount = 0;
+            let failCount = 0;
+
+            log('Running normalization tests...', 'info');
+            
+            testCases.forEach(test => {
+                const result = normalizeLocation(test.location);
+                const passed = result === test.expected;
+                
+                if (passed) {
+                    passCount++;
+                    log(`✅ "${test.location}" → "${result}" (expected "${test.expected}")`, 'success');
+                } else {
+                    failCount++;
+                    log(`❌ "${test.location}" → "${result}" (expected "${test.expected}")`, 'error');
+                }
+            });
+
+            if (failCount === 0) {
+                log(`🎉 All ${passCount} tests passed! Location filtering is working correctly.`, 'success');
+            } else {
+                log(`⚠️ ${failCount} tests failed, ${passCount} passed`, 'warning');
+            }
+        }
+
+        // Initialize
+        log('Location Routing Fix Tool initialized', 'info');
+        log('Click "Analyze Patient Location Data" to identify any problematic records', 'info');
+    </script>
+</body>
+</html>

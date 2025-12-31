@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Delete Jessica - Emergency Fix</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/bewell-config.js"></script>
+</head>
+<body>
+    <h1>Delete Jessica - Emergency Fix</h1>
+    <button onclick="deleteJessica()" style="padding: 20px; font-size: 18px; background: #f44336; color: white; border: none; border-radius: 5px;">Delete All Jessica Records</button>
+    <div id="status" style="margin-top: 20px; font-family: monospace;"></div>
+
+    <script>
+        async function deleteJessica() {
+            const status = document.getElementById('status');
+            status.innerHTML = '<p>🔍 Searching for Jessica records...</p>';
+            
+            try {
+                // Initialize Supabase
+                const supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                // Delete from localStorage
+                status.innerHTML += '<p>🗑️ Deleting from localStorage...</p>';
+                
+                // Get all localStorage keys that might contain Jessica
+                const keys = ['patientCheckins', 'patientCheckins_Birmingham', 'allCheckins'];
+                
+                for (const key of keys) {
+                    const stored = localStorage.getItem(key);
+                    if (stored) {
+                        try {
+                            const patients = JSON.parse(stored);
+                            const originalCount = patients.length;
+                            
+                            // Remove all Jessica entries
+                            const filtered = patients.filter(p => 
+                                !p.name || !p.name.toLowerCase().includes('jessica')
+                            );
+                            
+                            if (filtered.length < originalCount) {
+                                localStorage.setItem(key, JSON.stringify(filtered));
+                                status.innerHTML += `<p>✅ Removed ${originalCount - filtered.length} Jessica record(s) from ${key}</p>`;
+                            }
+                        } catch (e) {
+                            status.innerHTML += `<p>⚠️ Error parsing ${key}: ${e.message}</p>`;
+                        }
+                    }
+                }
+                
+                // Delete from Supabase
+                status.innerHTML += '<p>🗑️ Deleting from Supabase...</p>';
+                
+                const { data: jessicas, error: fetchError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .ilike('name', '%jessica%');
+                
+                if (fetchError) {
+                    status.innerHTML += `<p>❌ Error fetching Jessica records: ${fetchError.message}</p>`;
+                } else {
+                    status.innerHTML += `<p>🔍 Found ${jessicas.length} Jessica record(s) in Supabase</p>`;
+                    
+                    for (const jessica of jessicas) {
+                        // Soft delete by setting deleted_at
+                        const { error: deleteError } = await supabase
+                            .from('patient_checkins')
+                            .update({ deleted_at: new Date().toISOString() })
+                            .eq('id', jessica.id);
+                        
+                        if (deleteError) {
+                            // If soft delete fails, try hard delete
+                            const { error: hardDeleteError } = await supabase
+                                .from('patient_checkins')
+                                .delete()
+                                .eq('id', jessica.id);
+                            
+                            if (hardDeleteError) {
+                                status.innerHTML += `<p>❌ Failed to delete Jessica ID ${jessica.id}: ${hardDeleteError.message}</p>`;
+                            } else {
+                                status.innerHTML += `<p>✅ Hard deleted Jessica ID ${jessica.id} from Supabase</p>`;
+                            }
+                        } else {
+                            status.innerHTML += `<p>✅ Soft deleted Jessica ID ${jessica.id} from Supabase</p>`;
+                        }
+                    }
+                }
+                
+                // Add Jessica IDs to deleted list
+                const jessicaIds = ['1754495665764', '1754498613831_smlak4zcn']; // Known Jessica IDs
+                const deletedPatients = JSON.parse(localStorage.getItem('deletedPatients') || '[]');
+                
+                for (const id of jessicaIds) {
+                    if (!deletedPatients.includes(id)) {
+                        deletedPatients.push(id);
+                    }
+                }
+                
+                localStorage.setItem('deletedPatients', JSON.stringify(deletedPatients));
+                status.innerHTML += `<p>✅ Added Jessica IDs to deleted patients list</p>`;
+                
+                // Clear any stale data
+                const staleKeys = [];
+                for (let i = 0; i < localStorage.length; i++) {
+                    const key = localStorage.key(i);
+                    if (key && key.includes('1754495665764') || key.includes('1754498613831')) {
+                        staleKeys.push(key);
+                    }
+                }
+                
+                for (const key of staleKeys) {
+                    localStorage.removeItem(key);
+                    status.innerHTML += `<p>✅ Removed stale key: ${key}</p>`;
+                }
+                
+                status.innerHTML += '<p><strong>🎉 Jessica deletion complete!</strong></p>';
+                status.innerHTML += '<p>Please refresh the dashboard to see changes.</p>';
+                
+            } catch (error) {
+                status.innerHTML += `<p>❌ Error: ${error.message}</p>`;
+                console.error('Delete Jessica error:', error);
+            }
+        }
+    </script>
+</body>
+</html>

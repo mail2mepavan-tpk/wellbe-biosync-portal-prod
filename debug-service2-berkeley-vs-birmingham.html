@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Service 2 Analysis: Berkeley vs Birmingham</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            margin: 20px; 
+            background: #f5f5f5; 
+        }
+        .container { 
+            max-width: 1400px; 
+            margin: 0 auto; 
+            background: white; 
+            padding: 20px; 
+            border-radius: 10px; 
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1); 
+        }
+        .analysis-section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            background: #fafafa;
+        }
+        .location-comparison {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin: 20px 0;
+        }
+        .location-data {
+            padding: 15px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            background: white;
+        }
+        .berkeley { border-color: #e74c3c; }
+        .birmingham { border-color: #3498db; }
+        
+        .record {
+            margin: 10px 0;
+            padding: 10px;
+            border: 1px solid #eee;
+            border-radius: 5px;
+            background: #f9f9f9;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .field-comparison {
+            display: grid;
+            grid-template-columns: 150px 1fr 1fr;
+            gap: 10px;
+            margin: 5px 0;
+            padding: 5px;
+            border-bottom: 1px solid #eee;
+        }
+        .field-name { font-weight: bold; }
+        .field-berkeley { color: #e74c3c; }
+        .field-birmingham { color: #3498db; }
+        .missing { color: #999; font-style: italic; }
+        .highlight { background: #ffeb3b; padding: 2px; }
+        .button {
+            background: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .button:hover { background: #45a049; }
+        .button.secondary { background: #2196F3; }
+        .button.warning { background: #ff9800; }
+        .status { 
+            padding: 10px; 
+            margin: 10px 0; 
+            border-radius: 5px; 
+            font-weight: bold; 
+        }
+        .success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .warning { background: #fff3cd; color: #856404; border: 1px solid #ffeaa7; }
+        .summary-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-card {
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            border: 2px solid #ddd;
+        }
+        .stat-number {
+            font-size: 24px;
+            font-weight: bold;
+            margin: 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Service 2 Data Analysis: Berkeley vs Birmingham</h1>
+        <p><strong>Purpose:</strong> Compare how "massage + chiro" and other Service 2 combinations are stored in the database between Berkeley and Birmingham locations.</p>
+        
+        <div class="analysis-section">
+            <h2>🎯 Analysis Controls</h2>
+            <button class="button" onclick="runFullAnalysis()">Run Complete Analysis</button>
+            <button class="button secondary" onclick="queryRecentCheckins()">Recent Check-ins Only</button>
+            <button class="button warning" onclick="findService2Examples()">Find Service 2 Examples</button>
+            <button class="button" onclick="compareDataStructures()">Compare Data Structures</button>
+        </div>
+
+        <div id="status" class="status" style="display: none;"></div>
+        
+        <div class="summary-stats" id="summaryStats" style="display: none;">
+            <!-- Stats will be populated here -->
+        </div>
+
+        <div class="location-comparison" id="locationComparison" style="display: none;">
+            <div class="location-data berkeley">
+                <h3>🔴 Berkeley Data</h3>
+                <div id="berkeleyData"></div>
+            </div>
+            <div class="location-data birmingham">
+                <h3>🔵 Birmingham Data</h3>
+                <div id="birminghamData"></div>
+            </div>
+        </div>
+
+        <div class="analysis-section" id="fieldComparison" style="display: none;">
+            <h2>📊 Field-by-Field Comparison</h2>
+            <div id="fieldAnalysis"></div>
+        </div>
+
+        <div class="analysis-section" id="rootCauseAnalysis" style="display: none;">
+            <h2>🎯 Root Cause Analysis</h2>
+            <div id="rootCauseResults"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase client
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        function showStatus(message, type = 'success') {
+            const status = document.getElementById('status');
+            status.style.display = 'block';
+            status.className = `status ${type}`;
+            status.textContent = message;
+        }
+
+        function formatRecord(record) {
+            return `
+                <div class="record">
+                    <strong>ID:</strong> ${record.id} | <strong>Date:</strong> ${record.created_at}<br>
+                    <strong>Patient:</strong> ${record.patient_name} | <strong>Location:</strong> ${record.location}<br>
+                    <strong>Service:</strong> ${record.service || 'N/A'}<br>
+                    <strong>Service 2:</strong> ${record.service2 || 'N/A'}<br>
+                    <strong>Sub Service:</strong> ${record.sub_service || 'N/A'}<br>
+                    <strong>Sub Reason:</strong> ${record.subReason || 'N/A'}<br>
+                    <strong>Reason:</strong> ${record.reason || 'N/A'}<br>
+                    <strong>Status:</strong> ${record.status || 'N/A'}
+                </div>
+            `;
+        }
+
+        async function queryRecentCheckins() {
+            showStatus('Querying recent check-ins...', 'warning');
+            
+            try {
+                // Get recent check-ins from both locations
+                const { data: allCheckins, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .in('location', ['Berkeley', 'Birmingham', 'berkeley', 'birmingham'])
+                    .order('created_at', { ascending: false })
+                    .limit(50);
+
+                if (error) throw error;
+
+                // Separate by location
+                const berkeleyCheckins = allCheckins.filter(c => 
+                    c.location?.toLowerCase().includes('berkeley') || c.location?.toLowerCase().includes('berkley')
+                );
+                const birminghamCheckins = allCheckins.filter(c => 
+                    c.location?.toLowerCase().includes('birmingham')
+                );
+
+                // Display results
+                document.getElementById('locationComparison').style.display = 'grid';
+                document.getElementById('berkeleyData').innerHTML = `
+                    <h4>Recent Check-ins (${berkeleyCheckins.length})</h4>
+                    ${berkeleyCheckins.map(formatRecord).join('')}
+                `;
+                document.getElementById('birminghamData').innerHTML = `
+                    <h4>Recent Check-ins (${birminghamCheckins.length})</h4>
+                    ${birminghamCheckins.map(formatRecord).join('')}
+                `;
+
+                showStatus(`Found ${berkeleyCheckins.length} Berkeley and ${birminghamCheckins.length} Birmingham check-ins`, 'success');
+                
+                return { berkeleyCheckins, birminghamCheckins };
+            } catch (error) {
+                showStatus(`Error: ${error.message}`, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        async function findService2Examples() {
+            showStatus('Searching for Service 2 examples...', 'warning');
+            
+            try {
+                // Query for records with Service 2 data
+                const { data: service2Records, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .or('service2.neq.null,sub_service.neq.null,subReason.neq.null')
+                    .in('location', ['Berkeley', 'Birmingham', 'berkeley', 'birmingham'])
+                    .order('created_at', { ascending: false })
+                    .limit(100);
+
+                if (error) throw error;
+
+                // Separate by location
+                const berkeleyService2 = service2Records.filter(c => 
+                    c.location?.toLowerCase().includes('berkeley') || c.location?.toLowerCase().includes('berkley')
+                );
+                const birminghamService2 = service2Records.filter(c => 
+                    c.location?.toLowerCase().includes('birmingham')
+                );
+
+                // Look for massage + chiro combinations
+                const massageChiroRecords = service2Records.filter(r => {
+                    const serviceText = (r.service + ' ' + (r.service2 || '') + ' ' + (r.sub_service || '') + ' ' + (r.subReason || '')).toLowerCase();
+                    return serviceText.includes('massage') && serviceText.includes('chiro');
+                });
+
+                // Display results
+                document.getElementById('locationComparison').style.display = 'grid';
+                document.getElementById('berkeleyData').innerHTML = `
+                    <h4>Berkeley Service 2 Records (${berkeleyService2.length})</h4>
+                    ${berkeleyService2.slice(0, 10).map(formatRecord).join('')}
+                `;
+                document.getElementById('birminghamData').innerHTML = `
+                    <h4>Birmingham Service 2 Records (${birminghamService2.length})</h4>
+                    ${birminghamService2.slice(0, 10).map(formatRecord).join('')}
+                `;
+
+                // Show summary stats
+                document.getElementById('summaryStats').style.display = 'grid';
+                document.getElementById('summaryStats').innerHTML = `
+                    <div class="stat-card berkeley">
+                        <div>Berkeley Service 2</div>
+                        <div class="stat-number">${berkeleyService2.length}</div>
+                    </div>
+                    <div class="stat-card birmingham">
+                        <div>Birmingham Service 2</div>
+                        <div class="stat-number">${birminghamService2.length}</div>
+                    </div>
+                    <div class="stat-card">
+                        <div>Massage + Chiro</div>
+                        <div class="stat-number">${massageChiroRecords.length}</div>
+                    </div>
+                `;
+
+                showStatus(`Found ${berkeleyService2.length} Berkeley and ${birminghamService2.length} Birmingham Service 2 records`, 'success');
+                
+                return { berkeleyService2, birminghamService2, massageChiroRecords };
+            } catch (error) {
+                showStatus(`Error: ${error.message}`, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        async function compareDataStructures() {
+            showStatus('Analyzing data structure differences...', 'warning');
+            
+            try {
+                const data = await findService2Examples();
+                if (!data) return;
+
+                const { berkeleyService2, birminghamService2 } = data;
+
+                // Analyze field usage patterns
+                const fieldAnalysis = {
+                    service2: {
+                        berkeley: berkeleyService2.filter(r => r.service2).length,
+                        birmingham: birminghamService2.filter(r => r.service2).length
+                    },
+                    sub_service: {
+                        berkeley: berkeleyService2.filter(r => r.sub_service).length,
+                        birmingham: birminghamService2.filter(r => r.sub_service).length
+                    },
+                    subReason: {
+                        berkeley: berkeleyService2.filter(r => r.subReason).length,
+                        birmingham: birminghamService2.filter(r => r.subReason).length
+                    }
+                };
+
+                // Show field comparison
+                document.getElementById('fieldComparison').style.display = 'block';
+                document.getElementById('fieldAnalysis').innerHTML = `
+                    <div class="field-comparison">
+                        <div class="field-name">Field</div>
+                        <div class="field-berkeley">Berkeley Usage</div>
+                        <div class="field-birmingham">Birmingham Usage</div>
+                    </div>
+                    <div class="field-comparison">
+                        <div class="field-name">service2</div>
+                        <div class="field-berkeley">${fieldAnalysis.service2.berkeley} records</div>
+                        <div class="field-birmingham">${fieldAnalysis.service2.birmingham} records</div>
+                    </div>
+                    <div class="field-comparison">
+                        <div class="field-name">sub_service</div>
+                        <div class="field-berkeley">${fieldAnalysis.sub_service.berkeley} records</div>
+                        <div class="field-birmingham">${fieldAnalysis.sub_service.birmingham} records</div>
+                    </div>
+                    <div class="field-comparison">
+                        <div class="field-name">subReason</div>
+                        <div class="field-berkeley">${fieldAnalysis.subReason.berkeley} records</div>
+                        <div class="field-birmingham">${fieldAnalysis.subReason.birmingham} records</div>
+                    </div>
+                `;
+
+                // Root cause analysis
+                document.getElementById('rootCauseAnalysis').style.display = 'block';
+                
+                let rootCause = '';
+                if (fieldAnalysis.service2.berkeley === 0 && fieldAnalysis.service2.birmingham > 0) {
+                    rootCause = '🔴 <strong>ISSUE IDENTIFIED:</strong> Berkeley is not populating the service2 field, while Birmingham is. This suggests a difference in the check-in form or data capture process.';
+                } else if (fieldAnalysis.sub_service.berkeley === 0 && fieldAnalysis.sub_service.birmingham > 0) {
+                    rootCause = '🔴 <strong>ISSUE IDENTIFIED:</strong> Berkeley is not populating the sub_service field, while Birmingham is.';
+                } else if (fieldAnalysis.subReason.berkeley === 0 && fieldAnalysis.subReason.birmingham > 0) {
+                    rootCause = '🔴 <strong>ISSUE IDENTIFIED:</strong> Berkeley is not populating the subReason field, while Birmingham is.';
+                } else {
+                    rootCause = '✅ <strong>NO OBVIOUS FIELD DIFFERENCES:</strong> Both locations seem to populate fields similarly. The issue may be in the display logic or data filtering.';
+                }
+
+                document.getElementById('rootCauseResults').innerHTML = `
+                    <p>${rootCause}</p>
+                    <h4>Next Steps:</h4>
+                    <ul>
+                        <li>Check the patient check-in forms used at each location</li>
+                        <li>Verify the JavaScript code that captures Service 2 data</li>
+                        <li>Compare the dashboard display logic for both locations</li>
+                        <li>Test a real check-in at Berkeley with combined services</li>
+                    </ul>
+                `;
+
+                showStatus('Data structure analysis complete', 'success');
+
+            } catch (error) {
+                showStatus(`Error: ${error.message}`, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        async function runFullAnalysis() {
+            showStatus('Running complete analysis...', 'warning');
+            
+            // Run all analyses in sequence
+            await queryRecentCheckins();
+            await findService2Examples();
+            await compareDataStructures();
+            
+            showStatus('Complete analysis finished', 'success');
+        }
+
+        // Auto-run basic analysis on page load
+        window.addEventListener('load', () => {
+            setTimeout(queryRecentCheckins, 1000);
+        });
+    </script>
+</body>
+</html>

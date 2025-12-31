@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Service Variations Debug</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #3E5B3D;
+            color: white;
+        }
+        .error {
+            color: red;
+            background: #ffe0e0;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success {
+            color: green;
+            background: #e0ffe0;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2d4a2c;
+        }
+        input, select {
+            padding: 8px;
+            margin: 5px;
+            width: 200px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Service Variations Debug Tool</h1>
+    
+    <h2>Current Services</h2>
+    <div id="services-list"></div>
+    
+    <h2>Service Variations</h2>
+    <div id="variations-list"></div>
+    
+    <h2>Add Sample Massage Variations</h2>
+    <button onclick="addSampleVariations()">Add Sample Massage Variations</button>
+    <div id="add-result"></div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function loadServices() {
+            const { data: services, error } = await supabase
+                .from('services')
+                .select('*')
+                .order('name');
+            
+            const div = document.getElementById('services-list');
+            if (error) {
+                div.innerHTML = `<div class="error">Error loading services: ${error.message}</div>`;
+                return;
+            }
+            
+            let html = '<table><tr><th>ID</th><th>Name</th><th>Base Price</th><th>Duration</th><th>Category</th></tr>';
+            services.forEach(service => {
+                html += `<tr>
+                    <td>${service.id}</td>
+                    <td>${service.name}</td>
+                    <td>$${service.base_price || 0}</td>
+                    <td>${service.duration_minutes || 60} min</td>
+                    <td>${service.category || 'N/A'}</td>
+                </tr>`;
+            });
+            html += '</table>';
+            div.innerHTML = html;
+            
+            return services;
+        }
+        
+        async function loadVariations() {
+            const { data: variations, error } = await supabase
+                .from('service_variations')
+                .select('*')
+                .order('service_id, sort_order');
+            
+            const div = document.getElementById('variations-list');
+            if (error) {
+                div.innerHTML = `<div class="error">Error loading variations: ${error.message}</div>`;
+                return;
+            }
+            
+            if (!variations || variations.length === 0) {
+                div.innerHTML = '<div class="error">No service variations found in database!</div>';
+                return;
+            }
+            
+            let html = '<table><tr><th>ID</th><th>Service ID</th><th>Name</th><th>Price</th><th>Duration</th><th>Active</th></tr>';
+            variations.forEach(variation => {
+                html += `<tr>
+                    <td>${variation.id}</td>
+                    <td>${variation.service_id}</td>
+                    <td>${variation.name}</td>
+                    <td>$${variation.price}</td>
+                    <td>${variation.duration_minutes} min</td>
+                    <td>${variation.is_active ? '✓' : '✗'}</td>
+                </tr>`;
+            });
+            html += '</table>';
+            div.innerHTML = html;
+        }
+        
+        async function addSampleVariations() {
+            const resultDiv = document.getElementById('add-result');
+            resultDiv.innerHTML = 'Loading services...';
+            
+            // Find massage service
+            const { data: services } = await supabase
+                .from('services')
+                .select('*')
+                .ilike('name', '%massage%')
+                .limit(1);
+            
+            if (!services || services.length === 0) {
+                resultDiv.innerHTML = '<div class="error">No massage service found!</div>';
+                return;
+            }
+            
+            const massageService = services[0];
+            resultDiv.innerHTML = `Found service: ${massageService.name} (ID: ${massageService.id})<br>`;
+            
+            // Check if variations already exist
+            const { data: existingVariations } = await supabase
+                .from('service_variations')
+                .select('*')
+                .eq('service_id', massageService.id);
+            
+            if (existingVariations && existingVariations.length > 0) {
+                resultDiv.innerHTML += `<div class=\"error\">This service already has ${existingVariations.length} variations!</div>`;
+                return;
+            }
+            
+            // Sample variations
+            const sampleVariations = [
+                { name: 'Swedish Massage (60 min)', duration_minutes: 60, price: 95, sort_order: 1 },
+                { name: 'Swedish Massage (90 min)', duration_minutes: 90, price: 135, sort_order: 2 },
+                { name: 'Deep Tissue (60 min)', duration_minutes: 60, price: 120, sort_order: 3 },
+                { name: 'Deep Tissue (90 min)', duration_minutes: 90, price: 165, sort_order: 4 },
+                { name: 'Hot Stone (60 min)', duration_minutes: 60, price: 140, sort_order: 5 },
+                { name: 'Hot Stone (90 min)', duration_minutes: 90, price: 190, sort_order: 6 },
+                { name: 'Prenatal (60 min)', duration_minutes: 60, price: 110, sort_order: 7 },
+                { name: 'Sports Recovery (60 min)', duration_minutes: 60, price: 130, sort_order: 8 }
+            ];
+            
+            // Add variations
+            const variationsToAdd = sampleVariations.map(v => ({
+                ...v,
+                service_id: massageService.id,
+                is_active: true
+            }));
+            
+            const { data, error } = await supabase
+                .from('service_variations')
+                .insert(variationsToAdd)
+                .select();
+            
+            if (error) {
+                resultDiv.innerHTML += `<div class="error">Error adding variations: ${error.message}</div>`;
+            } else {
+                resultDiv.innerHTML += `<div class="success">Successfully added ${data.length} variations!</div>`;
+                loadVariations(); // Reload the list
+            }
+        }
+        
+        // Load on page load
+        loadServices();
+        loadVariations();
+    </script>
+</body>
+</html>

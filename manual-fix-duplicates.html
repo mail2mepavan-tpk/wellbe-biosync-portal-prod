@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Manual Fix - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { 
+            font-family: Arial; 
+            padding: 20px; 
+            max-width: 800px; 
+            margin: 0 auto;
+        }
+        button { 
+            padding: 10px 20px; 
+            margin: 5px; 
+            background: #4CAF50; 
+            color: white; 
+            border: none; 
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover { background: #45a049; }
+        #output { 
+            background: #f0f0f0; 
+            padding: 20px; 
+            margin: 20px 0; 
+            font-family: monospace; 
+            white-space: pre-wrap;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        .duplicate { 
+            background: #ffcdd2; 
+            padding: 10px; 
+            margin: 5px 0;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Manual Fix for Birmingham</h1>
+    
+    <button onclick="showDuplicates()">1. Show Duplicates</button>
+    <button onclick="deleteDuplicate('1754498592679_7dz6ynmep')">2. Delete KRISTIE Duplicate</button>
+    <button onclick="deleteDuplicate('1754498613831_smlak4zcn')">3. Delete JESSICA Duplicate</button>
+    <button onclick="refreshLocal()">4. Refresh Local Storage</button>
+    
+    <div id="output">Click button 1 to see duplicates...</div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const { createClient } = supabase;
+        const client = createClient(SUPABASE_URL, SUPABASE_KEY);
+        const output = document.getElementById('output');
+        
+        async function showDuplicates() {
+            output.textContent = 'Checking for duplicates...\n\n';
+            
+            try {
+                const { data, error } = await client
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', '2025-08-06')
+                    .order('name');
+                    
+                if (error) throw error;
+                
+                output.textContent = 'All Birmingham patients for today:\n\n';
+                
+                // Group by name
+                const byName = {};
+                data.forEach(p => {
+                    if (!byName[p.name]) byName[p.name] = [];
+                    byName[p.name].push(p);
+                });
+                
+                // Show duplicates
+                Object.entries(byName).forEach(([name, patients]) => {
+                    if (patients.length > 1) {
+                        output.textContent += `DUPLICATE: ${name} (${patients.length} entries)\n`;
+                        patients.forEach(p => {
+                            output.textContent += `  ID: ${p.id}\n`;
+                            output.textContent += `  Time: ${p.time_in}\n`;
+                            output.textContent += `  Created: ${p.created_at}\n\n`;
+                        });
+                    }
+                });
+                
+                // Show expected duplicates
+                output.textContent += '\nExpected duplicates to delete:\n';
+                output.textContent += '- KRISTIE FABIAN: ID ending in _7dz6ynmep\n';
+                output.textContent += '- JESSICA SHEAHAN: ID ending in _smlak4zcn\n';
+                
+            } catch (err) {
+                output.textContent += 'ERROR: ' + err.message;
+            }
+        }
+        
+        async function deleteDuplicate(patientId) {
+            output.textContent = `Deleting patient ID: ${patientId}...\n`;
+            
+            try {
+                // First show what we're deleting
+                const { data: patient, error: fetchError } = await client
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('id', patientId)
+                    .single();
+                    
+                if (fetchError) {
+                    output.textContent += 'Patient not found!\n';
+                    return;
+                }
+                
+                output.textContent += `Found: ${patient.name} at ${patient.time_in}\n`;
+                output.textContent += 'Deleting from cloud...\n';
+                
+                // Delete from cloud
+                const { error: deleteError } = await client
+                    .from('patient_checkins')
+                    .delete()
+                    .eq('id', patientId);
+                    
+                if (deleteError) {
+                    output.textContent += 'DELETE ERROR: ' + deleteError.message + '\n';
+                    return;
+                }
+                
+                output.textContent += '✅ Deleted from cloud!\n';
+                
+                // Also remove from local storage
+                const localKey = 'checkins_Birmingham_2025-08-06';
+                const localData = localStorage.getItem(localKey);
+                if (localData) {
+                    const patients = JSON.parse(localData);
+                    const filtered = patients.filter(p => p.id !== patientId);
+                    localStorage.setItem(localKey, JSON.stringify(filtered));
+                    output.textContent += '✅ Removed from local storage!\n';
+                }
+                
+                output.textContent += '\nDone! Refresh your dashboard to see the change.\n';
+                
+            } catch (err) {
+                output.textContent += 'ERROR: ' + err.message;
+            }
+        }
+        
+        async function refreshLocal() {
+            output.textContent = 'Refreshing local storage from cloud...\n';
+            
+            try {
+                const { data, error } = await client
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', 'Birmingham')
+                    .eq('date_in', '2025-08-06')
+                    .order('time_in');
+                    
+                if (error) throw error;
+                
+                output.textContent += `Found ${data.length} patients in cloud\n`;
+                
+                // Convert to local format
+                const localFormat = data.map(cloud => ({
+                    id: cloud.id,
+                    name: cloud.name,
+                    phone: cloud.phone || '',
+                    firstVisit: cloud.first_visit,
+                    dateIn: cloud.date_in,
+                    timeIn: cloud.time_in,
+                    location: cloud.location,
+                    status: cloud.status,
+                    service1: cloud.service_1 || '',
+                    service2: cloud.service_2 || '',
+                    comment: cloud.comment || '',
+                    timestamp: cloud.created_at,
+                    lastUpdated: cloud.updated_at
+                }));
+                
+                // Save to local
+                const localKey = 'checkins_Birmingham_2025-08-06';
+                localStorage.setItem(localKey, JSON.stringify(localFormat));
+                
+                output.textContent += '✅ Saved to local storage!\n';
+                output.textContent += '\nPatients now in system:\n';
+                localFormat.forEach(p => {
+                    output.textContent += `- ${p.timeIn} ${p.name}\n`;
+                });
+                
+                output.textContent += '\nRefresh your dashboard to see updated list!';
+                
+            } catch (err) {
+                output.textContent += 'ERROR: ' + err.message;
+            }
+        }
+        
+        // Auto-show duplicates on load
+        setTimeout(showDuplicates, 100);
+    </script>
+</body>
+</html>

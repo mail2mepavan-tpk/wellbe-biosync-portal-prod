@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Migrate BioSync Reports to Database</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+            background: #f0f0f0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+        .btn {
+            padding: 10px 20px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 20px;
+        }
+        .btn:hover {
+            background: #5a67d8;
+        }
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .report-list {
+            margin-top: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .report-item {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+        }
+        .report-item:last-child {
+            border-bottom: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Migrate BioSync Reports to Database</h1>
+        
+        <div class="status info">
+            This utility will migrate any BioSync reports stored in localStorage to the Supabase database.
+        </div>
+
+        <div id="localReports" class="status">
+            Checking for local reports...
+        </div>
+
+        <div id="migrationStatus" style="display: none;"></div>
+
+        <button id="migrateBtn" class="btn" onclick="migrateReports()" disabled>
+            Start Migration
+        </button>
+
+        <div id="reportList" class="report-list" style="display: none;"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase client
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+
+        let localReports = [];
+
+        // Check for local reports on page load
+        window.addEventListener('DOMContentLoaded', checkLocalReports);
+
+        function checkLocalReports() {
+            const storedReports = localStorage.getItem('biosync_reports');
+            
+            if (storedReports) {
+                try {
+                    localReports = JSON.parse(storedReports);
+                    document.getElementById('localReports').innerHTML = `
+                        <strong>Found ${localReports.length} reports in localStorage</strong>
+                        <br>Click "Start Migration" to move them to the database.
+                    `;
+                    document.getElementById('localReports').className = 'status info';
+                    document.getElementById('migrateBtn').disabled = false;
+                    
+                    // Show report list
+                    displayReportList();
+                } catch (error) {
+                    document.getElementById('localReports').innerHTML = 'Error reading local reports: ' + error.message;
+                    document.getElementById('localReports').className = 'status error';
+                }
+            } else {
+                document.getElementById('localReports').innerHTML = 'No reports found in localStorage.';
+                document.getElementById('localReports').className = 'status info';
+            }
+        }
+
+        function displayReportList() {
+            const listDiv = document.getElementById('reportList');
+            listDiv.style.display = 'block';
+            listDiv.innerHTML = '<h3>Reports to migrate:</h3>' + 
+                localReports.map(report => `
+                    <div class="report-item">
+                        <strong>${report.name}</strong><br>
+                        ID: ${report.id}<br>
+                        Date: ${report.date}
+                    </div>
+                `).join('');
+        }
+
+        async function migrateReports() {
+            const statusDiv = document.getElementById('migrationStatus');
+            const btn = document.getElementById('migrateBtn');
+            
+            statusDiv.style.display = 'block';
+            statusDiv.className = 'status info';
+            statusDiv.innerHTML = 'Starting migration...';
+            btn.disabled = true;
+
+            let successCount = 0;
+            let errorCount = 0;
+
+            for (const report of localReports) {
+                try {
+                    // Check if report already exists
+                    const { data: existing } = await supabaseClient
+                        .from('biosync_reports')
+                        .select('submission_id')
+                        .eq('submission_id', report.id)
+                        .single();
+
+                    if (existing) {
+                        statusDiv.innerHTML = `Report ${report.id} already exists in database, skipping...`;
+                        continue;
+                    }
+
+                    // Prepare data for insertion
+                    const reportData = {
+                        submission_id: report.id,
+                        patient_name: report.name,
+                        patient_email: report.email,
+                        patient_phone: report.phone || null,
+                        clinic_location: report.location || null,
+                        report_html: report.reportHtml || null,
+                        report_url: report.reportUrl || null,
+                        form_data: report.formData || {},
+                        status: report.status || 'pending',
+                        created_at: report.createdAt || new Date().toISOString()
+                    };
+
+                    // Insert into database
+                    const { error } = await supabaseClient
+                        .from('biosync_reports')
+                        .insert(reportData);
+
+                    if (error) {
+                        throw error;
+                    }
+
+                    successCount++;
+                    statusDiv.innerHTML = `Migrated ${successCount} of ${localReports.length} reports...`;
+                    
+                } catch (error) {
+                    errorCount++;
+                    console.error('Error migrating report:', report.id, error);
+                }
+            }
+
+            // Final status
+            if (errorCount === 0) {
+                statusDiv.className = 'status success';
+                statusDiv.innerHTML = `Migration complete! Successfully migrated ${successCount} reports.`;
+                
+                // Optionally clear localStorage
+                if (confirm('Migration successful. Do you want to clear the reports from localStorage?')) {
+                    localStorage.removeItem('biosync_reports');
+                    document.getElementById('localReports').innerHTML = 'localStorage cleared.';
+                }
+            } else {
+                statusDiv.className = 'status error';
+                statusDiv.innerHTML = `Migration completed with errors. Migrated ${successCount} reports, ${errorCount} failed.`;
+            }
+        }
+    </script>
+</body>
+</html>

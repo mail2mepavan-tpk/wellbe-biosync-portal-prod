@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BioSync Workers Test Suite</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .test-card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 15px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .test-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        h1 { color: #1a202c; }
+        h2 { 
+            color: #2d3748; 
+            margin: 0;
+            font-size: 1.25rem;
+        }
+        button {
+            background: #4299e1;
+            color: white;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        button:hover { background: #3182ce; }
+        button:disabled { 
+            background: #a0aec0; 
+            cursor: not-allowed;
+        }
+        .status {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.875rem;
+            font-weight: 500;
+            margin-left: 10px;
+        }
+        .queued { background-color: #fef3c7; color: #92400e; }
+        .running { background-color: #dbeafe; color: #1e40af; }
+        .done { background-color: #d1fae5; color: #065f46; }
+        .error { background-color: #fee2e2; color: #991b1b; }
+        .pending { background-color: #e5e7eb; color: #374151; }
+        .log {
+            background: #1f2937;
+            color: #10b981;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: 'Monaco', 'Consolas', monospace;
+            font-size: 13px;
+            overflow-x: auto;
+            max-height: 200px;
+            overflow-y: auto;
+            margin-top: 10px;
+        }
+        .error-log { color: #ef4444; }
+        .warning-log { color: #f59e0b; }
+        .info-log { color: #3b82f6; }
+        .endpoint-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .endpoint-test {
+            border: 1px solid #e5e7eb;
+            padding: 15px;
+            border-radius: 6px;
+        }
+        .endpoint-test h3 {
+            margin: 0 0 10px 0;
+            font-size: 0.9rem;
+            color: #4b5563;
+        }
+        code {
+            background: #f3f4f6;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Monaco', 'Consolas', monospace;
+            font-size: 0.875rem;
+        }
+        .alert {
+            background: #fef3c7;
+            border: 2px solid #f59e0b;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 20px 0;
+        }
+        .alert h3 { 
+            color: #92400e; 
+            margin: 0 0 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 BioSync Workers Test Suite</h1>
+    
+    <div class="alert">
+        <h3>⚠️ Known Issues</h3>
+        <p><strong>Problem:</strong> Jobs stuck in "queued" status indicate the background worker isn't running.</p>
+        <p><strong>Stuck Jobs:</strong></p>
+        <ul>
+            <li><code>cc7663b1-e90a-4fa3-8481-68d120aa504f</code> - Created: 2025-09-03 00:44:58 UTC</li>
+            <li><code>5aaf6aa7-7269-4e5a-8631-dad5e783dd32</code> - Created: 2025-09-03 00:43:42 UTC</li>
+        </ul>
+    </div>
+
+    <div class="test-card">
+        <div class="test-header">
+            <h2>🔍 Environment Check</h2>
+            <button onclick="checkEnvironment()">Run Check</button>
+        </div>
+        <div id="env-results"></div>
+    </div>
+
+    <div class="test-card">
+        <div class="test-header">
+            <h2>🚦 Function Endpoints Status</h2>
+            <button onclick="testAllEndpoints()">Test All</button>
+        </div>
+        <div class="endpoint-grid" id="endpoints-grid"></div>
+    </div>
+
+    <div class="test-card">
+        <div class="test-header">
+            <h2>🔧 Test Background Workers</h2>
+        </div>
+        
+        <h3>Option 1: Direct Worker Call</h3>
+        <p>Test calling background workers directly with a job ID:</p>
+        <div style="margin: 10px 0;">
+            <input type="text" id="test-job-id" placeholder="Job ID" value="cc7663b1-e90a-4fa3-8481-68d120aa504f" style="width: 350px; padding: 6px;">
+            <button onclick="testDirectWorker('biosync-ai-worker-background')">Test Worker v1</button>
+            <button onclick="testDirectWorker('biosync-ai-run-background')">Test Worker v2</button>
+            <button onclick="testDirectWorker('biosync-process-job-background')">Test New Worker</button>
+        </div>
+        <div id="direct-worker-log" class="log"></div>
+
+        <h3>Option 2: Test via Trigger Functions</h3>
+        <p>Test the complete flow with a report ID (creates job + triggers worker):</p>
+        <div style="margin: 10px 0;">
+            <input type="text" id="test-report-id" placeholder="Report ID" style="width: 350px; padding: 6px;">
+            <button onclick="testTriggerFunction('biosync-generate-comprehensive-analysis')">Test Original</button>
+            <button onclick="testTriggerFunction('biosync-generate-comprehensive-analysis-async')">Test Async</button>
+            <button onclick="testTriggerFunction('biosync-generate-comprehensive-analysis-v5')">Test V5 (New)</button>
+        </div>
+        <div id="trigger-log" class="log"></div>
+    </div>
+
+    <div class="test-card">
+        <div class="test-header">
+            <h2>📊 Job Monitor</h2>
+            <button onclick="refreshJobList()">Refresh</button>
+        </div>
+        <div id="job-list"></div>
+    </div>
+
+    <script>
+        const endpoints = [
+            { name: 'biosync-generate-comprehensive-analysis', type: 'trigger', desc: 'Original trigger' },
+            { name: 'biosync-generate-comprehensive-analysis-async', type: 'trigger', desc: 'Async trigger' },
+            { name: 'biosync-generate-comprehensive-analysis-v5', type: 'trigger', desc: 'V5 trigger (new)' },
+            { name: 'biosync-ai-worker-background', type: 'worker', desc: 'Background worker v1' },
+            { name: 'biosync-ai-run-background', type: 'worker', desc: 'Background worker v2' },
+            { name: 'biosync-process-job-background', type: 'worker', desc: 'New background worker' },
+            { name: 'biosync-ai-status', type: 'util', desc: 'Status checker' },
+            { name: 'biosync-debug-env', type: 'util', desc: 'Environment debug' },
+            { name: 'test-simple-background', type: 'test', desc: 'Simple test background' }
+        ];
+
+        function log(elementId, message, type = 'info') {
+            const logEl = document.getElementById(elementId);
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type + '-log';
+            logEl.innerHTML += `<div class="${className}">[${timestamp}] ${message}</div>`;
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        async function checkEnvironment() {
+            const resultsEl = document.getElementById('env-results');
+            resultsEl.innerHTML = '<p>Checking environment...</p>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-debug-env', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}'
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    resultsEl.innerHTML = `
+                        <h3>Environment Variables</h3>
+                        <ul>
+                            <li>Supabase URL: ${data.env.has_supabase_url ? '✅ Set' : '❌ Missing'}</li>
+                            <li>Supabase Key: ${data.env.has_supabase_key ? '✅ Set' : '❌ Missing'}</li>
+                            <li>Anthropic Key: ${data.env.has_anthropic_key ? '✅ Set' : '❌ Missing'}</li>
+                            <li>Site URL: <code>${data.env.url}</code></li>
+                        </ul>
+                        ${data.supabase_test ? `
+                            <h3>Database Connection</h3>
+                            <ul>
+                                <li>Connected: ${data.supabase_test.connected ? '✅ Yes' : '❌ No'}</li>
+                                <li>Queued Jobs: ${data.supabase_test.queued_jobs || 0}</li>
+                                ${data.supabase_test.error ? `<li class="error-log">Error: ${data.supabase_test.error}</li>` : ''}
+                            </ul>
+                        ` : ''}
+                    `;
+                } else {
+                    resultsEl.innerHTML = `<p class="error-log">Environment check failed: HTTP ${response.status}</p>`;
+                }
+            } catch (error) {
+                resultsEl.innerHTML = `<p class="error-log">Error: ${error.message}</p>`;
+            }
+        }
+
+        async function testAllEndpoints() {
+            const gridEl = document.getElementById('endpoints-grid');
+            gridEl.innerHTML = '';
+            
+            for (const endpoint of endpoints) {
+                const testEl = document.createElement('div');
+                testEl.className = 'endpoint-test';
+                testEl.innerHTML = `
+                    <h3>${endpoint.name}</h3>
+                    <p>${endpoint.desc}</p>
+                    <div class="status pending">Testing...</div>
+                `;
+                gridEl.appendChild(testEl);
+                
+                try {
+                    const response = await fetch(`/.netlify/functions/${endpoint.name}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: '{}'
+                    });
+                    
+                    const statusEl = testEl.querySelector('.status');
+                    if (response.status === 404) {
+                        statusEl.className = 'status error';
+                        statusEl.textContent = 'NOT DEPLOYED';
+                    } else if (response.status >= 500) {
+                        statusEl.className = 'status error';
+                        statusEl.textContent = `Error ${response.status}`;
+                    } else {
+                        statusEl.className = 'status done';
+                        statusEl.textContent = `OK (${response.status})`;
+                    }
+                } catch (error) {
+                    const statusEl = testEl.querySelector('.status');
+                    statusEl.className = 'status error';
+                    statusEl.textContent = 'Network Error';
+                }
+            }
+        }
+
+        async function testDirectWorker(workerName) {
+            const jobId = document.getElementById('test-job-id').value;
+            if (!jobId) {
+                alert('Please enter a job ID');
+                return;
+            }
+            
+            log('direct-worker-log', `Testing ${workerName} with job ID: ${jobId}`, 'info');
+            
+            try {
+                const response = await fetch(`/.netlify/functions/${workerName}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ job_id: jobId })
+                });
+                
+                log('direct-worker-log', `Response: ${response.status} ${response.statusText}`, 
+                    response.ok ? 'info' : 'error');
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('direct-worker-log', `Result: ${JSON.stringify(data)}`, 'info');
+                    
+                    // Check job status after 3 seconds
+                    setTimeout(() => checkJobStatus(jobId, 'direct-worker-log'), 3000);
+                } else {
+                    const text = await response.text();
+                    log('direct-worker-log', `Error: ${text}`, 'error');
+                }
+            } catch (error) {
+                log('direct-worker-log', `Network error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testTriggerFunction(functionName) {
+            const reportId = document.getElementById('test-report-id').value;
+            if (!reportId) {
+                alert('Please enter a report ID');
+                return;
+            }
+            
+            log('trigger-log', `Testing ${functionName} with report ID: ${reportId}`, 'info');
+            
+            try {
+                const response = await fetch(`/.netlify/functions/${functionName}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ report_id: reportId })
+                });
+                
+                log('trigger-log', `Response: ${response.status} ${response.statusText}`, 
+                    response.ok ? 'info' : 'error');
+                
+                const data = await response.json();
+                log('trigger-log', `Result: ${JSON.stringify(data)}`, 'info');
+                
+                if (data.job_id) {
+                    log('trigger-log', `Created job: ${data.job_id}`, 'info');
+                    
+                    // Monitor job status
+                    let attempts = 0;
+                    const checkInterval = setInterval(async () => {
+                        attempts++;
+                        await checkJobStatus(data.job_id, 'trigger-log');
+                        
+                        if (attempts > 10) {
+                            clearInterval(checkInterval);
+                            log('trigger-log', 'Stopped monitoring after 10 attempts', 'warning');
+                        }
+                    }, 3000);
+                }
+            } catch (error) {
+                log('trigger-log', `Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkJobStatus(jobId, logElementId) {
+            try {
+                const response = await fetch('/.netlify/functions/biosync-ai-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ job_id: jobId })
+                });
+                
+                const data = await response.json();
+                if (data.job) {
+                    log(logElementId, `Job ${jobId} status: ${data.job.status}`, 
+                        data.job.status === 'done' ? 'info' : 
+                        data.job.status === 'error' ? 'error' : 'warning');
+                    
+                    if (data.job.error_detail) {
+                        log(logElementId, `Error: ${data.job.error_detail}`, 'error');
+                    }
+                }
+            } catch (error) {
+                log(logElementId, `Status check failed: ${error.message}`, 'error');
+            }
+        }
+
+        async function refreshJobList() {
+            const listEl = document.getElementById('job-list');
+            listEl.innerHTML = '<p>Loading jobs...</p>';
+            
+            // Would need a function to list recent jobs
+            // For now, just show the known stuck jobs
+            listEl.innerHTML = `
+                <table style="width: 100%;">
+                    <thead>
+                        <tr>
+                            <th>Job ID</th>
+                            <th>Created</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>cc7663b1-e90a-4fa3-8481-68d120aa504f</code></td>
+                            <td>2025-09-03 00:44:58</td>
+                            <td><span class="status queued">QUEUED</span></td>
+                            <td>
+                                <button onclick="checkJobStatus('cc7663b1-e90a-4fa3-8481-68d120aa504f', 'job-list')">Check</button>
+                                <button onclick="document.getElementById('test-job-id').value='cc7663b1-e90a-4fa3-8481-68d120aa504f'">Use</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><code>5aaf6aa7-7269-4e5a-8631-dad5e783dd32</code></td>
+                            <td>2025-09-03 00:43:42</td>
+                            <td><span class="status queued">QUEUED</span></td>
+                            <td>
+                                <button onclick="checkJobStatus('5aaf6aa7-7269-4e5a-8631-dad5e783dd32', 'job-list')">Check</button>
+                                <button onclick="document.getElementById('test-job-id').value='5aaf6aa7-7269-4e5a-8631-dad5e783dd32'">Use</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            `;
+        }
+
+        // Initial load
+        testAllEndpoints();
+        refreshJobList();
+    </script>
+</body>
+</html>

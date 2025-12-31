@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>All Locations Sync Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .location-test {
+            background: white;
+            padding: 20px;
+            margin: 10px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .location-header {
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .birmingham { background: #e3f2fd; color: #1976d2; }
+        .uwm { background: #fff3e0; color: #f57c00; }
+        .berkley { background: #f3e5f5; color: #7b1fa2; }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
+        .info { color: #17a2b8; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th { background: #f8f9fa; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #0056b3; }
+    </style>
+</head>
+<body>
+    <h1>🏥 All Locations Sync Status</h1>
+    <p>Testing sync for all Be Well locations...</p>
+    
+    <div>
+        <button onclick="testAllLocations()">Run All Tests</button>
+        <button onclick="clearTestData()">Clear Test Data</button>
+    </div>
+    
+    <div id="results"></div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        const locations = ['Birmingham', 'UWM', 'Berkley'];
+        const results = document.getElementById('results');
+        
+        async function testLocation(location) {
+            const div = document.createElement('div');
+            div.className = 'location-test';
+            div.innerHTML = `<div class="location-header ${location.toLowerCase()}">${location} Location Test</div>`;
+            
+            // Test 1: Check localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today)
+            );
+            const locationCheckins = todayCheckins.filter(c => c.location === location);
+            
+            div.innerHTML += `
+                <p><strong>LocalStorage Test:</strong></p>
+                <p>Total check-ins today: ${todayCheckins.length}</p>
+                <p class="${locationCheckins.length > 0 ? 'success' : 'error'}">
+                    ${location} check-ins: ${locationCheckins.length}
+                </p>
+            `;
+            
+            // Show location variations
+            const variations = todayCheckins.filter(c => 
+                c.location && c.location.toLowerCase() === location.toLowerCase()
+            );
+            if (variations.length > locationCheckins.length) {
+                const wrongCase = variations.filter(c => c.location !== location);
+                div.innerHTML += `<p class="error">⚠️ Found ${wrongCase.length} check-ins with wrong case: ${[...new Set(wrongCase.map(c => c.location))].join(', ')}</p>`;
+            }
+            
+            // Test 2: Check Supabase
+            div.innerHTML += `<p><strong>Supabase Cloud Test:</strong></p>`;
+            try {
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=${encodeURIComponent(location)}`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    div.innerHTML += `<p class="${data.checkins.length > 0 ? 'success' : 'info'}">
+                        Cloud check-ins: ${data.checkins.length}
+                    </p>`;
+                } else {
+                    div.innerHTML += `<p class="error">Cloud error: ${data.error}</p>`;
+                }
+            } catch (error) {
+                div.innerHTML += `<p class="error">Failed to reach cloud: ${error.message}</p>`;
+            }
+            
+            // Test 3: Create test check-in
+            const testId = `test-${location}-${Date.now()}`;
+            const testCheckin = {
+                id: testId,
+                name: `Test ${location} Patient`,
+                patient_name: `Test ${location} Patient`,
+                location: location,
+                dateIn: today,
+                date_in: today,
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                check_in_time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                status: 'waiting',
+                services: ['Test Service'],
+                timestamp: new Date().toISOString()
+            };
+            
+            // Save to localStorage
+            const updatedCheckins = [...allCheckins, testCheckin];
+            localStorage.setItem('allCheckins', JSON.stringify(updatedCheckins));
+            
+            // Try to sync to cloud
+            try {
+                const syncResponse = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(testCheckin)
+                });
+                const syncResult = await syncResponse.json();
+                
+                div.innerHTML += `<p><strong>Sync Test:</strong></p>`;
+                div.innerHTML += `<p class="${syncResult.success ? 'success' : 'error'}">
+                    Test check-in sync: ${syncResult.success ? '✅ Success' : '❌ Failed - ' + syncResult.error}
+                </p>`;
+            } catch (error) {
+                div.innerHTML += `<p class="error">Sync test failed: ${error.message}</p>`;
+            }
+            
+            results.appendChild(div);
+        }
+        
+        async function testAllLocations() {
+            results.innerHTML = '';
+            results.innerHTML = `<p class="info">Running tests for all locations...</p>`;
+            
+            for (const location of locations) {
+                await testLocation(location);
+            }
+            
+            // Summary
+            const summary = document.createElement('div');
+            summary.className = 'location-test';
+            summary.innerHTML = '<div class="location-header">Summary</div>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const allLocations = [...new Set(allCheckins.map(c => c.location))];
+            
+            summary.innerHTML += `
+                <p><strong>All locations in localStorage:</strong> ${allLocations.join(', ') || 'None'}</p>
+                <p><strong>Today's date:</strong> ${today}</p>
+                <p><strong>Total check-ins:</strong> ${allCheckins.length}</p>
+            `;
+            
+            results.appendChild(summary);
+        }
+        
+        function clearTestData() {
+            if (!confirm('Clear all test check-ins?')) return;
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const filtered = allCheckins.filter(c => !c.name?.startsWith('Test '));
+            localStorage.setItem('allCheckins', JSON.stringify(filtered));
+            
+            alert(`Removed ${allCheckins.length - filtered.length} test check-ins`);
+            testAllLocations();
+        }
+        
+        // Auto-run on load
+        window.onload = testAllLocations;
+    </script>
+</body>
+</html>

@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Balance Debugger</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        h2 { 
+            color: #3E5B3D; 
+            border-bottom: 2px solid #3E5B3D;
+            padding-bottom: 10px;
+        }
+        .status { 
+            padding: 10px; 
+            margin: 10px 0; 
+            border-radius: 4px; 
+        }
+        .success { 
+            background: #d4edda; 
+            color: #155724; 
+            border: 1px solid #c3e6cb;
+        }
+        .error { 
+            background: #f8d7da; 
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeeba;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover { background: #2c4a2c; }
+        .code {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            overflow-x: auto;
+            border: 1px solid #dee2e6;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            padding: 8px;
+            text-align: left;
+            border: 1px solid #ddd;
+        }
+        th { background: #f8f9fa; }
+        .fix-button {
+            background: #28a745;
+        }
+        .fix-button:hover {
+            background: #218838;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Dashboard Balance Diagnostic Tool</h1>
+    
+    <div class="section">
+        <h2>1. Database Connection Check</h2>
+        <div id="connectionStatus"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. Table Structure Check</h2>
+        <div id="tableCheck"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Balance Data Check</h2>
+        <div id="balanceData"></div>
+    </div>
+
+    <div class="section">
+        <h2>4. Dashboard Widget Check</h2>
+        <div id="widgetCheck"></div>
+    </div>
+
+    <div class="section">
+        <h2>5. Quick Fix Actions</h2>
+        <div id="fixActions"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function checkConnection() {
+            const statusDiv = document.getElementById('connectionStatus');
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('count')
+                    .limit(1);
+                
+                if (error) throw error;
+                
+                statusDiv.innerHTML = '<div class="status success">✅ Database connection successful</div>';
+                return true;
+            } catch (error) {
+                statusDiv.innerHTML = `<div class="status error">❌ Database connection failed: ${error.message}</div>`;
+                return false;
+            }
+        }
+
+        async function checkTables() {
+            const checkDiv = document.getElementById('tableCheck');
+            let html = '<h3>Checking required tables and columns:</h3>';
+            
+            const checks = [
+                { table: 'appointments', column: 'balance_due' },
+                { table: 'appointments', column: 'payment_status' },
+                { table: 'appointments', column: 'payment_amount' },
+                { table: 'appointments', column: 'payment_method' },
+                { table: 'master_patients', column: null },
+                { table: 'activity_logs', column: null },
+                { table: 'patient_check_ins', column: null }
+            ];
+            
+            for (const check of checks) {
+                try {
+                    if (check.column) {
+                        // Check for specific column
+                        const { data, error } = await supabase
+                            .from(check.table)
+                            .select(check.column)
+                            .limit(1);
+                        
+                        if (error && error.message.includes('column')) {
+                            html += `<div class="status error">❌ Table ${check.table} missing column: ${check.column}</div>`;
+                        } else {
+                            html += `<div class="status success">✅ Table ${check.table} has column: ${check.column}</div>`;
+                        }
+                    } else {
+                        // Check if table exists
+                        const { data, error } = await supabase
+                            .from(check.table)
+                            .select('*')
+                            .limit(1);
+                        
+                        if (error && error.code === '42P01') {
+                            html += `<div class="status error">❌ Table ${check.table} does not exist</div>`;
+                        } else {
+                            html += `<div class="status success">✅ Table ${check.table} exists</div>`;
+                        }
+                    }
+                } catch (error) {
+                    html += `<div class="status error">❌ Error checking ${check.table}: ${error.message}</div>`;
+                }
+            }
+            
+            checkDiv.innerHTML = html;
+        }
+
+        async function checkBalanceData() {
+            const dataDiv = document.getElementById('balanceData');
+            let html = '<h3>Checking balance data:</h3>';
+            
+            try {
+                // Check appointments with balance_due
+                const { data: appointments, error: appError } = await supabase
+                    .from('appointments')
+                    .select('id, patient_id, balance_due, payment_status')
+                    .gt('balance_due', 0)
+                    .limit(5);
+                
+                if (appError && appError.message.includes('column')) {
+                    html += `<div class="status error">❌ Cannot query balance_due - column missing!</div>`;
+                    html += `<div class="status warning">⚠️ Run the SQL fix script to add the column</div>`;
+                } else if (appointments && appointments.length > 0) {
+                    html += `<div class="status success">✅ Found ${appointments.length} appointments with balances</div>`;
+                    html += '<table><tr><th>ID</th><th>Patient ID</th><th>Balance</th><th>Status</th></tr>';
+                    appointments.forEach(apt => {
+                        html += `<tr><td>${apt.id}</td><td>${apt.patient_id}</td><td>$${apt.balance_due || 0}</td><td>${apt.payment_status || 'N/A'}</td></tr>`;
+                    });
+                    html += '</table>';
+                } else {
+                    html += `<div class="status warning">⚠️ No appointments found with balance_due > 0</div>`;
+                    html += `<div class="status info">ℹ️ This might be why the dashboard shows no balances</div>`;
+                }
+            } catch (error) {
+                html += `<div class="status error">❌ Error checking balance data: ${error.message}</div>`;
+            }
+            
+            dataDiv.innerHTML = html;
+        }
+
+        async function checkDashboardWidget() {
+            const widgetDiv = document.getElementById('widgetCheck');
+            let html = '<h3>Testing dashboard balance widget logic:</h3>';
+            
+            try {
+                // Simulate the dashboard's balance fetch
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('patient_id, balance_due')
+                    .gt('balance_due', 0);
+                
+                if (error) {
+                    html += `<div class="status error">❌ Dashboard query failed: ${error.message}</div>`;
+                } else {
+                    const patientBalances = {};
+                    let totalBalance = 0;
+                    
+                    if (appointments) {
+                        appointments.forEach(apt => {
+                            const balance = parseFloat(apt.balance_due) || 0;
+                            if (!patientBalances[apt.patient_id]) {
+                                patientBalances[apt.patient_id] = 0;
+                            }
+                            patientBalances[apt.patient_id] += balance;
+                            totalBalance += balance;
+                        });
+                    }
+                    
+                    const patientCount = Object.keys(patientBalances).length;
+                    
+                    html += `<div class="status info">ℹ️ Dashboard would show:</div>`;
+                    html += `<div class="status success">• Patients with Balance: ${patientCount}</div>`;
+                    html += `<div class="status success">• Total Outstanding: $${totalBalance.toFixed(2)}</div>`;
+                    
+                    if (patientCount === 0) {
+                        html += `<div class="status warning">⚠️ No patients have outstanding balances in the database</div>`;
+                    }
+                }
+            } catch (error) {
+                html += `<div class="status error">❌ Widget test failed: ${error.message}</div>`;
+            }
+            
+            widgetDiv.innerHTML = html;
+        }
+
+        function showFixActions() {
+            const fixDiv = document.getElementById('fixActions');
+            let html = `
+                <h3>Available Fixes:</h3>
+                
+                <div class="status info">
+                    <strong>Step 1: Run SQL Fix Script</strong><br>
+                    The balance_due column is missing from the appointments table. You need to run the SQL script.
+                </div>
+                
+                <div class="code">
+                    <strong>Option A: Quick Fix (copy this to Supabase SQL Editor)</strong><br><br>
+                    -- Add balance_due column to appointments table<br>
+                    ALTER TABLE appointments <br>
+                    ADD COLUMN IF NOT EXISTS balance_due DECIMAL(10,2) DEFAULT 0;<br><br>
+                    
+                    -- Add test balance data<br>
+                    UPDATE appointments <br>
+                    SET balance_due = 150.00 <br>
+                    WHERE patient_id IN (SELECT id FROM master_patients LIMIT 5);<br><br>
+                    
+                    -- Verify it worked<br>
+                    SELECT COUNT(*) as appointments_with_balance <br>
+                    FROM appointments <br>
+                    WHERE balance_due > 0;
+                </div>
+                
+                <div class="status info">
+                    <strong>Option B: Complete Fix (recommended)</strong><br>
+                    Run the complete SQL script at: <code>/sql/fix-unified-dashboard-complete.sql</code>
+                </div>
+                
+                <button class="fix-button" onclick="testAddSampleBalances()">
+                    Add Sample Balance Data
+                </button>
+                
+                <button onclick="window.open('/staff/unified-dashboard-v2.html', '_blank')">
+                    Open Dashboard
+                </button>
+                
+                <button onclick="runAllChecks()">
+                    Re-run All Checks
+                </button>
+                
+                <div id="fixResults"></div>
+            `;
+            
+            fixDiv.innerHTML = html;
+        }
+
+        async function testAddSampleBalances() {
+            const resultsDiv = document.getElementById('fixResults');
+            resultsDiv.innerHTML = '<div class="status info">Adding sample balance data...</div>';
+            
+            try {
+                // First check if balance_due column exists
+                const { data: testData, error: testError } = await supabase
+                    .from('appointments')
+                    .select('id, balance_due')
+                    .limit(1);
+                
+                if (testError && testError.message.includes('column')) {
+                    resultsDiv.innerHTML = `
+                        <div class="status error">
+                            ❌ Cannot add balances - balance_due column missing!<br>
+                            Please run the SQL script first.
+                        </div>
+                    `;
+                    return;
+                }
+                
+                // Get some appointments to update
+                const { data: appointments, error: fetchError } = await supabase
+                    .from('appointments')
+                    .select('id')
+                    .limit(5);
+                
+                if (fetchError) throw fetchError;
+                
+                if (!appointments || appointments.length === 0) {
+                    resultsDiv.innerHTML = '<div class="status warning">⚠️ No appointments found to update</div>';
+                    return;
+                }
+                
+                // Update with sample balances
+                let updated = 0;
+                for (const apt of appointments) {
+                    const balance = Math.floor(Math.random() * 300) + 50; // Random balance between $50-$350
+                    const { error: updateError } = await supabase
+                        .from('appointments')
+                        .update({ 
+                            balance_due: balance,
+                            payment_status: 'pending'
+                        })
+                        .eq('id', apt.id);
+                    
+                    if (!updateError) updated++;
+                }
+                
+                resultsDiv.innerHTML = `
+                    <div class="status success">
+                        ✅ Successfully added balance data to ${updated} appointments<br>
+                        Now refresh the dashboard to see the balances!
+                    </div>
+                `;
+                
+                // Re-run balance check
+                await checkBalanceData();
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="status error">❌ Error adding sample data: ${error.message}</div>`;
+            }
+        }
+
+        async function runAllChecks() {
+            await checkConnection();
+            await checkTables();
+            await checkBalanceData();
+            await checkDashboardWidget();
+            showFixActions();
+        }
+
+        // Run all checks on load
+        runAllChecks();
+    </script>
+</body>
+</html>

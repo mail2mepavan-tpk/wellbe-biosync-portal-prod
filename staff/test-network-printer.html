@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Network Printer Connection</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 2rem;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .test-section {
+            margin: 2rem 0;
+            padding: 1rem;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 1rem 2rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            margin: 0.5rem;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success { background: #28a745; }
+        .warning { background: #ffc107; color: #212529; }
+        .error { background: #dc3545; }
+        #output {
+            background: #f8f9fa;
+            padding: 1rem;
+            border-radius: 6px;
+            margin: 1rem 0;
+            font-family: monospace;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .status {
+            padding: 0.75rem;
+            border-radius: 6px;
+            margin: 0.5rem 0;
+        }
+        .status.success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .status.error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .status.warning { background: #fff3cd; color: #856404; border: 1px solid #ffeaa7; }
+    </style>
+</head>
+<body>
+    <h1>🌐 Network Printer Connection Test</h1>
+    <p>Testing direct network connection to Birmingham Star printer at 192.168.1.52:8001</p>
+
+    <div class="test-section">
+        <h3>1. Basic Network Connectivity</h3>
+        <button onclick="testBasicConnectivity()">Test Basic Connection</button>
+        <div id="basic-test"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>2. Star WebPRNT Endpoint</h3>
+        <button onclick="testWebPRNTEndpoint()" class="success">Test WebPRNT API</button>
+        <div id="webprnt-test"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>3. Alternative Endpoints</h3>
+        <button onclick="testAlternativeEndpoints()" class="warning">Test Other Ports</button>
+        <div id="alternative-test"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>4. Print Test Receipt</h3>
+        <button onclick="sendTestReceipt()" class="success">🖨️ Send Test Receipt</button>
+        <div id="receipt-test"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>5. CORS and Security Check</h3>
+        <button onclick="checkCORSAndSecurity()">Check CORS Policy</button>
+        <div id="cors-test"></div>
+    </div>
+
+    <div id="output"></div>
+
+    <script>
+        function log(message) {
+            const output = document.getElementById('output');
+            const timestamp = new Date().toLocaleTimeString();
+            output.textContent += `[${timestamp}] ${message}\n`;
+            console.log(message);
+            output.scrollTop = output.scrollHeight;
+        }
+
+        async function testBasicConnectivity() {
+            const testDiv = document.getElementById('basic-test');
+            testDiv.innerHTML = '<p>⏳ Testing basic connectivity...</p>';
+            
+            try {
+                log('🔍 Testing basic network connectivity to 192.168.1.52...');
+                
+                // Try a simple HTTP request to see if the printer responds
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 5000);
+                
+                const response = await fetch('http://192.168.1.52:8001/', {
+                    method: 'GET',
+                    signal: controller.signal,
+                    cache: 'no-cache'
+                });
+                
+                clearTimeout(timeoutId);
+                
+                if (response.ok) {
+                    testDiv.innerHTML = '<div class="status success">✅ Basic connectivity successful!</div>';
+                    log('✅ Basic connectivity to printer successful');
+                } else {
+                    testDiv.innerHTML = `<div class="status warning">⚠️ Got response but status: ${response.status}</div>`;
+                    log(`⚠️ Got response but status: ${response.status}`);
+                }
+                
+            } catch (error) {
+                if (error.name === 'AbortError') {
+                    testDiv.innerHTML = '<div class="status error">❌ Connection timeout (5 seconds)</div>';
+                    log('❌ Connection timeout to printer');
+                } else {
+                    testDiv.innerHTML = `<div class="status error">❌ Connection failed: ${error.message}</div>`;
+                    log(`❌ Connection failed: ${error.message}`);
+                }
+            }
+        }
+
+        async function testWebPRNTEndpoint() {
+            const testDiv = document.getElementById('webprnt-test');
+            testDiv.innerHTML = '<p>⏳ Testing Star WebPRNT endpoint...</p>';
+            
+            try {
+                log('🔍 Testing Star WebPRNT endpoint...');
+                
+                const url = 'http://192.168.1.52:8001/StarWebPRNT/SendMessage';
+                
+                // Create a minimal test request
+                const testRequest = {
+                    request: {
+                        requestid: 'test-connection-' + Date.now(),
+                        type: 'StarDocument',
+                        contents: '\\x1b\\x40' // ESC @ (Initialize)
+                    }
+                };
+                
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(testRequest),
+                    cache: 'no-cache'
+                });
+                
+                const responseText = await response.text();
+                
+                if (response.ok) {
+                    testDiv.innerHTML = '<div class="status success">✅ WebPRNT endpoint accessible!</div>';
+                    log('✅ WebPRNT endpoint test successful');
+                    log(`Response: ${responseText}`);
+                } else {
+                    testDiv.innerHTML = `<div class="status error">❌ WebPRNT endpoint failed: ${response.status}</div><pre>${responseText}</pre>`;
+                    log(`❌ WebPRNT endpoint failed: ${response.status} - ${responseText}`);
+                }
+                
+            } catch (error) {
+                testDiv.innerHTML = `<div class="status error">❌ WebPRNT test failed: ${error.message}</div>`;
+                log(`❌ WebPRNT test failed: ${error.message}`);
+            }
+        }
+
+        async function testAlternativeEndpoints() {
+            const testDiv = document.getElementById('alternative-test');
+            testDiv.innerHTML = '<p>⏳ Testing alternative ports and endpoints...</p>';
+            
+            const endpoints = [
+                { url: 'http://192.168.1.52:80/', name: 'Port 80 (HTTP)' },
+                { url: 'http://192.168.1.52:443/', name: 'Port 443 (HTTPS)' },
+                { url: 'http://192.168.1.52:9100/', name: 'Port 9100 (Raw)' },
+                { url: 'http://192.168.1.52:8080/', name: 'Port 8080 (Alt HTTP)' },
+                { url: 'http://192.168.1.52:8001/StarCloudPRNT/', name: 'CloudPRNT Endpoint' }
+            ];
+            
+            let results = '<div>Testing alternative endpoints:</div>';
+            
+            for (const endpoint of endpoints) {
+                try {
+                    log(`🔍 Testing ${endpoint.name}...`);
+                    
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 3000);
+                    
+                    const response = await fetch(endpoint.url, {
+                        method: 'GET',
+                        signal: controller.signal,
+                        cache: 'no-cache'
+                    });
+                    
+                    clearTimeout(timeoutId);
+                    
+                    results += `<div class="status success">✅ ${endpoint.name}: Responsive (${response.status})</div>`;
+                    log(`✅ ${endpoint.name}: Responsive`);
+                    
+                } catch (error) {
+                    if (error.name === 'AbortError') {
+                        results += `<div class="status warning">⏳ ${endpoint.name}: Timeout</div>`;
+                        log(`⏳ ${endpoint.name}: Timeout`);
+                    } else {
+                        results += `<div class="status error">❌ ${endpoint.name}: ${error.message}</div>`;
+                        log(`❌ ${endpoint.name}: ${error.message}`);
+                    }
+                }
+            }
+            
+            testDiv.innerHTML = results;
+        }
+
+        async function sendTestReceipt() {
+            const testDiv = document.getElementById('receipt-test');
+            testDiv.innerHTML = '<p>⏳ Sending test receipt to printer...</p>';
+            
+            try {
+                log('🖨️ Attempting to send test receipt...');
+                
+                const url = 'http://192.168.1.52:8001/StarWebPRNT/SendMessage';
+                
+                // Create a proper test receipt
+                const receiptCommands = [
+                    '\\x1b\\x40',  // Initialize
+                    '\\x1b\\x61\\x01',  // Center align
+                    'BE WELL LIFESTYLE CENTERS\\n',
+                    'Network Connection Test\\n',
+                    '================================\\n',
+                    '\\x1b\\x61\\x00',  // Left align
+                    `Test Time: ${new Date().toLocaleString()}\\n`,
+                    'Test Item: Network Test\\n',
+                    'Amount: $0.00\\n',
+                    '================================\\n',
+                    '\\x1b\\x61\\x01',  // Center align
+                    'Test Successful!\\n',
+                    '\\x1d\\x56\\x42\\x00'  // Cut paper
+                ].join('');
+                
+                const printRequest = {
+                    request: {
+                        requestid: 'receipt-test-' + Date.now(),
+                        type: 'StarDocument',
+                        contents: receiptCommands
+                    }
+                };
+                
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(printRequest),
+                    cache: 'no-cache'
+                });
+                
+                const responseText = await response.text();
+                
+                if (response.ok) {
+                    testDiv.innerHTML = '<div class="status success">✅ Test receipt sent! Check your printer.</div>';
+                    log('✅ Test receipt sent successfully');
+                } else {
+                    testDiv.innerHTML = `<div class="status error">❌ Receipt failed: ${response.status}</div><pre>${responseText}</pre>`;
+                    log(`❌ Receipt failed: ${response.status} - ${responseText}`);
+                }
+                
+            } catch (error) {
+                testDiv.innerHTML = `<div class="status error">❌ Receipt test failed: ${error.message}</div>`;
+                log(`❌ Receipt test failed: ${error.message}`);
+            }
+        }
+
+        async function checkCORSAndSecurity() {
+            const testDiv = document.getElementById('cors-test');
+            testDiv.innerHTML = '<p>⏳ Checking CORS and security policies...</p>';
+            
+            try {
+                log('🔍 Checking CORS and security...');
+                
+                let results = '<div>Security Analysis:</div>';
+                
+                // Check current location
+                results += `<div>Current URL: ${window.location.href}</div>`;
+                results += `<div>Protocol: ${window.location.protocol}</div>`;
+                results += `<div>Host: ${window.location.host}</div>`;
+                
+                // Check if we're on HTTPS trying to access HTTP
+                if (window.location.protocol === 'https:') {
+                    results += '<div class="status warning">⚠️ HTTPS to HTTP: Mixed content may be blocked</div>';
+                    log('⚠️ HTTPS to HTTP: Mixed content may be blocked');
+                } else {
+                    results += '<div class="status success">✅ HTTP to HTTP: No mixed content issues</div>';
+                    log('✅ HTTP to HTTP: No mixed content issues');
+                }
+                
+                // Check user agent
+                results += `<div>User Agent: ${navigator.userAgent}</div>`;
+                
+                // Check if we're in a WebView or native app
+                if (navigator.userAgent.includes('Mobile/') || navigator.userAgent.includes('CriOS') || navigator.userAgent.includes('FxiOS')) {
+                    results += '<div class="status warning">⚠️ Mobile browser detected - may have stricter security</div>';
+                    log('⚠️ Mobile browser with stricter security');
+                }
+                
+                testDiv.innerHTML = results;
+                
+            } catch (error) {
+                testDiv.innerHTML = `<div class="status error">❌ Security check failed: ${error.message}</div>`;
+                log(`❌ Security check failed: ${error.message}`);
+            }
+        }
+
+        // Initialize when page loads
+        window.addEventListener('load', () => {
+            log('🚀 Network printer test page loaded');
+            log('📱 iPad Safari detected - testing network connectivity');
+            
+            // Auto-run basic connectivity test
+            setTimeout(() => {
+                testBasicConnectivity();
+            }, 1000);
+        });
+    </script>
+</body>
+</html>

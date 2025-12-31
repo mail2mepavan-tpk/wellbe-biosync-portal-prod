@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Appointment Database Check</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 2rem; }
+        .appointment { 
+            border: 1px solid #ddd; 
+            margin: 1rem 0; 
+            padding: 1rem; 
+            border-radius: 5px; 
+            background: #f9f9f9;
+        }
+        .recent { background: #e8f5e8; border-color: #4CAF50; }
+        .debug { background: #f0f0f0; font-family: monospace; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <h1>Appointment Database Diagnostic</h1>
+    <button onclick="checkAppointments()">Load All Appointments</button>
+    <button onclick="checkRecentAppointments()">Load Today's Appointments</button>
+    
+    <div id="results"></div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        async function checkAppointments() {
+            document.getElementById('results').innerHTML = '<p>Loading all appointments...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                if (error) throw error;
+
+                const results = document.getElementById('results');
+                results.innerHTML = `
+                    <h2>Found ${data.length} appointments</h2>
+                    <div class="debug">Raw data: ${JSON.stringify(data, null, 2)}</div>
+                `;
+
+                data.forEach((apt, index) => {
+                    const isRecent = new Date(apt.created_at) > new Date(Date.now() - 24 * 60 * 60 * 1000);
+                    const div = document.createElement('div');
+                    div.className = `appointment ${isRecent ? 'recent' : ''}`;
+                    div.innerHTML = `
+                        <h3>${isRecent ? '🔥 ' : ''}Appointment #${index + 1} ${isRecent ? '(Recent!)' : ''}</h3>
+                        <strong>Created:</strong> ${apt.created_at}<br>
+                        <strong>Status:</strong> ${apt.status}<br>
+                        <strong>Name:</strong> ${apt.first_name || 'N/A'} ${apt.last_name || 'N/A'}<br>
+                        <strong>Email:</strong> ${apt.email || 'N/A'}<br>
+                        <strong>Service:</strong> ${apt.service_name || apt.service || 'N/A'}<br>
+                        <strong>Date:</strong> ${apt.appointment_date || apt.start_time || 'N/A'}<br>
+                        <strong>Time:</strong> ${apt.appointment_time || 'N/A'}<br>
+                        <strong>Location:</strong> ${apt.location || 'N/A'}<br>
+                        <strong>ID:</strong> ${apt.id}<br>
+                        <details>
+                            <summary>Full Data</summary>
+                            <pre class="debug">${JSON.stringify(apt, null, 2)}</pre>
+                        </details>
+                    `;
+                    results.appendChild(div);
+                });
+
+            } catch (error) {
+                document.getElementById('results').innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+                console.error('Error:', error);
+            }
+        }
+
+        async function checkRecentAppointments() {
+            document.getElementById('results').innerHTML = '<p>Loading today\'s appointments...</p>';
+            
+            try {
+                const today = new Date().toISOString().split('T')[0];
+                
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .gte('created_at', today + 'T00:00:00.000Z')
+                    .order('created_at', { ascending: false });
+
+                if (error) throw error;
+
+                const results = document.getElementById('results');
+                results.innerHTML = `<h2>Found ${data.length} appointments created today</h2>`;
+
+                if (data.length === 0) {
+                    results.innerHTML += '<p>No appointments created today. This might explain why your booking isn\'t showing up!</p>';
+                } else {
+                    data.forEach((apt, index) => {
+                        const div = document.createElement('div');
+                        div.className = 'appointment recent';
+                        div.innerHTML = `
+                            <h3>🔥 Today's Appointment #${index + 1}</h3>
+                            <strong>Created:</strong> ${apt.created_at}<br>
+                            <strong>Status:</strong> ${apt.status}<br>
+                            <strong>Name:</strong> ${apt.first_name || 'N/A'} ${apt.last_name || 'N/A'}<br>
+                            <strong>Email:</strong> ${apt.email || 'N/A'}<br>
+                            <strong>Service:</strong> ${apt.service_name || apt.service || 'N/A'}<br>
+                            <strong>Date:</strong> ${apt.appointment_date || apt.start_time || 'N/A'}<br>
+                            <strong>Time:</strong> ${apt.appointment_time || 'N/A'}<br>
+                            <strong>Location:</strong> ${apt.location || 'N/A'}<br>
+                            <details>
+                                <summary>Full Data</summary>
+                                <pre class="debug">${JSON.stringify(apt, null, 2)}</pre>
+                            </details>
+                        `;
+                        results.appendChild(div);
+                    });
+                }
+
+            } catch (error) {
+                document.getElementById('results').innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+                console.error('Error:', error);
+            }
+        }
+    </script>
+</body>
+</html>

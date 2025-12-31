@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Sync Failure - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .critical {
+            background: #f8d7da;
+            border: 3px solid #dc3545;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            color: #721c24;
+        }
+        .warning {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+        .success {
+            background: #d4edda;
+            border: 2px solid #28a745;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            color: #155724;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .test-result {
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+        }
+        .test-pass {
+            background: #d4edda;
+            color: #155724;
+        }
+        .test-fail {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 11px;
+        }
+        .fix-btn {
+            background: #28a745;
+            font-size: 18px;
+            padding: 15px 30px;
+        }
+        .fix-btn:hover {
+            background: #218838;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Diagnose Sync Failure</h1>
+        
+        <div class="critical">
+            <h2>Current Problem:</h2>
+            <p>✗ Your computer: 24 patients</p>
+            <p>✗ Gabby's computer: 6 patients</p>
+            <p>✗ Changes on one computer don't appear on the other</p>
+            <p>✗ Check-ins show "locally" instead of syncing</p>
+        </div>
+        
+        <button onclick="runDiagnostics()">🏥 Run Full Diagnostics</button>
+        <button onclick="testSupabase()">🔌 Test Database Connection</button>
+        <button onclick="testNetlifyFunction()">⚡ Test Netlify Function</button>
+        
+        <div id="diagnostics"></div>
+        
+        <div id="solution" style="display: none;">
+            <div class="warning">
+                <h2>📋 Temporary Solution Until Sync is Fixed:</h2>
+                <p>Since cloud sync is broken, here's what to do:</p>
+                <ol>
+                    <li><strong>Pick ONE computer to be the "master"</strong> (probably Gabby's since it has correct data)</li>
+                    <li><strong>Use ONLY that computer</strong> for check-ins today</li>
+                    <li><strong>Export data</strong> from the master computer at end of day</li>
+                    <li><strong>Import data</strong> to other computers if needed</li>
+                </ol>
+                <button class="fix-btn" onclick="showExportImport()">📤 Show Export/Import Tools</button>
+            </div>
+        </div>
+        
+        <div id="exportImport" style="display: none;"></div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        async function runDiagnostics() {
+            const diagDiv = document.getElementById('diagnostics');
+            diagDiv.innerHTML = '<h2>Running Diagnostics...</h2>';
+            
+            const tests = [];
+            
+            // Test 1: Check localStorage
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const today = new Date().toISOString().split('T')[0];
+                const todayCount = allCheckins.filter(c => (c.dateIn || c.date_in) === today).length;
+                
+                tests.push({
+                    name: 'LocalStorage Check',
+                    passed: true,
+                    details: `Total: ${allCheckins.length} patients, Today: ${todayCount} patients`
+                });
+            } catch (e) {
+                tests.push({
+                    name: 'LocalStorage Check',
+                    passed: false,
+                    details: `Error: ${e.message}`
+                });
+            }
+            
+            // Test 2: Check Supabase credentials
+            try {
+                const supabaseUrl = localStorage.getItem('supabaseUrl') || 'https://nfhzycgfbdlgqvfkbquz.supabase.co';
+                const supabaseKey = localStorage.getItem('supabaseAnonKey') || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5maHp5Y2dmYmRsZ3F2ZmticXV6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjE0MTMzNTAsImV4cCI6MjAzNjk4OTM1MH0.J-w1YPX6vCkpNQ1UKVVaVkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+                
+                tests.push({
+                    name: 'Supabase Credentials',
+                    passed: true,
+                    details: `URL: ${supabaseUrl.substring(0, 30)}...`
+                });
+            } catch (e) {
+                tests.push({
+                    name: 'Supabase Credentials',
+                    passed: false,
+                    details: 'Missing credentials'
+                });
+            }
+            
+            // Test 3: Check cloud sync settings
+            const cloudSyncDisabled = localStorage.getItem('DISABLE_CLOUD_SYNC') === 'true';
+            tests.push({
+                name: 'Cloud Sync Setting',
+                passed: !cloudSyncDisabled,
+                details: cloudSyncDisabled ? 'Cloud sync is DISABLED!' : 'Cloud sync is enabled'
+            });
+            
+            // Test 4: Check for sync blockers
+            const deletedToday = JSON.parse(localStorage.getItem('deletedToday') || '[]');
+            const archives = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith('archive_')) {
+                    archives.push(key);
+                }
+            }
+            
+            tests.push({
+                name: 'Sync Blockers',
+                passed: deletedToday.length < 50 && archives.length < 10,
+                details: `Deleted patients: ${deletedToday.length}, Archives: ${archives.length}`
+            });
+            
+            // Display results
+            let html = '<h2>Diagnostic Results:</h2>';
+            tests.forEach(test => {
+                html += `<div class="test-result ${test.passed ? 'test-pass' : 'test-fail'}">
+                    ${test.passed ? '✅' : '❌'} <strong>${test.name}:</strong> ${test.details}
+                </div>`;
+            });
+            
+            diagDiv.innerHTML = html;
+            
+            // Show solution
+            document.getElementById('solution').style.display = 'block';
+        }
+        
+        async function testSupabase() {
+            const diagDiv = document.getElementById('diagnostics');
+            diagDiv.innerHTML = '<h2>Testing Direct Database Connection...</h2>';
+            
+            try {
+                const supabaseUrl = 'https://nfhzycgfbdlgqvfkbquz.supabase.co';
+                const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5maHp5Y2dmYmRsZ3F2ZmticXV6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjE0MTMzNTAsImV4cCI6MjAzNjk4OTM1MH0.J-w1YPX6vCkpNQ1UKVVaVkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+                
+                const { createClient } = supabase;
+                const supabaseClient = createClient(supabaseUrl, supabaseKey);
+                
+                // Try to count records
+                const { count, error } = await supabaseClient
+                    .from('patient_checkins')
+                    .select('*', { count: 'exact', head: true })
+                    .eq('date_in', new Date().toISOString().split('T')[0]);
+                
+                if (error) throw error;
+                
+                diagDiv.innerHTML = `<div class="test-result test-pass">
+                    ✅ Database connection successful! Today's records in cloud: ${count || 0}
+                </div>`;
+                
+            } catch (error) {
+                diagDiv.innerHTML = `<div class="test-result test-fail">
+                    ❌ Database connection failed: ${error.message}
+                    <pre>${JSON.stringify(error, null, 2)}</pre>
+                </div>`;
+            }
+        }
+        
+        async function testNetlifyFunction() {
+            const diagDiv = document.getElementById('diagnostics');
+            diagDiv.innerHTML = '<h2>Testing Netlify Function...</h2>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase?test=true');
+                const data = await response.json();
+                
+                if (response.ok) {
+                    diagDiv.innerHTML = `<div class="test-result test-pass">
+                        ✅ Netlify function responding: ${JSON.stringify(data)}
+                    </div>`;
+                } else {
+                    diagDiv.innerHTML = `<div class="test-result test-fail">
+                        ❌ Netlify function error: Status ${response.status}
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    </div>`;
+                }
+            } catch (error) {
+                diagDiv.innerHTML = `<div class="test-result test-fail">
+                    ❌ Cannot reach Netlify function: ${error.message}
+                    <p>This might be a CORS issue or the function might not be deployed.</p>
+                </div>`;
+            }
+        }
+        
+        function showExportImport() {
+            const div = document.getElementById('exportImport');
+            div.style.display = 'block';
+            div.innerHTML = `
+                <div class="success">
+                    <h3>📤 Export/Import Tools:</h3>
+                    
+                    <h4>On the Master Computer (Gabby's):</h4>
+                    <button onclick="exportData()">💾 Export Today's Data</button>
+                    
+                    <h4>On Other Computers:</h4>
+                    <p>1. Get the exported file from master computer</p>
+                    <p>2. Use this import box:</p>
+                    <textarea id="importBox" rows="10" style="width: 100%;" placeholder="Paste the exported data here..."></textarea>
+                    <button onclick="importData()">📥 Import Data</button>
+                </div>
+            `;
+        }
+        
+        function exportData() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toISOString().split('T')[0];
+            const todayCheckins = allCheckins.filter(c => (c.dateIn || c.date_in) === today);
+            
+            const exportObj = {
+                exportDate: today,
+                exportTime: new Date().toISOString(),
+                location: localStorage.getItem('dashboardLocation'),
+                checkins: todayCheckins
+            };
+            
+            // Create download
+            const blob = new Blob([JSON.stringify(exportObj, null, 2)], {type: 'application/json'});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `bewell-export-${today}.json`;
+            a.click();
+            
+            // Also copy to clipboard
+            navigator.clipboard.writeText(JSON.stringify(exportObj));
+            alert('Data exported and copied to clipboard!');
+        }
+        
+        function importData() {
+            const importText = document.getElementById('importBox').value;
+            if (!importText) {
+                alert('Please paste data to import');
+                return;
+            }
+            
+            try {
+                const importObj = JSON.parse(importText);
+                localStorage.setItem('allCheckins', JSON.stringify(importObj.checkins || []));
+                alert(`Imported ${importObj.checkins.length} patients from ${importObj.exportDate}`);
+                location.reload();
+            } catch (e) {
+                alert('Invalid import data: ' + e.message);
+            }
+        }
+    </script>
+</body>
+</html>

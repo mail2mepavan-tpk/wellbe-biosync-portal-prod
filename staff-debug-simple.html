@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Staff Debug - Simple Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/config.js"></script>
+    <style>
+        body { font-family: monospace; padding: 20px; }
+        .log { margin: 5px 0; padding: 5px; border-radius: 3px; }
+        .error { background: #ffe6e6; color: red; }
+        .success { background: #e6ffe6; color: green; }
+        .info { background: #e6f3ff; color: blue; }
+        .warning { background: #fff3e0; color: orange; }
+        pre { background: #f5f5f5; padding: 10px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <h1>Staff Database Debug - Simple Test</h1>
+    <div id="logs"></div>
+    <div id="data"></div>
+
+    <script>
+        const logsDiv = document.getElementById('logs');
+        const dataDiv = document.getElementById('data');
+        
+        function log(message, type = 'info') {
+            console.log(message);
+            const div = document.createElement('div');
+            div.className = `log ${type}`;
+            div.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logsDiv.appendChild(div);
+        }
+        
+        function showJSON(title, data) {
+            const div = document.createElement('div');
+            div.innerHTML = `<h3>${title}</h3><pre>${JSON.stringify(data, null, 2)}</pre>`;
+            dataDiv.appendChild(div);
+        }
+        
+        async function testDatabase() {
+            log('Starting database test...');
+            
+            let supabaseClient;
+            
+            // Try to initialize Supabase
+            try {
+                if (typeof SUPABASE_URL !== 'undefined' && typeof SUPABASE_ANON_KEY !== 'undefined') {
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                    log('✅ Supabase client created from global constants', 'success');
+                } else if (typeof config !== 'undefined' && config.api && config.api.supabase) {
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(config.api.supabase.url, config.api.supabase.anonKey);
+                    log('✅ Supabase client created from config', 'success');
+                } else {
+                    log('❌ No Supabase configuration found', 'error');
+                    return;
+                }
+            } catch (error) {
+                log(`❌ Failed to create Supabase client: ${error.message}`, 'error');
+                return;
+            }
+            
+            // Test staff query
+            try {
+                log('🔍 Querying staff table...');
+                
+                const { data, error, count } = await supabaseClient
+                    .from('staff')
+                    .select('*', { count: 'exact' });
+                
+                if (error) {
+                    log(`❌ Staff query failed: ${error.message}`, 'error');
+                    showJSON('Error Details', error);
+                    return;
+                }
+                
+                log(`✅ Staff query successful - found ${count} records`, 'success');
+                
+                if (count === 0) {
+                    log('⚠️ No staff records found in database', 'warning');
+                    
+                    // Try to create a test record
+                    log('🔧 Attempting to create test staff member...');
+                    
+                    const testStaff = {
+                        name: 'Test Staff Member',
+                        title: 'Test Position',
+                        email: 'test@example.com',
+                        phone: '555-0123',
+                        specialization: 'Testing',
+                        assigned_services: JSON.stringify([]),
+                        created_at: new Date().toISOString(),
+                        updated_at: new Date().toISOString()
+                    };
+                    
+                    const { data: insertData, error: insertError } = await supabaseClient
+                        .from('staff')
+                        .insert([testStaff])
+                        .select();
+                    
+                    if (insertError) {
+                        log(`❌ Failed to create test staff: ${insertError.message}`, 'error');
+                        showJSON('Insert Error', insertError);
+                    } else {
+                        log('✅ Test staff member created successfully', 'success');
+                        showJSON('Created Staff Member', insertData);
+                        
+                        // Query again to verify
+                        const { data: verifyData, error: verifyError } = await supabaseClient
+                            .from('staff')
+                            .select('*');
+                        
+                        if (verifyError) {
+                            log(`❌ Verification query failed: ${verifyError.message}`, 'error');
+                        } else {
+                            log(`✅ Verification successful - now have ${verifyData.length} staff members`, 'success');
+                            showJSON('All Staff After Insert', verifyData);
+                        }
+                    }
+                } else {
+                    showJSON('Existing Staff Data', data);
+                    
+                    // Test if any have problematic data
+                    data.forEach((staff, index) => {
+                        log(`Staff ${index + 1}: ${staff.name}`, 'info');
+                        
+                        if (staff.assigned_services) {
+                            try {
+                                const parsed = JSON.parse(staff.assigned_services);
+                                log(`  ✅ assigned_services: valid JSON (${Array.isArray(parsed) ? parsed.length + ' items' : 'not array'})`, 'success');
+                            } catch (e) {
+                                log(`  ❌ assigned_services: invalid JSON - ${e.message}`, 'error');
+                            }
+                        } else {
+                            log(`  ⚠️ assigned_services: null/empty`, 'warning');
+                        }
+                    });
+                }
+                
+            } catch (error) {
+                log(`❌ Test failed with exception: ${error.message}`, 'error');
+                showJSON('Exception', error);
+            }
+        }
+        
+        // Wait for page to load and config to be available
+        document.addEventListener('DOMContentLoaded', function() {
+            setTimeout(testDatabase, 1000);
+        });
+    </script>
+</body>
+</html>

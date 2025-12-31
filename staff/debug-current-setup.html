@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Current Setup</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 2rem;
+            background: #f5f5f5;
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        .btn {
+            background: #3E5B3D;
+            color: white;
+            padding: 1rem 2rem;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 0.5rem;
+            font-size: 1rem;
+        }
+        .btn:hover { background: #2d4228; }
+        .result {
+            margin: 1rem 0;
+            padding: 1rem;
+            border-radius: 5px;
+        }
+        .info { background: #cce7ff; color: #004085; border: 1px solid #b3d7ff; }
+        .error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+        th, td { padding: 0.75rem; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background: #3E5B3D; color: white; }
+        .highlight { background: #fff3cd; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Debug Current Setup</h1>
+        <p>Let's see exactly what's in the database and what the booking system is seeing.</p>
+        
+        <button class="btn" onclick="checkEverything()">🔍 Check Everything</button>
+        
+        <div id="services-result"></div>
+        <div id="staff-result"></div>
+        <div id="filtering-result"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const { createClient } = supabase;
+        const supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function showResult(divId, message, type = 'info') {
+            const div = document.getElementById(divId);
+            div.innerHTML = `<div class="result ${type}">${message}</div>`;
+        }
+
+        async function checkEverything() {
+            await checkServices();
+            await checkStaff();
+            await testFiltering();
+        }
+
+        async function checkServices() {
+            try {
+                const { data: services, error } = await supabaseClient
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .order('name');
+                
+                if (error) throw error;
+                
+                let html = '<h3>📋 ACTIVE SERVICES:</h3>';
+                html += '<table><tr><th>Service Name</th><th>Category</th><th>Online Booking</th></tr>';
+                
+                services.forEach(service => {
+                    const highlight = service.name.toLowerCase().includes('bio') ? 'highlight' : '';
+                    html += `<tr class="${highlight}">
+                        <td><strong>"${service.name}"</strong></td>
+                        <td>${service.category || 'N/A'}</td>
+                        <td>${service.allow_online_booking ? '✅' : '❌'}</td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                html += `<p><strong>❓ QUESTION: What is the EXACT name of the BioSync service as shown above?</strong></p>`;
+                
+                showResult('services-result', html, 'info');
+                
+            } catch (error) {
+                showResult('services-result', `❌ Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkStaff() {
+            try {
+                const { data: staff, error } = await supabaseClient
+                    .from('staff_unified')
+                    .select('*')
+                    .eq('is_active', true)
+                    .eq('is_practitioner', true)
+                    .order('first_name');
+                
+                if (error) throw error;
+                
+                let html = '<h3>👥 CURRENT PRACTITIONERS:</h3>';
+                html += '<table><tr><th>Name</th><th>Specialization</th><th>Is Practitioner</th></tr>';
+                
+                staff.forEach(member => {
+                    const name = `${member.first_name || ''} ${member.last_name || ''}`.trim();
+                    const spec = member.specialization || 'None';
+                    html += `<tr>
+                        <td><strong>${name}</strong></td>
+                        <td><strong>"${spec}"</strong></td>
+                        <td>${member.is_practitioner ? '✅' : '❌'}</td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                html += `<p><strong>❓ QUESTION: Are these specializations exactly what you want?</strong></p>`;
+                
+                showResult('staff-result', html, 'info');
+                
+            } catch (error) {
+                showResult('staff-result', `❌ Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testFiltering() {
+            try {
+                const { data: staff, error } = await supabaseClient
+                    .from('staff_unified')
+                    .select('*')
+                    .eq('is_active', true)
+                    .eq('is_practitioner', true)
+                    .order('first_name');
+                
+                if (error) throw error;
+                
+                // Test the exact filtering logic from booking system
+                const serviceMapping = {
+                    'BioSync': ['BioSync'],
+                    'Chiropractic': ['Chiropractic'], 
+                    'Massage': ['Massage'],
+                    'Dry Needling': ['Chiropractic'],
+                    'Stretch': ['Massage'],
+                    'Normatec': ['Front Desk'],
+                    'Infrared Sauna': ['Front Desk']
+                };
+                
+                let html = '<h3>🧪 FILTERING TEST:</h3>';
+                
+                for (const [serviceName, allowedSpecs] of Object.entries(serviceMapping)) {
+                    const filteredStaff = staff.filter(member => {
+                        const spec = member.specialization || '';
+                        return allowedSpecs.some(allowed => 
+                            spec.toLowerCase().includes(allowed.toLowerCase())
+                        );
+                    });
+                    
+                    html += `<p><strong>${serviceName}</strong> should show: ${allowedSpecs.join(', ')}</p>`;
+                    html += `<p>Actually shows: ${filteredStaff.map(s => `${s.first_name} (${s.specialization})`).join(', ') || 'None'}</p>`;
+                    html += `<hr>`;
+                }
+                
+                showResult('filtering-result', html, 'info');
+                
+            } catch (error) {
+                showResult('filtering-result', `❌ Error: ${error.message}`, 'error');
+            }
+        }
+
+        // Auto-run on page load
+        setTimeout(checkEverything, 1000);
+    </script>
+</body>
+</html>

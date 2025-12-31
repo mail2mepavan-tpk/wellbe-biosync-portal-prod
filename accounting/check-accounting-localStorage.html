@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Accounting LocalStorage</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+            margin-bottom: 10px;
+        }
+        .key-item {
+            margin: 10px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #dee2e6;
+        }
+        .key-name {
+            font-weight: bold;
+            color: #007bff;
+            margin-bottom: 5px;
+        }
+        .data-preview {
+            color: #666;
+            font-size: 0.9em;
+            white-space: pre-wrap;
+            max-height: 200px;
+            overflow-y: auto;
+            background: white;
+            padding: 10px;
+            border-radius: 3px;
+            margin-top: 5px;
+        }
+        .btn {
+            background: #28a745;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        .btn:hover {
+            background: #218838;
+        }
+        .no-data {
+            color: #dc3545;
+            padding: 20px;
+            background: #f8d7da;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 LocalStorage Accounting Data Inspector</h1>
+        <p>This tool shows all accounting-related data in localStorage</p>
+        
+        <button class="btn" onclick="scanStorage()">Scan LocalStorage</button>
+        <button class="btn" onclick="checkToday()">Check Today's Data</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        function scanStorage() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h3>Scanning localStorage...</h3>';
+            
+            const accountingKeys = [];
+            const allKeys = Object.keys(localStorage);
+            
+            // Find all accounting-related keys
+            allKeys.forEach(key => {
+                if (key.includes('accounting') || 
+                    key.includes('export') || 
+                    key.includes('archive') ||
+                    key.includes('checkin')) {
+                    accountingKeys.push(key);
+                }
+            });
+            
+            if (accountingKeys.length === 0) {
+                resultsDiv.innerHTML = '<div class="no-data">No accounting data found in localStorage</div>';
+                return;
+            }
+            
+            let html = `<h3>Found ${accountingKeys.length} accounting-related keys:</h3>`;
+            
+            accountingKeys.sort().forEach(key => {
+                const value = localStorage.getItem(key);
+                let preview = '';
+                let patientCount = 0;
+                
+                try {
+                    const data = JSON.parse(value);
+                    if (data.checkins && Array.isArray(data.checkins)) {
+                        patientCount = data.checkins.length;
+                        // Check if any have services
+                        const hasServices = data.checkins.some(c => c.services && c.services.length > 0);
+                        preview = `Patients: ${patientCount}, Has Services: ${hasServices ? 'YES' : 'NO'}`;
+                        
+                        // Show first patient's data
+                        if (data.checkins[0]) {
+                            const first = data.checkins[0];
+                            preview += '\n\nFirst patient:\n' + JSON.stringify(first, null, 2);
+                        }
+                    } else {
+                        preview = JSON.stringify(data, null, 2).substring(0, 500) + '...';
+                    }
+                } catch (e) {
+                    preview = value.substring(0, 200) + '...';
+                }
+                
+                html += `
+                    <div class="key-item">
+                        <div class="key-name">${key}</div>
+                        <div>Size: ${(value.length / 1024).toFixed(2)} KB</div>
+                        ${patientCount > 0 ? `<div>Patients: ${patientCount}</div>` : ''}
+                        <div class="data-preview">${preview}</div>
+                        <button onclick="viewFullData('${key}')" style="margin-top: 10px; padding: 5px 10px;">View Full Data</button>
+                    </div>
+                `;
+            });
+            
+            resultsDiv.innerHTML = html;
+        }
+        
+        function checkToday() {
+            const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD format
+            const todayKey = `accounting_final_${today}`;
+            const resultsDiv = document.getElementById('results');
+            
+            const todayData = localStorage.getItem(todayKey);
+            
+            if (!todayData) {
+                resultsDiv.innerHTML = `
+                    <div class="no-data">
+                        <h3>No data for today (${today})</h3>
+                        <p>Key checked: ${todayKey}</p>
+                        <p>This means the Export Review hasn't been completed for today.</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            try {
+                const data = JSON.parse(todayData);
+                const hasServices = data.checkins && data.checkins.some(c => c.services && c.services.length > 0);
+                
+                resultsDiv.innerHTML = `
+                    <h3>Today's Data (${today})</h3>
+                    <div class="key-item">
+                        <p><strong>Patients:</strong> ${data.checkins ? data.checkins.length : 0}</p>
+                        <p><strong>Has Services Array:</strong> ${hasServices ? 'YES ✅' : 'NO ❌'}</p>
+                        <p><strong>Location:</strong> ${data.location || 'Not specified'}</p>
+                        <p><strong>Date:</strong> ${data.date || 'Not specified'}</p>
+                        
+                        <h4>Sample Patient Data:</h4>
+                        <div class="data-preview">
+                            ${JSON.stringify(data.checkins ? data.checkins[0] : {}, null, 2)}
+                        </div>
+                    </div>
+                `;
+                
+                if (!hasServices && data.checkins && data.checkins.length > 0) {
+                    resultsDiv.innerHTML += `
+                        <div style="background: #fff3cd; padding: 15px; margin: 20px 0; border-radius: 5px;">
+                            <h4>⚠️ Missing Services Data!</h4>
+                            <p>The patients don't have services arrays. They need to be re-exported from the Archive Viewer.</p>
+                            <p>Steps to fix:</p>
+                            <ol>
+                                <li>Go to Front Desk Dashboard</li>
+                                <li>Click "View Archives"</li>
+                                <li>Select today's date</li>
+                                <li>Click "Send to Accounting" again</li>
+                            </ol>
+                        </div>
+                    `;
+                }
+            } catch (e) {
+                resultsDiv.innerHTML = `<div class="no-data">Error parsing data: ${e.message}</div>`;
+            }
+        }
+        
+        function viewFullData(key) {
+            const data = localStorage.getItem(key);
+            const newWindow = window.open('', '_blank');
+            newWindow.document.write(`
+                <pre style="white-space: pre-wrap; word-wrap: break-word;">
+                    ${JSON.stringify(JSON.parse(data), null, 2)}
+                </pre>
+            `);
+        }
+        
+        // Auto-run on load
+        window.onload = function() {
+            checkToday();
+        };
+    </script>
+</body>
+</html>

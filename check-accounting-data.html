@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Accounting Data</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #28a745;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            background: #f8f9fa;
+        }
+        .data-key {
+            background: #e9ecef;
+            padding: 5px 10px;
+            margin: 5px 0;
+            border-radius: 3px;
+            font-family: monospace;
+            cursor: pointer;
+        }
+        .data-key:hover {
+            background: #dee2e6;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .status.warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+        .btn {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn:hover {
+            opacity: 0.9;
+        }
+        .btn-success {
+            background: #28a745;
+        }
+        .btn-danger {
+            background: #dc3545;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .highlight {
+            background: yellow;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Check Accounting Data - Diagnostic Tool</h1>
+        <p>This tool will help diagnose why Gabby is seeing "no information to review"</p>
+
+        <div class="section">
+            <h2>Current Date & Time</h2>
+            <div id="currentDateTime"></div>
+        </div>
+
+        <div class="section">
+            <h2>Available Accounting Data Keys</h2>
+            <div id="dataKeys"></div>
+            <button class="btn" onclick="refreshKeys()">Refresh Keys</button>
+            <button class="btn btn-success" onclick="createTestData()">Create Test Data for Today</button>
+        </div>
+
+        <div class="section">
+            <h2>Today's Data Status</h2>
+            <div id="todayStatus"></div>
+        </div>
+
+        <div class="section">
+            <h2>Data Content Preview</h2>
+            <div id="dataPreview"></div>
+        </div>
+
+        <div class="section">
+            <h2>Quick Actions</h2>
+            <button class="btn" onclick="openExportReview()">Open Export Review</button>
+            <button class="btn" onclick="openAccountingDashboard()">Open Accounting Dashboard</button>
+            <button class="btn btn-danger" onclick="clearTodayData()">Clear Today's Data</button>
+        </div>
+
+        <div class="section">
+            <h2>URL Parameters for Export Review</h2>
+            <div id="urlParams"></div>
+        </div>
+    </div>
+
+    <script>
+        // Get current date in Eastern Time
+        function getEasternDate() {
+            const now = new Date();
+            const easternTime = new Date(now.toLocaleString("en-US", {timeZone: "America/New_York"}));
+            const year = easternTime.getFullYear();
+            const month = String(easternTime.getMonth() + 1).padStart(2, '0');
+            const day = String(easternTime.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        function displayDateTime() {
+            const now = new Date();
+            const eastern = new Date(now.toLocaleString("en-US", {timeZone: "America/New_York"}));
+            const local = now.toLocaleString();
+            const easternStr = eastern.toLocaleString();
+            
+            document.getElementById('currentDateTime').innerHTML = `
+                <div class="status info">
+                    <strong>Local Time:</strong> ${local}<br>
+                    <strong>Eastern Time:</strong> ${easternStr}<br>
+                    <strong>Today's Date (Eastern):</strong> <span class="highlight">${getEasternDate()}</span>
+                </div>
+            `;
+        }
+
+        function refreshKeys() {
+            const allKeys = Object.keys(localStorage);
+            const accountingKeys = allKeys.filter(key => 
+                key.includes('accounting_export') || 
+                key.includes('accounting_final') || 
+                key.includes('accounting_archive')
+            ).sort().reverse();
+
+            const keysDiv = document.getElementById('dataKeys');
+            
+            if (accountingKeys.length === 0) {
+                keysDiv.innerHTML = '<div class="status error">No accounting data found in localStorage</div>';
+            } else {
+                keysDiv.innerHTML = '<div class="status success">Found ' + accountingKeys.length + ' accounting keys:</div>';
+                accountingKeys.forEach(key => {
+                    const keyDiv = document.createElement('div');
+                    keyDiv.className = 'data-key';
+                    keyDiv.textContent = key;
+                    keyDiv.onclick = () => previewData(key);
+                    keysDiv.appendChild(keyDiv);
+                });
+            }
+
+            // Check today's data
+            checkTodayData();
+        }
+
+        function checkTodayData() {
+            const today = getEasternDate();
+            const exportKey = `accounting_export_${today}`;
+            const finalKey = `accounting_final_${today}`;
+            const archiveKey = `accounting_archive_${today}`;
+
+            const statusDiv = document.getElementById('todayStatus');
+            let statusHTML = '';
+
+            const exportData = localStorage.getItem(exportKey);
+            const finalData = localStorage.getItem(finalKey);
+            const archiveData = localStorage.getItem(archiveKey);
+
+            if (exportData) {
+                statusHTML += `<div class="status success">✅ Export data exists for today (${exportKey})</div>`;
+                try {
+                    const data = JSON.parse(exportData);
+                    statusHTML += `<pre>Location: ${data.location_name || 'Not set'}\nPatients: ${data.checkins ? data.checkins.length : 0}</pre>`;
+                } catch (e) {
+                    statusHTML += '<div class="status error">Error parsing export data</div>';
+                }
+            } else {
+                statusHTML += `<div class="status error">❌ No export data for today (${exportKey})</div>`;
+            }
+
+            if (finalData) {
+                statusHTML += `<div class="status success">✅ Final data exists for today (${finalKey})</div>`;
+            } else {
+                statusHTML += `<div class="status warning">⚠️ No final data for today (${finalKey})</div>`;
+            }
+
+            if (archiveData) {
+                statusHTML += `<div class="status success">✅ Archive data exists for today (${archiveKey})</div>`;
+            } else {
+                statusHTML += `<div class="status warning">⚠️ No archive data for today (${archiveKey})</div>`;
+            }
+
+            statusDiv.innerHTML = statusHTML;
+        }
+
+        function previewData(key) {
+            const data = localStorage.getItem(key);
+            const previewDiv = document.getElementById('dataPreview');
+            
+            if (data) {
+                try {
+                    const parsed = JSON.parse(data);
+                    previewDiv.innerHTML = `
+                        <h3>Data from: ${key}</h3>
+                        <pre>${JSON.stringify(parsed, null, 2)}</pre>
+                    `;
+                } catch (e) {
+                    previewDiv.innerHTML = `
+                        <h3>Data from: ${key}</h3>
+                        <div class="status error">Error parsing JSON data</div>
+                        <pre>${data.substring(0, 500)}...</pre>
+                    `;
+                }
+            }
+        }
+
+        function createTestData() {
+            const today = getEasternDate();
+            const exportKey = `accounting_export_${today}`;
+            
+            const testData = {
+                date: today,
+                location_name: "Birmingham",
+                location_id: "1",
+                checkins: [
+                    {
+                        name: "Test Patient 1",
+                        phone: "(555) 123-4567",
+                        timeIn: "09:00 AM",
+                        services: [{
+                            name: "Chiropractic",
+                            practitioner: "Dr. Silvio Cozzetto",
+                            price: 150
+                        }],
+                        totalAmount: 150,
+                        paymentMethod: "Cash",
+                        newPatient: "YES"
+                    },
+                    {
+                        name: "Test Patient 2",
+                        phone: "(555) 987-6543",
+                        timeIn: "10:30 AM",
+                        services: [{
+                            name: "Massage",
+                            practitioner: "PONTIP",
+                            price: 100
+                        }],
+                        totalAmount: 100,
+                        paymentMethod: "Card",
+                        newPatient: "NO"
+                    }
+                ],
+                additionalRevenue: {
+                    cafeSales: 50,
+                    retailSales: 75
+                },
+                exportedBy: "Test User",
+                exportTime: new Date().toISOString()
+            };
+
+            localStorage.setItem(exportKey, JSON.stringify(testData));
+            
+            alert(`Test data created for ${today}. Refresh the page to see it.`);
+            refreshKeys();
+        }
+
+        function clearTodayData() {
+            if (!confirm("Are you sure you want to clear today's accounting data?")) return;
+            
+            const today = getEasternDate();
+            localStorage.removeItem(`accounting_export_${today}`);
+            localStorage.removeItem(`accounting_final_${today}`);
+            localStorage.removeItem(`accounting_archive_${today}`);
+            
+            alert("Today's data has been cleared.");
+            refreshKeys();
+        }
+
+        function openExportReview() {
+            const today = getEasternDate();
+            const url = `/accounting/export-review.html?date=${today}&location=Birmingham`;
+            window.open(url, '_blank');
+        }
+
+        function openAccountingDashboard() {
+            window.open('/accounting/analytics-dashboard.html', '_blank');
+        }
+
+        // Display URL parameters
+        function displayUrlParams() {
+            const today = getEasternDate();
+            const urlDiv = document.getElementById('urlParams');
+            
+            urlDiv.innerHTML = `
+                <div class="status info">
+                    <strong>Direct URLs to try:</strong><br>
+                    Birmingham: <code>/accounting/export-review.html?date=${today}&location=Birmingham</code><br>
+                    Berkley: <code>/accounting/export-review.html?date=${today}&location=Berkley</code><br>
+                    UWM: <code>/accounting/export-review.html?date=${today}&location=UWM</code>
+                </div>
+            `;
+        }
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', () => {
+            displayDateTime();
+            refreshKeys();
+            displayUrlParams();
+            
+            // Auto-refresh every 5 seconds
+            setInterval(() => {
+                displayDateTime();
+            }, 5000);
+        });
+    </script>
+</body>
+</html>

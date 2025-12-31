@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Variations Flow - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .test-section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #e3f2fd; color: #0d47a1; }
+        pre { background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto; }
+        button { padding: 10px 15px; margin: 5px; border: none; border-radius: 5px; cursor: pointer; }
+        .btn-primary { background: #0066cc; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-warning { background: #ffc107; color: black; }
+    </style>
+</head>
+<body>
+    <h1>Test Variations Flow - Be Well Cafe</h1>
+    <p>This page tests the complete variations flow from Item Manager → Database → API → Kiosk</p>
+
+    <div class="test-section">
+        <h2>Step 1: Find Test Item</h2>
+        <button class="btn-primary" onclick="findTestItem()">Find "Hot & Cold Drinks (Test)" Item</button>
+        <div id="findResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Step 2: Add Test Variations</h2>
+        <button class="btn-primary" onclick="addTestVariations()">Add Test Variations (Small/Medium/Large)</button>
+        <div id="addResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Step 3: Test API Response</h2>
+        <button class="btn-success" onclick="testApiResponse()">Test Cafe Catalog API</button>
+        <div id="apiResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Step 4: Test Kiosk Display</h2>
+        <button class="btn-warning" onclick="testKioskDisplay()">Simulate Kiosk Item Selection</button>
+        <div id="kioskResult"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Manual Testing Links</h2>
+        <p>
+            <a href="/staff/unified-item-manager.html" target="_blank">🔧 Open Item Manager</a> |
+            <a href="/customer/cafe-kiosk.html?location=UWM" target="_blank">🛒 Open Kiosk (UWM)</a> |
+            <a href="/.netlify/functions/cafe-catalog?location=UWM" target="_blank">📡 View API Response</a>
+        </p>
+    </div>
+
+    <script>
+        let supabase;
+        let testItem = null;
+
+        // Initialize Supabase
+        if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+            supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+        }
+
+        async function findTestItem() {
+            const resultDiv = document.getElementById('findResult');
+            resultDiv.innerHTML = '<p>Searching for test item...</p>';
+
+            try {
+                // Search for the test item
+                const { data: items, error } = await supabase
+                    .from('cafe_items')
+                    .select('*')
+                    .ilike('name', '%Hot & Cold Drinks (Test)%');
+
+                if (error) throw error;
+
+                if (items && items.length > 0) {
+                    testItem = items[0];
+                    resultDiv.innerHTML = `
+                        <div class="success">
+                            <h4>✅ Found Test Item!</h4>
+                            <pre>${JSON.stringify(testItem, null, 2)}</pre>
+                        </div>
+                    `;
+                } else {
+                    resultDiv.innerHTML = `
+                        <div class="error">
+                            <h4>❌ Test Item Not Found</h4>
+                            <p>The "Hot & Cold Drinks (Test)" item was not found in the database.</p>
+                            <p>Please create it first using the Item Manager.</p>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="error">
+                        <h4>❌ Error Finding Item</h4>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function addTestVariations() {
+            const resultDiv = document.getElementById('addResult');
+            
+            if (!testItem) {
+                resultDiv.innerHTML = '<div class="error">❌ Please find the test item first!</div>';
+                return;
+            }
+
+            resultDiv.innerHTML = '<p>Adding test variations...</p>';
+
+            try {
+                // First, remove any existing variations for this item
+                await supabase
+                    .from('item_add_ons')
+                    .delete()
+                    .eq('item_id', testItem.id)
+                    .eq('category', 'variation');
+
+                // Add new test variations
+                const testVariations = [
+                    {
+                        item_id: testItem.id,
+                        name: 'Small',
+                        price_cents: 500, // $5.00
+                        category: 'variation',
+                        is_active: true,
+                        display_order: 1
+                    },
+                    {
+                        item_id: testItem.id,
+                        name: 'Medium',
+                        price_cents: 600, // $6.00
+                        category: 'variation',
+                        is_active: true,
+                        display_order: 2
+                    },
+                    {
+                        item_id: testItem.id,
+                        name: 'Large',
+                        price_cents: 700, // $7.00
+                        category: 'variation',
+                        is_active: true,
+                        display_order: 3
+                    }
+                ];
+
+                const { data, error } = await supabase
+                    .from('item_add_ons')
+                    .insert(testVariations);
+
+                if (error) throw error;
+
+                resultDiv.innerHTML = `
+                    <div class="success">
+                        <h4>✅ Test Variations Added!</h4>
+                        <p>Added 3 variations: Small ($5.00), Medium ($6.00), Large ($7.00)</p>
+                        <pre>${JSON.stringify(testVariations, null, 2)}</pre>
+                    </div>
+                `;
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="error">
+                        <h4>❌ Error Adding Variations</h4>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function testApiResponse() {
+            const resultDiv = document.getElementById('apiResult');
+            resultDiv.innerHTML = '<p>Testing API response...</p>';
+
+            try {
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=UWM');
+                const data = await response.json();
+
+                // Find our test item in the response
+                const testItemFromApi = data.all_items.find(item => 
+                    item.name.includes('Hot & Cold Drinks (Test)')
+                );
+
+                if (testItemFromApi) {
+                    const variations = testItemFromApi.add_ons.filter(addon => addon.category === 'variation');
+                    
+                    resultDiv.innerHTML = `
+                        <div class="${variations.length > 0 ? 'success' : 'error'}">
+                            <h4>${variations.length > 0 ? '✅' : '❌'} API Response</h4>
+                            <p><strong>Total add-ons:</strong> ${testItemFromApi.add_ons.length}</p>
+                            <p><strong>Variations found:</strong> ${variations.length}</p>
+                            <h5>Variations:</h5>
+                            <pre>${JSON.stringify(variations, null, 2)}</pre>
+                            <h5>Full item data:</h5>
+                            <pre>${JSON.stringify(testItemFromApi, null, 2)}</pre>
+                        </div>
+                    `;
+                } else {
+                    resultDiv.innerHTML = `
+                        <div class="error">
+                            <h4>❌ Test Item Not Found in API</h4>
+                            <p>The test item was not found in the API response.</p>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="error">
+                        <h4>❌ API Error</h4>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function testKioskDisplay() {
+            const resultDiv = document.getElementById('kioskResult');
+            resultDiv.innerHTML = '<p>Simulating kiosk display logic...</p>';
+
+            try {
+                // Get catalog data like the kiosk would
+                const response = await fetch('/.netlify/functions/cafe-catalog?location=UWM');
+                const catalogData = await response.json();
+
+                // Find the test item
+                const testItemFromCatalog = catalogData.all_items.find(item => 
+                    item.name.includes('Hot & Cold Drinks (Test)')
+                );
+
+                if (!testItemFromCatalog) {
+                    resultDiv.innerHTML = `
+                        <div class="error">
+                            <h4>❌ Test item not found in catalog</h4>
+                        </div>
+                    `;
+                    return;
+                }
+
+                // Simulate the kiosk's selectItem logic
+                const selectedItem = { ...testItemFromCatalog };
+                selectedItem.add_ons = testItemFromCatalog.add_ons || [];
+                selectedItem.extras = testItemFromCatalog.extras || [];
+
+                // Filter variations like the kiosk does
+                const variations = selectedItem.add_ons.filter(addon => addon.category === 'variation');
+                const otherAddOns = selectedItem.add_ons.filter(addon => addon.category !== 'variation');
+
+                // Check if the kiosk would show the modal
+                const shouldShowModal = (selectedItem.add_ons && selectedItem.add_ons.length > 0) || 
+                                       (selectedItem.extras && selectedItem.extras.length > 0);
+
+                resultDiv.innerHTML = `
+                    <div class="${variations.length > 0 ? 'success' : 'error'}">
+                        <h4>${variations.length > 0 ? '✅' : '❌'} Kiosk Display Simulation</h4>
+                        <p><strong>Would show modal:</strong> ${shouldShowModal ? 'YES' : 'NO'}</p>
+                        <p><strong>Total add-ons:</strong> ${selectedItem.add_ons.length}</p>
+                        <p><strong>Variations found:</strong> ${variations.length}</p>
+                        <p><strong>Other add-ons:</strong> ${otherAddOns.length}</p>
+                        <p><strong>Extras:</strong> ${selectedItem.extras.length}</p>
+                        
+                        <h5>Variations that would display:</h5>
+                        <pre>${JSON.stringify(variations, null, 2)}</pre>
+                        
+                        <h5>Logic explanation:</h5>
+                        <p>The kiosk checks: <code>selectedItem.add_ons.filter(addon => addon.category === 'variation')</code></p>
+                        <p>Then displays them in the variations section of the modal.</p>
+                    </div>
+                `;
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="error">
+                        <h4>❌ Simulation Error</h4>
+                        <p>${error.message}</p>
+                    </div>
+                `;
+            }
+        }
+
+        // Auto-run the first test on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            console.log('Test page loaded. Ready to test variations flow.');
+        });
+    </script>
+</body>
+</html>

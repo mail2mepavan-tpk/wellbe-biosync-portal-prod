@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Schedule Debug Tool</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <h1>Schedule Debug Tool</h1>
+    <div id="output"></div>
+
+    <script src="config.js"></script>
+    <script>
+        // Initialize Supabase
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+
+        async function debugSchedule() {
+            const output = document.getElementById('output');
+            output.innerHTML = '<h2>Debugging Silvio\'s Schedule...</h2>';
+
+            try {
+                // Query staff table for Silvio
+                console.log('🔍 Querying staff table for Silvio...');
+                const { data: staffData, error: staffError } = await supabaseClient
+                    .from('staff')
+                    .select('*')
+                    .ilike('name', '%silvio%');
+
+                if (staffError) {
+                    console.error('Staff query error:', staffError);
+                    output.innerHTML += `<p style="color: red;">Staff query error: ${staffError.message}</p>`;
+                    return;
+                }
+
+                console.log('📋 Raw staff data:', staffData);
+                output.innerHTML += `<h3>Found ${staffData.length} staff member(s):</h3>`;
+
+                staffData.forEach((staff, index) => {
+                    output.innerHTML += `
+                        <div style="border: 1px solid #ccc; padding: 15px; margin: 10px 0; background: #f9f9f9;">
+                            <h4>Staff Member ${index + 1}: ${staff.name}</h4>
+                            <p><strong>ID:</strong> ${staff.id}</p>
+                            <p><strong>Email:</strong> ${staff.email || 'Not provided'}</p>
+                            <p><strong>Title:</strong> ${staff.title || 'Not provided'}</p>
+                            
+                            <h5>Service Assignments (Raw JSON):</h5>
+                            <pre style="background: #eee; padding: 10px; overflow-x: auto; font-size: 12px;">${JSON.stringify(staff.service_assignments, null, 2)}</pre>
+                            
+                            <h5>Assigned Services (Legacy):</h5>
+                            <pre style="background: #eee; padding: 10px; overflow-x: auto; font-size: 12px;">${JSON.stringify(staff.assigned_services, null, 2)}</pre>
+                        </div>
+                    `;
+
+                    // Analyze the schedule for UWM
+                    if (staff.service_assignments) {
+                        let serviceAssignments = [];
+                        try {
+                            if (Array.isArray(staff.service_assignments)) {
+                                serviceAssignments = staff.service_assignments;
+                            } else {
+                                serviceAssignments = JSON.parse(staff.service_assignments);
+                            }
+                        } catch (e) {
+                            console.error('Error parsing service_assignments:', e);
+                            output.innerHTML += `<p style="color: red;">Error parsing service assignments: ${e.message}</p>`;
+                            return;
+                        }
+
+                        output.innerHTML += `<h5>Schedule Analysis for ${staff.name}:</h5>`;
+                        
+                        serviceAssignments.forEach((assignment, assignmentIndex) => {
+                            output.innerHTML += `<div style="margin-left: 20px; border-left: 3px solid #007cba; padding-left: 10px;">`;
+                            output.innerHTML += `<p><strong>Service Assignment ${assignmentIndex + 1}:</strong> ${assignment.service_id}</p>`;
+                            
+                            if (assignment.locations) {
+                                assignment.locations.forEach((location, locationIndex) => {
+                                    if (location.location === 'UWM') {
+                                        output.innerHTML += `<div style="background: #e7f3ff; padding: 10px; margin: 5px 0;">`;
+                                        output.innerHTML += `<h6>🎯 UWM Location (${location.location}):</h6>`;
+                                        
+                                        // Show basic schedule info
+                                        output.innerHTML += `<p><strong>Basic Schedule:</strong> ${location.start_time || 'Not set'} - ${location.end_time || 'Not set'}</p>`;
+                                        output.innerHTML += `<p><strong>Days:</strong> ${(location.days || []).join(', ') || 'Not set'}</p>`;
+                                        
+                                        // Show daily schedule if available
+                                        if (location.daily_schedule) {
+                                            output.innerHTML += `<h6>Daily Schedule Details:</h6>`;
+                                            Object.keys(location.daily_schedule).forEach(day => {
+                                                const daySchedule = location.daily_schedule[day];
+                                                const dayName = day.charAt(0).toUpperCase() + day.slice(1);
+                                                
+                                                if (daySchedule.is_off) {
+                                                    output.innerHTML += `<p><strong>${dayName}:</strong> <span style="color: #666;">Day Off</span></p>`;
+                                                } else {
+                                                    output.innerHTML += `<p><strong>${dayName}:</strong> ${daySchedule.start_time} - ${daySchedule.end_time}</p>`;
+                                                }
+                                            });
+                                        } else {
+                                            output.innerHTML += `<p style="color: #888;">No detailed daily schedule found.</p>`;
+                                        }
+                                        
+                                        output.innerHTML += `</div>`;
+                                    }
+                                });
+                            } else {
+                                output.innerHTML += `<p style="color: #888;">No locations found for this assignment.</p>`;
+                            }
+                            output.innerHTML += `</div>`;
+                        });
+                    } else {
+                        output.innerHTML += `<p style="color: #888;">No service assignments found.</p>`;
+                    }
+                });
+
+            } catch (error) {
+                console.error('Debug error:', error);
+                output.innerHTML += `<p style="color: red;">Debug error: ${error.message}</p>`;
+            }
+        }
+
+        // Run debug on page load
+        window.addEventListener('load', debugSchedule);
+    </script>
+</body>
+</html>

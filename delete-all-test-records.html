@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Delete ALL Test Records</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/bewell-config.js"></script>
+</head>
+<body>
+    <h1>Delete ALL Test Records from Supabase</h1>
+    <p>This will permanently delete ALL test patients including TES from the cloud database.</p>
+    
+    <button onclick="deleteAllTests()" style="padding: 20px; font-size: 18px; background: #f44336; color: white; border: none;">DELETE ALL TEST RECORDS</button>
+    
+    <pre id="status" style="background: #000; color: #0f0; padding: 20px; margin-top: 20px; font-family: monospace;"></pre>
+    
+    <script>
+        async function deleteAllTests() {
+            const status = document.getElementById('status');
+            status.textContent = 'Starting deletion...\n\n';
+            
+            try {
+                const supabase = window.supabase.createClient(
+                    window.BEWELL_CONFIG.SUPABASE_URL,
+                    window.BEWELL_CONFIG.SUPABASE_ANON_KEY
+                );
+                
+                // Get all test records
+                const { data: testRecords, error: fetchError } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .or('name.ilike.%test%,name.ilike.%tes%');
+                
+                if (fetchError) {
+                    status.textContent += 'Error fetching: ' + fetchError.message + '\n';
+                    return;
+                }
+                
+                status.textContent += `Found ${testRecords.length} test records to delete\n\n`;
+                
+                // Delete each one
+                let deleted = 0;
+                for (const record of testRecords) {
+                    const { error } = await supabase
+                        .from('patient_checkins')
+                        .delete()
+                        .eq('id', record.id);
+                    
+                    if (error) {
+                        status.textContent += `❌ Failed to delete ${record.id}: ${error.message}\n`;
+                    } else {
+                        deleted++;
+                        status.textContent += `✅ Deleted: ${record.name} (${record.id})\n`;
+                    }
+                }
+                
+                status.textContent += `\n🎉 Deleted ${deleted} of ${testRecords.length} test records!\n`;
+                
+                // Specifically check for TES
+                const { data: tesCheck } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('id', '1754508846866');
+                
+                if (!tesCheck || tesCheck.length === 0) {
+                    status.textContent += '\n✅ TES (1754508846866) is GONE!\n';
+                } else {
+                    status.textContent += '\n❌ TES still exists - trying direct delete...\n';
+                    
+                    const { error } = await supabase
+                        .from('patient_checkins')
+                        .delete()
+                        .eq('id', '1754508846866');
+                    
+                    if (!error) {
+                        status.textContent += '✅ TES deleted on second attempt!\n';
+                    }
+                }
+                
+                status.textContent += '\nRefresh your dashboard now - all test records should be gone.';
+                
+            } catch (e) {
+                status.textContent += 'Error: ' + e.message;
+            }
+        }
+    </script>
+</body>
+</html>

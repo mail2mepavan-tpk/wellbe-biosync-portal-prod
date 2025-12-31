@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug TT Document Upload</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f7fa;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        h1, h2 {
+            color: #2d3436;
+        }
+        .patient-info {
+            background: #e9ecef;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 1rem 0;
+        }
+        .result {
+            margin: 1rem 0;
+            padding: 1rem;
+            border-radius: 4px;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 1rem;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1rem;
+            margin: 0.5rem 0;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .test-upload {
+            margin: 1rem 0;
+            padding: 1rem;
+            background: #f8f9fa;
+            border-radius: 4px;
+        }
+        input[type="file"] {
+            margin: 0.5rem 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1rem 0;
+        }
+        th, td {
+            padding: 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid #dee2e6;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+        .loading {
+            color: #666;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Debug TT Document Upload System</h1>
+        
+        <div class="patient-info">
+            <h3>Patient ID: b9d8ffaf-17bf-4d18-8cb0-2eabf782149a</h3>
+            <p>Testing blood work document upload functionality</p>
+        </div>
+
+        <div id="results"></div>
+
+        <div class="test-upload">
+            <h3>Test Document Upload</h3>
+            <input type="file" id="testFile" accept=".pdf,.jpg,.jpeg,.png">
+            <br>
+            <button id="testUploadBtn" onclick="testUpload()">Test Upload Document</button>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://pmmkfrohclzpwpnbtajc.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBtbWtmcm9oY2x6cHdwbmJ0YWpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTE0OTMwMzEsImV4cCI6MjAyNzA2OTAzMX0.bWDDCrKjLlhFzMfhE0Eqz36nJzUJWJmWmBuPvmSVsyw';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        const patientId = 'b9d8ffaf-17bf-4d18-8cb0-2eabf782149a';
+        const resultsDiv = document.getElementById('results');
+
+        function addResult(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `result ${type}`;
+            div.innerHTML = message;
+            resultsDiv.appendChild(div);
+        }
+
+        async function runDiagnostics() {
+            addResult('<h2>Running Diagnostics...</h2>', 'info');
+
+            // 1. Check if tt_documents table exists
+            try {
+                addResult('1. Checking if tt_documents table exists...', 'info');
+                const { data: tables, error: tableError } = await supabase
+                    .from('tt_documents')
+                    .select('id')
+                    .limit(1);
+
+                if (tableError) {
+                    addResult(`❌ Table check error: ${tableError.message}`, 'error');
+                    
+                    // Try to create the table via function
+                    addResult('Attempting to create tt_documents table...', 'info');
+                    await createDocumentsTable();
+                } else {
+                    addResult('✅ tt_documents table exists', 'success');
+                }
+            } catch (err) {
+                addResult(`❌ Error checking table: ${err.message}`, 'error');
+            }
+
+            // 2. Check patient exists
+            try {
+                addResult('2. Checking if patient exists...', 'info');
+                const { data: patient, error: patientError } = await supabase
+                    .from('master_patients')
+                    .select('id, client_id, first_name, last_name')
+                    .eq('id', patientId)
+                    .single();
+
+                if (patientError) {
+                    addResult(`❌ Patient not found: ${patientError.message}`, 'error');
+                    return;
+                } else {
+                    addResult(`✅ Patient found: ${patient.first_name} ${patient.last_name} (${patient.client_id})`, 'success');
+                }
+            } catch (err) {
+                addResult(`❌ Error checking patient: ${err.message}`, 'error');
+            }
+
+            // 3. Check existing documents
+            try {
+                addResult('3. Checking existing documents for patient...', 'info');
+                const { data: docs, error: docsError } = await supabase
+                    .from('tt_documents')
+                    .select('*')
+                    .eq('patient_id', patientId)
+                    .order('uploaded_at', { ascending: false });
+
+                if (docsError) {
+                    addResult(`❌ Error fetching documents: ${docsError.message}`, 'error');
+                } else {
+                    addResult(`Found ${docs.length} documents for this patient`, 'info');
+                    
+                    if (docs.length > 0) {
+                        let tableHtml = '<table><tr><th>File Name</th><th>Type</th><th>Upload Date</th><th>Uploaded By</th></tr>';
+                        docs.forEach(doc => {
+                            tableHtml += `<tr>
+                                <td>${doc.file_name}</td>
+                                <td>${doc.upload_type}</td>
+                                <td>${new Date(doc.uploaded_at).toLocaleString()}</td>
+                                <td>${doc.uploaded_by}</td>
+                            </tr>`;
+                        });
+                        tableHtml += '</table>';
+                        addResult(tableHtml, 'info');
+                    }
+                }
+            } catch (err) {
+                addResult(`❌ Error listing documents: ${err.message}`, 'error');
+            }
+
+            // 4. Check audit logs
+            try {
+                addResult('4. Checking audit logs for document uploads...', 'info');
+                const { data: logs, error: logsError } = await supabase
+                    .from('tt_audit_log')
+                    .select('*')
+                    .eq('patient_id', patientId)
+                    .eq('action', 'document_uploaded')
+                    .order('performed_at', { ascending: false })
+                    .limit(10);
+
+                if (logsError) {
+                    addResult(`⚠️ Could not fetch audit logs: ${logsError.message}`, 'error');
+                } else {
+                    addResult(`Found ${logs.length} document upload logs`, 'info');
+                    if (logs.length > 0) {
+                        logs.forEach(log => {
+                            addResult(`<pre>${JSON.stringify(log.details, null, 2)}</pre>`, 'info');
+                        });
+                    }
+                }
+            } catch (err) {
+                addResult(`❌ Error checking audit logs: ${err.message}`, 'error');
+            }
+
+            // 5. Test upload handler directly
+            try {
+                addResult('5. Testing upload handler connectivity...', 'info');
+                const response = await fetch('/.netlify/functions/tt-document-upload-direct', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        test: true
+                    })
+                });
+
+                const responseText = await response.text();
+                addResult(`Upload handler response (${response.status}): ${responseText}`, response.ok ? 'info' : 'error');
+            } catch (err) {
+                addResult(`❌ Error testing upload handler: ${err.message}`, 'error');
+            }
+        }
+
+        async function createDocumentsTable() {
+            try {
+                // Since we can't run SQL directly from client, we'll need to use the function
+                const response = await fetch('/.netlify/functions/tt-create-documents-table', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                if (response.ok) {
+                    addResult('✅ Documents table created successfully', 'success');
+                } else {
+                    const error = await response.text();
+                    addResult(`❌ Failed to create table: ${error}`, 'error');
+                }
+            } catch (err) {
+                addResult(`❌ Error creating table: ${err.message}`, 'error');
+            }
+        }
+
+        async function testUpload() {
+            const fileInput = document.getElementById('testFile');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                addResult('Please select a file first', 'error');
+                return;
+            }
+
+            const button = document.getElementById('testUploadBtn');
+            button.disabled = true;
+            button.textContent = 'Uploading...';
+
+            try {
+                // Get patient's intake ID
+                const { data: intake, error: intakeError } = await supabase
+                    .from('tt_intakes')
+                    .select('id')
+                    .eq('patient_id', patientId)
+                    .order('created_at', { ascending: false })
+                    .limit(1)
+                    .single();
+
+                const intakeId = intake?.id || null;
+
+                // Read file as base64
+                const reader = new FileReader();
+                const fileData = await new Promise((resolve, reject) => {
+                    reader.onload = () => resolve(reader.result.split(',')[1]);
+                    reader.onerror = reject;
+                    reader.readAsDataURL(file);
+                });
+
+                addResult(`Uploading ${file.name} (${(file.size / 1024).toFixed(2)} KB)...`, 'info');
+
+                const response = await fetch('/.netlify/functions/tt-document-upload-direct', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        patient_id: patientId,
+                        intake_id: intakeId,
+                        file_name: file.name,
+                        file_type: file.type,
+                        file_size: file.size,
+                        file_data: fileData,
+                        upload_type: 'blood_work',
+                        description: 'Test blood work upload',
+                        uploaded_by: 'test_user'
+                    })
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    addResult(`✅ Upload successful! Document ID: ${result.document?.id}`, 'success');
+                    addResult(`<pre>${JSON.stringify(result, null, 2)}</pre>`, 'info');
+                    
+                    // Refresh the page after 2 seconds
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 2000);
+                } else {
+                    addResult(`❌ Upload failed: ${result.error}`, 'error');
+                    if (result.details) {
+                        addResult(`Details: ${result.details}`, 'error');
+                    }
+                }
+            } catch (err) {
+                addResult(`❌ Upload error: ${err.message}`, 'error');
+            } finally {
+                button.disabled = false;
+                button.textContent = 'Test Upload Document';
+            }
+        }
+
+        // Run diagnostics on page load
+        window.addEventListener('load', runDiagnostics);
+    </script>
+</body>
+</html>

@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Unified Form - Daniel Solomon</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .header {
+            background: #3E5B3D;
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-box {
+            background: #f0f4f0;
+            padding: 15px;
+            border-radius: 5px;
+            text-align: center;
+        }
+        .stat-box h3 {
+            margin: 0;
+            color: #3E5B3D;
+        }
+        .missing-fields {
+            background: #fee;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .json-viewer {
+            background: #f8f8f8;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #3E5B3D;
+            color: white;
+        }
+        tr:hover {
+            background: #f5f5f5;
+        }
+        .field-value {
+            font-family: monospace;
+            font-size: 12px;
+            background: #e8e8e8;
+            padding: 2px 5px;
+            border-radius: 3px;
+        }
+        .not-provided {
+            color: #d00;
+            font-weight: bold;
+        }
+        .provided {
+            color: #080;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2d442c;
+        }
+        .loading {
+            text-align: center;
+            color: #666;
+            padding: 40px;
+        }
+        .error {
+            background: #fee;
+            color: #c00;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #efe;
+            color: #080;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .field-path {
+            color: #666;
+            font-size: 11px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Unified Form Debugger - Daniel Solomon</h1>
+        <p>Diagnose why form fields show as "Not provided"</p>
+    </div>
+
+    <div class="section">
+        <h2>Quick Actions</h2>
+        <button onclick="loadDanielForm()">🔄 Load Daniel's Form</button>
+        <button onclick="loadRecentForms()">📋 Recent Unified Forms</button>
+        <button onclick="compareFormStructures()">🔍 Compare Form Types</button>
+        <button onclick="checkLocalStorage()">💾 Check LocalStorage</button>
+        <button onclick="showFieldAnalysis()">📊 Field Analysis</button>
+    </div>
+
+    <div id="statsContainer" class="section" style="display:none;">
+        <h2>Form Statistics</h2>
+        <div class="stats" id="stats"></div>
+    </div>
+
+    <div id="missingFieldsContainer" class="section" style="display:none;">
+        <h2>Fields Showing "Not Provided"</h2>
+        <div id="missingFields"></div>
+    </div>
+
+    <div id="dataContainer" class="section" style="display:none;">
+        <h2>Form Data Analysis</h2>
+        <div id="dataContent"></div>
+    </div>
+
+    <div id="jsonContainer" class="section" style="display:none;">
+        <h2>Raw JSON Data</h2>
+        <div id="jsonContent" class="json-viewer"></div>
+    </div>
+
+    <div id="analysisContainer" class="section" style="display:none;">
+        <h2>Field Structure Analysis</h2>
+        <div id="analysisContent"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+
+        async function loadDanielForm() {
+            showLoading();
+            try {
+                // Search for Daniel Solomon's form
+                const { data: forms, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*, master_patients!inner(*)')
+                    .eq('form_type', 'unified-intake')
+                    .or('master_patients.first_name.ilike.%daniel%,master_patients.last_name.ilike.%solomon%')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+
+                if (error) throw error;
+
+                if (!forms || forms.length === 0) {
+                    showError('No unified forms found for Daniel Solomon');
+                    return;
+                }
+
+                // Find the most recent form for Daniel
+                const danielForm = forms.find(f => 
+                    f.master_patients?.first_name?.toLowerCase().includes('daniel') &&
+                    f.master_patients?.last_name?.toLowerCase().includes('solomon')
+                ) || forms[0];
+
+                analyzeFormData(danielForm);
+            } catch (error) {
+                showError('Error loading form: ' + error.message);
+            }
+        }
+
+        function analyzeFormData(form) {
+            const formData = form.form_data || {};
+            const patientData = form.master_patients || {};
+            
+            // Combine patient data with form data for analysis
+            const allData = {
+                ...formData,
+                patient_first_name: patientData.first_name,
+                patient_last_name: patientData.last_name,
+                patient_email: patientData.email,
+                patient_phone: patientData.phone
+            };
+
+            // Analyze fields
+            const analysis = analyzeFields(allData);
+            
+            // Display statistics
+            displayStats(analysis);
+            
+            // Display missing fields
+            displayMissingFields(analysis);
+            
+            // Display all fields
+            displayFormData(allData, analysis);
+            
+            // Display raw JSON
+            displayJSON(form);
+        }
+
+        function analyzeFields(data) {
+            const fields = [];
+            const missingFields = [];
+            const providedFields = [];
+            
+            // Recursive function to flatten nested objects
+            function analyzeObject(obj, prefix = '') {
+                for (const [key, value] of Object.entries(obj)) {
+                    const fieldPath = prefix ? `${prefix}.${key}` : key;
+                    
+                    if (value === null || value === undefined || value === '' || value === 'Not provided') {
+                        missingFields.push({ path: fieldPath, value });
+                    } else if (typeof value === 'object' && !Array.isArray(value)) {
+                        analyzeObject(value, fieldPath);
+                    } else {
+                        providedFields.push({ path: fieldPath, value });
+                    }
+                    
+                    fields.push({ path: fieldPath, value });
+                }
+            }
+            
+            analyzeObject(data);
+            
+            return {
+                totalFields: fields.length,
+                missingFields,
+                providedFields,
+                fields,
+                missingPercentage: ((missingFields.length / fields.length) * 100).toFixed(1)
+            };
+        }
+
+        function displayStats(analysis) {
+            const statsHtml = `
+                <div class="stat-box">
+                    <h3>${analysis.totalFields}</h3>
+                    <p>Total Fields</p>
+                </div>
+                <div class="stat-box">
+                    <h3 class="provided">${analysis.providedFields.length}</h3>
+                    <p>Fields with Data</p>
+                </div>
+                <div class="stat-box">
+                    <h3 class="not-provided">${analysis.missingFields.length}</h3>
+                    <p>"Not Provided" Fields</p>
+                </div>
+                <div class="stat-box">
+                    <h3>${analysis.missingPercentage}%</h3>
+                    <p>Missing Data</p>
+                </div>
+            `;
+            
+            document.getElementById('stats').innerHTML = statsHtml;
+            document.getElementById('statsContainer').style.display = 'block';
+        }
+
+        function displayMissingFields(analysis) {
+            if (analysis.missingFields.length === 0) {
+                document.getElementById('missingFieldsContainer').style.display = 'none';
+                return;
+            }
+            
+            const tableHtml = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Field Path</th>
+                            <th>Current Value</th>
+                            <th>Field Type</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${analysis.missingFields.map(field => `
+                            <tr>
+                                <td class="field-path">${field.path}</td>
+                                <td class="not-provided">${field.value === null ? 'null' : field.value === undefined ? 'undefined' : field.value === '' ? '(empty string)' : field.value}</td>
+                                <td>${guessFieldType(field.path)}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+            
+            document.getElementById('missingFields').innerHTML = tableHtml;
+            document.getElementById('missingFieldsContainer').style.display = 'block';
+        }
+
+        function displayFormData(data, analysis) {
+            const tableHtml = `
+                <h3>All Form Fields (${analysis.fields.length} total)</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Field Path</th>
+                            <th>Value</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${analysis.fields.map(field => {
+                            const isMissing = analysis.missingFields.some(mf => mf.path === field.path);
+                            return `
+                                <tr>
+                                    <td class="field-path">${field.path}</td>
+                                    <td class="field-value">${formatValue(field.value)}</td>
+                                    <td class="${isMissing ? 'not-provided' : 'provided'}">${isMissing ? 'Missing' : 'Provided'}</td>
+                                </tr>
+                            `;
+                        }).join('')}
+                    </tbody>
+                </table>
+            `;
+            
+            document.getElementById('dataContent').innerHTML = tableHtml;
+            document.getElementById('dataContainer').style.display = 'block';
+        }
+
+        function displayJSON(form) {
+            const jsonData = {
+                form_id: form.id,
+                form_type: form.form_type,
+                submitted_at: form.created_at,
+                patient: {
+                    id: form.master_patients?.id,
+                    name: `${form.master_patients?.first_name} ${form.master_patients?.last_name}`,
+                    email: form.master_patients?.email,
+                    phone: form.master_patients?.phone
+                },
+                form_data: form.form_data
+            };
+            
+            document.getElementById('jsonContent').innerHTML = `<pre>${JSON.stringify(jsonData, null, 2)}</pre>`;
+            document.getElementById('jsonContainer').style.display = 'block';
+        }
+
+        function guessFieldType(fieldPath) {
+            const path = fieldPath.toLowerCase();
+            if (path.includes('date')) return 'Date';
+            if (path.includes('phone')) return 'Phone';
+            if (path.includes('email')) return 'Email';
+            if (path.includes('agree') || path.includes('consent')) return 'Checkbox';
+            if (path.includes('signature')) return 'Signature';
+            if (path.includes('.')) return 'Service-Specific';
+            return 'Text';
+        }
+
+        function formatValue(value) {
+            if (value === null) return 'null';
+            if (value === undefined) return 'undefined';
+            if (value === '') return '(empty)';
+            if (Array.isArray(value)) return `[${value.join(', ')}]`;
+            if (typeof value === 'object') return JSON.stringify(value);
+            return String(value);
+        }
+
+        function showFieldAnalysis() {
+            const analysisHtml = `
+                <h3>Common Causes for "Not Provided" Fields:</h3>
+                <ul>
+                    <li><strong>Field Name Mismatch:</strong> Form uses dot notation (e.g., "chiropractic.occupation") but viewer expects different format</li>
+                    <li><strong>Conditional Fields:</strong> Fields only shown when certain services are selected</li>
+                    <li><strong>Optional Fields:</strong> User skipped non-required fields</li>
+                    <li><strong>Form Version:</strong> Form structure changed after submission</li>
+                </ul>
+                
+                <h3>Unified Form Structure:</h3>
+                <ul>
+                    <li>Main fields: first_name, last_name, email, mobile_phone, etc.</li>
+                    <li>Service fields: service.field_name (e.g., chiropractic.occupation)</li>
+                    <li>Consent fields: consent.type (e.g., consent.marketing)</li>
+                    <li>Signature fields: signature.name, signature.date</li>
+                </ul>
+                
+                <h3>Recommended Fixes:</h3>
+                <ol>
+                    <li>Update view-unified-form.html to properly extract dot notation fields</li>
+                    <li>Ensure form submission includes all visible fields</li>
+                    <li>Add validation to prevent submission with empty required fields</li>
+                    <li>Consider flattening the data structure for easier retrieval</li>
+                </ol>
+            `;
+            
+            document.getElementById('analysisContent').innerHTML = analysisHtml;
+            document.getElementById('analysisContainer').style.display = 'block';
+        }
+
+        function showLoading() {
+            ['statsContainer', 'missingFieldsContainer', 'dataContainer', 'jsonContainer', 'analysisContainer'].forEach(id => {
+                document.getElementById(id).style.display = 'none';
+            });
+        }
+
+        function showError(message) {
+            alert('Error: ' + message);
+        }
+
+        async function loadRecentForms() {
+            showLoading();
+            try {
+                const { data: forms, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*, master_patients!inner(*)')
+                    .eq('form_type', 'unified-intake')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+
+                if (error) throw error;
+
+                const tableHtml = `
+                    <h3>Recent Unified Form Submissions</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Patient Name</th>
+                                <th>Submitted</th>
+                                <th>Fields Count</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${forms.map(form => {
+                                const fieldCount = Object.keys(form.form_data || {}).length;
+                                return `
+                                    <tr>
+                                        <td>${form.master_patients?.first_name} ${form.master_patients?.last_name}</td>
+                                        <td>${new Date(form.created_at).toLocaleString()}</td>
+                                        <td>${fieldCount}</td>
+                                        <td><button onclick='analyzeFormData(${JSON.stringify(form)})'>Analyze</button></td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                `;
+                
+                document.getElementById('dataContent').innerHTML = tableHtml;
+                document.getElementById('dataContainer').style.display = 'block';
+            } catch (error) {
+                showError('Error loading recent forms: ' + error.message);
+            }
+        }
+
+        function checkLocalStorage() {
+            const storageData = {};
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.includes('form') || key.includes('unified')) {
+                    storageData[key] = localStorage.getItem(key);
+                }
+            }
+            
+            document.getElementById('jsonContent').innerHTML = `
+                <h3>LocalStorage Form Data:</h3>
+                <pre>${JSON.stringify(storageData, null, 2)}</pre>
+            `;
+            document.getElementById('jsonContainer').style.display = 'block';
+        }
+
+        // Auto-load Daniel's form on page load
+        window.addEventListener('DOMContentLoaded', loadDanielForm);
+    </script>
+</body>
+</html>

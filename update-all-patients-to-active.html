@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Update All Patients to Active</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #6B46C1;
+            text-align: center;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+        .success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background-color: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background-color: #6B46C1;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            display: block;
+            margin: 20px auto;
+        }
+        button:hover {
+            background-color: #5a3ab0;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        .results {
+            margin-top: 20px;
+            padding: 20px;
+            background-color: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #dee2e6;
+        }
+        pre {
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Update All Patients to Active Status</h1>
+        
+        <div id="status" class="status info">
+            This will update all patients with patient_type='prospective' to patient_type='active'
+        </div>
+        
+        <button id="updateBtn" onclick="updateAllPatients()">Update All Patients to Active</button>
+        
+        <div id="results" class="results" style="display: none;">
+            <h3>Update Results:</h3>
+            <pre id="resultsContent"></pre>
+        </div>
+    </div>
+
+    <script>
+        // Supabase configuration
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function updateAllPatients() {
+            const statusDiv = document.getElementById('status');
+            const resultsDiv = document.getElementById('results');
+            const resultsContent = document.getElementById('resultsContent');
+            const updateBtn = document.getElementById('updateBtn');
+            
+            updateBtn.disabled = true;
+            statusDiv.className = 'status info';
+            statusDiv.textContent = 'Updating patients... Please wait...';
+            
+            try {
+                // First, count how many patients we're updating
+                const { data: prospectivePatients, error: countError } = await supabase
+                    .from('master_patients')
+                    .select('id', { count: 'exact' })
+                    .eq('patient_type', 'prospective');
+                
+                if (countError) throw countError;
+                
+                const totalToUpdate = prospectivePatients.length;
+                
+                if (totalToUpdate === 0) {
+                    statusDiv.className = 'status info';
+                    statusDiv.textContent = 'No prospective patients found. All patients are already active!';
+                    resultsDiv.style.display = 'block';
+                    resultsContent.textContent = 'No updates needed.';
+                    return;
+                }
+                
+                statusDiv.textContent = `Found ${totalToUpdate} prospective patients. Updating to active...`;
+                
+                // Update all prospective patients to active
+                const { data: updatedPatients, error: updateError } = await supabase
+                    .from('master_patients')
+                    .update({ patient_type: 'active' })
+                    .eq('patient_type', 'prospective')
+                    .select('id, first_name, last_name, email');
+                
+                if (updateError) throw updateError;
+                
+                // Display results
+                statusDiv.className = 'status success';
+                statusDiv.textContent = `Successfully updated ${updatedPatients.length} patients to active status!`;
+                
+                resultsDiv.style.display = 'block';
+                resultsContent.textContent = `Updated patients:\n\n${updatedPatients.map(p => 
+                    `• ${p.first_name} ${p.last_name} (${p.email})`
+                ).join('\n')}\n\nTotal updated: ${updatedPatients.length}`;
+                
+            } catch (error) {
+                console.error('Error:', error);
+                statusDiv.className = 'status error';
+                statusDiv.textContent = `Error updating patients: ${error.message}`;
+                resultsDiv.style.display = 'block';
+                resultsContent.textContent = `Error details:\n${JSON.stringify(error, null, 2)}`;
+            } finally {
+                updateBtn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>

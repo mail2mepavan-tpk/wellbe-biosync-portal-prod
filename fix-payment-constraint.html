@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Fix Payment Status Constraint</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .container { max-width: 600px; margin: 0 auto; }
+        .status { padding: 10px; margin: 10px 0; border-radius: 4px; }
+        .success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .warning { background: #fff3cd; color: #856404; border: 1px solid #ffeaa7; }
+        .info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+        button { padding: 10px 20px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        button:disabled { background: #6c757d; cursor: not-allowed; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 4px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Fix Payment Status Constraint</h1>
+        
+        <div class="info">
+            <h3>Problem:</h3>
+            <p>POS order creation is failing because the database constraint only allows: <code>['unpaid', 'authorized', 'paid', 'refunded']</code></p>
+            <p>But the code is trying to use: <code>'pending'</code></p>
+        </div>
+
+        <div class="warning">
+            <h3>Solution:</h3>
+            <p>This will update the database constraint to allow: <code>['unpaid', 'authorized', 'pending', 'processing', 'paid', 'refunded']</code></p>
+            <p><strong>This is a safe operation that only expands the allowed values.</strong></p>
+        </div>
+
+        <button id="fixBtn" onclick="executeFixConstraint()">Fix Payment Status Constraint</button>
+        
+        <div id="result"></div>
+        
+        <div class="info" style="margin-top: 20px;">
+            <h3>What this does:</h3>
+            <ol>
+                <li>Drops the existing payment_status check constraint</li>
+                <li>Creates a new constraint with expanded allowed values</li>
+                <li>Tests the fix with a sample order</li>
+                <li>Cleans up the test order</li>
+            </ol>
+        </div>
+    </div>
+
+    <script>
+        async function executeFixConstraint() {
+            const button = document.getElementById('fixBtn');
+            const resultDiv = document.getElementById('result');
+            
+            button.disabled = true;
+            button.textContent = 'Fixing constraint...';
+            
+            resultDiv.innerHTML = '<div class="info">Executing database constraint fix...</div>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/fix-payment-status-constraint', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ action: 'fix_constraint' })
+                });
+
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    resultDiv.innerHTML = `
+                        <div class="success">
+                            <h3>✅ Constraint Fixed Successfully!</h3>
+                            <p><strong>Message:</strong> ${result.message}</p>
+                            <p><strong>Allowed Values:</strong> ${result.allowed_values.join(', ')}</p>
+                            <p><strong>Timestamp:</strong> ${result.timestamp}</p>
+                        </div>
+                        <div class="info">
+                            <h3>✅ Next Steps:</h3>
+                            <p>The POS system should now work correctly. Test by:</p>
+                            <ol>
+                                <li>Going to the POS system</li>
+                                <li>Adding items to cart</li>
+                                <li>Submitting an order</li>
+                                <li>Checking that it appears on KDS</li>
+                            </ol>
+                        </div>
+                    `;
+                    button.textContent = '✅ Fixed Successfully';
+                    button.style.background = '#28a745';
+                } else {
+                    throw new Error(result.error || 'Unknown error occurred');
+                }
+                
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="error">
+                        <h3>❌ Fix Failed</h3>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <p>Please check the console for more details.</p>
+                    </div>
+                `;
+                button.disabled = false;
+                button.textContent = 'Retry Fix';
+                button.style.background = '#dc3545';
+            }
+        }
+    </script>
+</body>
+</html>

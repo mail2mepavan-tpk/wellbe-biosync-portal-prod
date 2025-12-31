@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test BioSync Async AI</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 20px;
+        }
+        .report-card {
+            border: 1px solid #e2e8f0;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            background: #f8fafc;
+        }
+        .report-id {
+            font-family: monospace;
+            background: #e2e8f0;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .button {
+            background: #667eea;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .button:hover {
+            background: #5a67d8;
+        }
+        .button:disabled {
+            background: #cbd5e0;
+            cursor: not-allowed;
+        }
+        .status {
+            margin: 15px 0;
+            padding: 10px;
+            border-radius: 4px;
+            font-weight: 500;
+        }
+        .status-info { background: #e0f2fe; color: #0369a1; }
+        .status-success { background: #d1fae5; color: #047857; }
+        .status-error { background: #fee2e2; color: #b91c1c; }
+        .status-running { background: #dbeafe; color: #1e40af; }
+        .ai-content {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .instructions {
+            background: #fef3c7;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+            color: #92400e;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>BioSync Async AI Test</h1>
+        
+        <div class="instructions">
+            <strong>Instructions:</strong>
+            <ol>
+                <li>Enter a valid BioSync report ID below</li>
+                <li>Make sure the report has a PDF file uploaded</li>
+                <li>Click "Start AI Analysis" to begin async processing</li>
+                <li>Watch the status updates in real-time</li>
+            </ol>
+        </div>
+        
+        <div class="report-card">
+            <h3>Test Report</h3>
+            <p>Report ID: <input type="text" id="reportId" class="report-id" placeholder="Enter report ID" style="width: 300px;" /></p>
+            
+            <button class="button" onclick="testSyncAI()">
+                <i class="fas fa-bolt"></i> Test Old Sync AI (may timeout)
+            </button>
+            
+            <button class="button" onclick="testAsyncAI()">
+                <i class="fas fa-rocket"></i> Start Async AI Analysis
+            </button>
+            
+            <button class="button" onclick="checkStatus()">
+                <i class="fas fa-sync"></i> Check Status
+            </button>
+            
+            <div id="status" class="status" style="display: none;"></div>
+            <div id="ai-content" class="ai-content" style="display: none;"></div>
+        </div>
+        
+        <div style="margin-top: 30px; color: #6b7280; font-size: 14px;">
+            <p><strong>How it works:</strong></p>
+            <ul>
+                <li>Async function immediately returns a job ID</li>
+                <li>Background worker processes the PDF (up to 26 seconds)</li>
+                <li>Frontend polls for status every 2 seconds</li>
+                <li>No more 504 Gateway Timeouts!</li>
+            </ul>
+        </div>
+    </div>
+
+    <script src="/js/biosync-ai-async.js"></script>
+    <script>
+        let currentJobId = null;
+        
+        function showStatus(message, type = 'info') {
+            const statusDiv = document.getElementById('status');
+            statusDiv.style.display = 'block';
+            statusDiv.className = `status status-${type}`;
+            statusDiv.innerHTML = message;
+        }
+        
+        async function testSyncAI() {
+            const reportId = document.getElementById('reportId').value.trim();
+            if (!reportId) {
+                alert('Please enter a report ID');
+                return;
+            }
+            
+            showStatus('<i class="fas fa-spinner fa-spin"></i> Running old sync AI (may timeout after 10 seconds)...', 'running');
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-generate-comprehensive-analysis', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ report_id: reportId })
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                
+                const result = await response.json();
+                showStatus('<i class="fas fa-check"></i> Sync AI completed successfully!', 'success');
+                
+                if (result.clinical_analysis) {
+                    document.getElementById('ai-content').style.display = 'block';
+                    document.getElementById('ai-content').innerHTML = '<h4>Generated Analysis:</h4>' + result.clinical_analysis;
+                }
+                
+            } catch (error) {
+                showStatus('<i class="fas fa-times"></i> Sync AI failed: ' + error.message, 'error');
+            }
+        }
+        
+        async function testAsyncAI() {
+            const reportId = document.getElementById('reportId').value.trim();
+            if (!reportId) {
+                alert('Please enter a report ID');
+                return;
+            }
+            
+            showStatus('<i class="fas fa-hourglass-start"></i> Starting async AI analysis...', 'info');
+            
+            // Use the async handler
+            currentJobId = await BioSyncAI.startAsyncAIGeneration(reportId);
+            
+            if (currentJobId) {
+                showStatus(`<i class="fas fa-spinner fa-spin"></i> Job started with ID: ${currentJobId}`, 'running');
+                
+                // Custom status update handler
+                window.updateAIStatusUI = (reportId, status, message) => {
+                    const statusTypes = {
+                        'queued': 'info',
+                        'running': 'running',
+                        'done': 'success',
+                        'error': 'error'
+                    };
+                    showStatus(`<i class="fas fa-info-circle"></i> ${message}`, statusTypes[status] || 'info');
+                };
+                
+                // Custom report update handler
+                window.updateReportDisplay = (reportId, clinicalAnalysis) => {
+                    document.getElementById('ai-content').style.display = 'block';
+                    document.getElementById('ai-content').innerHTML = '<h4>Generated Analysis:</h4>' + clinicalAnalysis;
+                };
+            }
+        }
+        
+        async function checkStatus() {
+            if (!currentJobId) {
+                const reportId = document.getElementById('reportId').value.trim();
+                if (!reportId) {
+                    alert('Please enter a report ID or start an analysis first');
+                    return;
+                }
+                
+                // Check by report ID
+                const response = await fetch('/.netlify/functions/biosync-ai-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ report_id: reportId })
+                });
+                
+                const data = await response.json();
+                if (data.job) {
+                    showStatus(`Latest job status: ${data.message}`, data.job.status === 'done' ? 'success' : 'info');
+                    if (data.report?.clinical_analysis) {
+                        document.getElementById('ai-content').style.display = 'block';
+                        document.getElementById('ai-content').innerHTML = '<h4>Generated Analysis:</h4>' + data.report.clinical_analysis;
+                    }
+                } else {
+                    showStatus('No AI jobs found for this report', 'info');
+                }
+            } else {
+                // Check by job ID
+                BioSyncAI.pollAIStatus(currentJobId, document.getElementById('reportId').value, 0);
+            }
+        }
+    </script>
+</body>
+</html>

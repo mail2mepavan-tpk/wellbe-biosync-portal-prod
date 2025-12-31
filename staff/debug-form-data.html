@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Form Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        h2 {
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Form Data Debugger</h1>
+        <div id="output"></div>
+    </div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+
+        async function debugForm() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const formId = urlParams.get('id');
+            
+            if (!formId) {
+                document.getElementById('output').innerHTML = '<p>No form ID provided. Add ?id=YOUR_FORM_ID to the URL</p>';
+                return;
+            }
+
+            const output = document.getElementById('output');
+            output.innerHTML = '<p>Loading form data...</p>';
+
+            try {
+                // Method 1: Via API
+                const viewResponse = await fetch('/.netlify/functions/patient-forms-view', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ form_id: formId })
+                });
+
+                let apiData = null;
+                if (viewResponse.ok) {
+                    apiData = await viewResponse.json();
+                }
+
+                // Method 2: Direct from DB
+                const { data: dbData, error } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .eq('id', formId)
+                    .single();
+
+                let html = '';
+                
+                // Display API response
+                html += '<div class="section">';
+                html += '<h2>API Response (patient-forms-view)</h2>';
+                if (apiData && apiData.form) {
+                    html += '<h3>Top Level Fields:</h3>';
+                    html += '<pre>' + JSON.stringify(Object.keys(apiData.form), null, 2) + '</pre>';
+                    
+                    html += '<h3>form_data Fields:</h3>';
+                    if (apiData.form.form_data) {
+                        html += '<pre>' + JSON.stringify(Object.keys(apiData.form.form_data), null, 2) + '</pre>';
+                        
+                        // Show insurance fields specifically
+                        html += '<h3>Insurance Fields in form_data:</h3>';
+                        const insuranceFields = {};
+                        Object.keys(apiData.form.form_data).forEach(key => {
+                            if (key.toLowerCase().includes('insurance') || 
+                                key.toLowerCase().includes('policy') || 
+                                key.toLowerCase().includes('carrier') ||
+                                key.toLowerCase().includes('group')) {
+                                insuranceFields[key] = apiData.form.form_data[key];
+                            }
+                        });
+                        html += '<pre>' + JSON.stringify(insuranceFields, null, 2) + '</pre>';
+                    }
+                    
+                    html += '<h3>Full API Response:</h3>';
+                    html += '<pre>' + JSON.stringify(apiData, null, 2) + '</pre>';
+                } else {
+                    html += '<p>No API response</p>';
+                }
+                html += '</div>';
+
+                // Display DB response
+                html += '<div class="section">';
+                html += '<h2>Direct Database Query</h2>';
+                if (dbData) {
+                    html += '<h3>Top Level Fields:</h3>';
+                    html += '<pre>' + JSON.stringify(Object.keys(dbData), null, 2) + '</pre>';
+                    
+                    html += '<h3>form_data Fields:</h3>';
+                    if (dbData.form_data) {
+                        html += '<pre>' + JSON.stringify(Object.keys(dbData.form_data), null, 2) + '</pre>';
+                        
+                        // Show insurance fields specifically
+                        html += '<h3>Insurance Fields in form_data:</h3>';
+                        const insuranceFields = {};
+                        Object.keys(dbData.form_data).forEach(key => {
+                            if (key.toLowerCase().includes('insurance') || 
+                                key.toLowerCase().includes('policy') || 
+                                key.toLowerCase().includes('carrier') ||
+                                key.toLowerCase().includes('group')) {
+                                insuranceFields[key] = dbData.form_data[key];
+                            }
+                        });
+                        html += '<pre>' + JSON.stringify(insuranceFields, null, 2) + '</pre>';
+                    }
+                    
+                    html += '<h3>Full DB Response:</h3>';
+                    html += '<pre>' + JSON.stringify(dbData, null, 2) + '</pre>';
+                } else {
+                    html += '<p>No database response: ' + (error ? error.message : 'Unknown error') + '</p>';
+                }
+                html += '</div>';
+
+                output.innerHTML = html;
+
+            } catch (error) {
+                output.innerHTML = '<div class="section"><h2>Error</h2><pre>' + error.toString() + '</pre></div>';
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', debugForm);
+    </script>
+</body>
+</html>

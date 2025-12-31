@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stripe Terminal Connection Test</title>
+    <script src="/customer/cafe-kiosk-config.js"></script>
+    <script src="https://js.stripe.com/v3/"></script>
+    <script src="https://js.stripe.com/terminal/v1/"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .status {
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+            font-weight: 500;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .log {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            padding: 15px;
+            margin: 20px 0;
+            font-family: monospace;
+            font-size: 14px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .log-entry {
+            margin: 5px 0;
+            padding: 5px;
+            border-left: 3px solid #667eea;
+            padding-left: 10px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        select {
+            padding: 8px;
+            font-size: 16px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            margin: 0 10px;
+        }
+        .reader-info {
+            background: #e8f4f8;
+            border: 1px solid #b8e0f0;
+            border-radius: 5px;
+            padding: 15px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Stripe Terminal Connection Test</h1>
+        
+        <div class="section">
+            <h3>Configuration</h3>
+            <label>Location: 
+                <select id="locationSelect">
+                    <option value="Birmingham">Birmingham</option>
+                    <option value="Berkley">Berkley</option>
+                    <option value="UWM">UWM</option>
+                </select>
+            </label>
+            <button onclick="initializeTerminal()">Initialize Terminal</button>
+            <button onclick="discoverReaders()" disabled id="discoverBtn">Discover Readers</button>
+            <button onclick="disconnectReader()" disabled id="disconnectBtn" style="background: #dc3545;">Disconnect Reader</button>
+            <button onclick="testPayment()" disabled id="paymentBtn">Test $1 Payment</button>
+            <button onclick="listAllReaders()" style="background: #28a745;">List All Readers</button>
+            <button onclick="openStripeDashboard()" style="background: #635bff;">Open Stripe Dashboard</button>
+        </div>
+
+        <div class="section">
+            <h3>Current Status</h3>
+            <div id="status" class="status info">Terminal not initialized</div>
+            <div id="readerInfo"></div>
+        </div>
+
+        <div class="section">
+            <h3>Debug Log</h3>
+            <div id="log" class="log"></div>
+        </div>
+    </div>
+
+    <script>
+        let terminal = null;
+        let reader = null;
+        let currentLocation = 'Birmingham';
+
+        // Log function
+        function log(message, type = 'info') {
+            const logDiv = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            const timestamp = new Date().toLocaleTimeString();
+            entry.innerHTML = `<strong>[${timestamp}]</strong> ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(message);
+        }
+
+        // Update status
+        function updateStatus(message, type = 'info') {
+            const statusDiv = document.getElementById('status');
+            statusDiv.className = `status ${type}`;
+            statusDiv.textContent = message;
+        }
+
+        // Location change handler
+        document.getElementById('locationSelect').addEventListener('change', (e) => {
+            currentLocation = e.target.value;
+            log(`Location changed to: ${currentLocation}`);
+            if (terminal) {
+                log('Reinitializing terminal for new location...');
+                initializeTerminal();
+            }
+        });
+
+        // Initialize terminal
+        async function initializeTerminal() {
+            try {
+                log('Starting terminal initialization...');
+                log(`Current location: ${currentLocation}`);
+                log(`Terminal location ID: ${KIOSK_CONFIG.terminal.locationIds[currentLocation]}`);
+                
+                // Initialize Stripe
+                const stripeKey = KIOSK_CONFIG.stripe.publicKey;
+                log(`Using Stripe key: ${stripeKey.substring(0, 20)}...`);
+                
+                const stripe = Stripe(stripeKey);
+                
+                // Create terminal
+                terminal = StripeTerminal.create({
+                    onFetchConnectionToken: fetchConnectionToken,
+                    onUnexpectedReaderDisconnect: () => {
+                        log('Reader disconnected unexpectedly', 'error');
+                        updateStatus('Reader disconnected', 'error');
+                        reader = null;
+                        document.getElementById('paymentBtn').disabled = true;
+                    },
+                    onConnectionStatusChange: (event) => {
+                        log(`Connection status changed: ${event.status}`);
+                        if (event.status === 'connecting') {
+                            updateStatus('Connecting to reader...', 'info');
+                        } else if (event.status === 'connected') {
+                            updateStatus('Connected to reader', 'success');
+                        } else if (event.status === 'not_connected') {
+                            updateStatus('Not connected to reader', 'warning');
+                        }
+                    }
+                });
+                
+                log('Terminal SDK created successfully');
+                updateStatus('Terminal initialized', 'success');
+                document.getElementById('discoverBtn').disabled = false;
+                
+            } catch (error) {
+                log(`ERROR: ${error.message}`, 'error');
+                updateStatus('Terminal initialization failed', 'error');
+            }
+        }
+
+        // Fetch connection token
+        async function fetchConnectionToken() {
+            try {
+                log('Fetching connection token...');
+                
+                const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        location: currentLocation
+                    })
+                });
+                
+                if (!response.ok) {
+                    const error = await response.text();
+                    throw new Error(`HTTP ${response.status}: ${error}`);
+                }
+                
+                const data = await response.json();
+                log('Connection token received successfully');
+                return data.secret;
+                
+            } catch (error) {
+                log(`ERROR fetching connection token: ${error.message}`, 'error');
+                throw error;
+            }
+        }
+
+        // Discover readers
+        async function discoverReaders() {
+            try {
+                log('Starting reader discovery...');
+                updateStatus('Discovering readers...', 'info');
+                
+                // Try with location first
+                log('Attempting to discover readers at location...');
+                const discoverResult = await terminal.discoverReaders({
+                    simulated: false
+                });
+                
+                if (discoverResult.error) {
+                    log(`Discovery error: ${JSON.stringify(discoverResult.error)}`, 'error');
+                    updateStatus('Reader discovery failed', 'error');
+                    return;
+                }
+                
+                log(`Found ${discoverResult.discoveredReaders.length} readers`);
+                
+                if (discoverResult.discoveredReaders.length === 0) {
+                    log('No readers found at this location', 'warning');
+                    
+                    // Try without location filter
+                    log('Attempting to discover all available readers...');
+                    const allReadersResult = await terminal.discoverReaders({
+                        simulated: false
+                    });
+                    
+                    // Also try with simulated readers to test the connection
+                    log('Also checking for simulated readers (for testing)...');
+                    const simulatedResult = await terminal.discoverReaders({
+                        simulated: true
+                    });
+                    
+                    if (allReadersResult.discoveredReaders && allReadersResult.discoveredReaders.length > 0) {
+                        log(`Found ${allReadersResult.discoveredReaders.length} readers without location filter`);
+                        displayReaders(allReadersResult.discoveredReaders);
+                        return;
+                    }
+                    
+                    if (simulatedResult.discoveredReaders && simulatedResult.discoveredReaders.length > 0) {
+                        log(`Found ${simulatedResult.discoveredReaders.length} simulated readers (test mode)`);
+                        displayReaders(simulatedResult.discoveredReaders, true); // Pass true for simulated
+                        updateStatus('Only simulated readers available - real terminal not found', 'warning');
+                        return;
+                    }
+                    
+                    updateStatus('No readers found - check Stripe Dashboard', 'error');
+                    log('TROUBLESHOOTING STEPS:', 'error');
+                    log('1. Go to Stripe Dashboard → Terminal → Readers', 'error');
+                    log('2. Check if your reader is listed there', 'error');
+                    log('3. If listed, check its status (must be "online")', 'error');
+                    log('4. If listed, check its location assignment', 'error');
+                    log('5. The reader location must match: ' + KIOSK_CONFIG.terminal.locationIds[currentLocation], 'error');
+                    return;
+                }
+                
+                displayReaders(discoverResult.discoveredReaders);
+                
+            } catch (error) {
+                log(`ERROR during discovery: ${error.message}`, 'error');
+                updateStatus('Reader discovery failed', 'error');
+            }
+        }
+
+        // Display discovered readers
+        function displayReaders(readers, isSimulated = false) {
+            const readerInfoDiv = document.getElementById('readerInfo');
+            readerInfoDiv.innerHTML = `<h4>Discovered Readers${isSimulated ? ' (Simulated)' : ''}:</h4>`;
+            
+            readers.forEach((readerObj, index) => {
+                log(`Reader ${index + 1}: ${readerObj.label || readerObj.id}`);
+                log(`  - ID: ${readerObj.id}`);
+                log(`  - Device Type: ${readerObj.device_type}`);
+                log(`  - Status: ${readerObj.status}`);
+                log(`  - Location: ${readerObj.location || 'Not assigned'}`);
+                
+                const readerDiv = document.createElement('div');
+                readerDiv.className = 'reader-info';
+                readerDiv.innerHTML = `
+                    <strong>${readerObj.label || readerObj.id}</strong><br>
+                    Type: ${readerObj.device_type}<br>
+                    Status: <span style="color: ${readerObj.status === 'online' ? 'green' : 'red'}">${readerObj.status}</span><br>
+                    Location: ${readerObj.location || 'Not assigned'}<br>
+                    ${readerObj.id === 'tmr_F30VsAb6Kyfigo' ? '<small>⚡ Your BBPOS WisePOS E</small><br>' : ''}
+                    <button onclick="connectToReader('${readerObj.id}', ${isSimulated})" ${readerObj.status !== 'online' ? 'disabled' : ''}>Connect to this reader</button>
+                `;
+                readerInfoDiv.appendChild(readerDiv);
+            });
+        }
+
+        // Connect to specific reader
+        async function connectToReader(readerId, isSimulated = false) {
+            try {
+                log(`Attempting to connect to ${isSimulated ? 'simulated' : 'real'} reader: ${readerId}`);
+                updateStatus('Connecting to reader...', 'info');
+                
+                // First try to disconnect any existing reader
+                if (reader) {
+                    log('Disconnecting from current reader first...');
+                    await terminal.disconnectReader();
+                    reader = null;
+                }
+                
+                // Discover readers again with correct mode
+                const readers = await terminal.discoverReaders({ simulated: isSimulated });
+                const selectedReader = readers.discoveredReaders.find(r => r.id === readerId);
+                
+                if (!selectedReader) {
+                    throw new Error('Reader not found in ' + (isSimulated ? 'simulated' : 'real') + ' mode');
+                }
+                
+                log(`Found reader: ${selectedReader.label} (${selectedReader.id})`);
+                log(`Reader status: ${selectedReader.status}`);
+                
+                // Try to connect
+                const connectResult = await terminal.connectReader(selectedReader);
+                
+                if (connectResult.error) {
+                    log(`Connection error details: ${JSON.stringify(connectResult.error)}`, 'error');
+                    
+                    // Check for specific error types
+                    if (connectResult.error.code === 'reader_busy') {
+                        log('Reader is busy - attempting to clear connection...', 'warning');
+                        
+                        // Try to disconnect and reconnect
+                        await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2 seconds
+                        log('Retrying connection...', 'info');
+                        
+                        const retryResult = await terminal.connectReader(selectedReader);
+                        if (retryResult.error) {
+                            throw new Error('Reader is busy. It might be connected to another application. Try closing other browser tabs or the Stripe Dashboard app.');
+                        } else {
+                            reader = retryResult.reader;
+                            log('Connected on retry!', 'success');
+                            updateStatus(`Connected to: ${reader.label || reader.id} ${isSimulated ? '(Simulated)' : ''}`, 'success');
+                            document.getElementById('paymentBtn').disabled = false;
+                            document.getElementById('disconnectBtn').disabled = false;
+                            return;
+                        }
+                    } else if (connectResult.error.code === 'reader_offline') {
+                        throw new Error('Reader is offline. Please check the reader is powered on and connected to the network.');
+                    } else {
+                        throw new Error(connectResult.error.message || 'Connection failed');
+                    }
+                }
+                
+                reader = connectResult.reader;
+                log(`Successfully connected to: ${reader.label || reader.id}`, 'success');
+                updateStatus(`Connected to: ${reader.label || reader.id} ${isSimulated ? '(Simulated)' : ''}`, 'success');
+                document.getElementById('paymentBtn').disabled = false;
+                document.getElementById('disconnectBtn').disabled = false;
+                
+            } catch (error) {
+                log(`ERROR connecting to reader: ${error.message}`, 'error');
+                updateStatus('Failed to connect: ' + error.message, 'error');
+                
+                // Provide troubleshooting tips
+                log('TROUBLESHOOTING TIPS:', 'info');
+                log('1. Make sure no other browser tabs are connected to this reader', 'info');
+                log('2. Close the Stripe Dashboard mobile app if it\'s open', 'info');
+                log('3. Try clicking "List All Readers" to check reader status', 'info');
+                log('4. If reader shows as online, try refreshing this page', 'info');
+                log('5. Power cycle the reader if the issue persists', 'info');
+                log('6. Make sure your iPad/device has a stable internet connection', 'info');
+            }
+        }
+        
+        // Disconnect Reader
+        async function disconnectReader() {
+            try {
+                if (!terminal) {
+                    log('No terminal initialized', 'error');
+                    return;
+                }
+                
+                if (!reader) {
+                    log('No reader connected', 'warning');
+                    return;
+                }
+                
+                log('Disconnecting reader...');
+                await terminal.disconnectReader();
+                
+                reader = null;
+                log('Reader disconnected successfully', 'success');
+                updateStatus('Reader disconnected', 'info');
+                document.getElementById('paymentBtn').disabled = true;
+                document.getElementById('disconnectBtn').disabled = true;
+                
+            } catch (error) {
+                log(`ERROR disconnecting reader: ${error.message}`, 'error');
+            }
+        }
+        
+        // List all readers from backend
+        async function listAllReaders() {
+            try {
+                log('Fetching all readers from Stripe account...');
+                const response = await fetch('/.netlify/functions/list-terminal-readers');
+                const data = await response.json();
+                
+                if (data.success && data.readers) {
+                    log(`Found ${data.readers.length} readers in account:`, 'info');
+                    data.readers.forEach(r => {
+                        log(`- ${r.label} (${r.id}) - Status: ${r.status}, Location: ${r.location}`);
+                        
+                        // Special handling for the BBPOS reader
+                        if (r.id === 'tmr_F30VsAb6Kyfigo') {
+                            log('  ^ This is your BBPOS WisePOS E reader', 'info');
+                            if (r.status === 'offline') {
+                                log('  ⚠️ Reader is offline - check power and network connection', 'warning');
+                            }
+                        }
+                    });
+                    
+                    // Show the readers in the display area too
+                    if (data.readers.length > 0) {
+                        displayReaders(data.readers);
+                    }
+                } else {
+                    log('No readers found in account', 'warning');
+                }
+            } catch (error) {
+                log(`ERROR listing readers: ${error.message}`, 'error');
+            }
+        }
+        
+        // Check reader status from backend
+        async function checkReaderStatus(readerId) {
+            try {
+                log(`Checking status for reader: ${readerId}`);
+                const response = await fetch('/.netlify/functions/disconnect-terminal-reader', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ readerId })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success && data.reader) {
+                    log(`Reader ${data.reader.label || data.reader.id} status: ${data.reader.status}`, 'info');
+                    return data.reader;
+                } else {
+                    log('Failed to check reader status', 'error');
+                }
+            } catch (error) {
+                log(`ERROR checking reader status: ${error.message}`, 'error');
+            }
+        }
+
+        // Open Stripe Dashboard
+        function openStripeDashboard() {
+            window.open('https://dashboard.stripe.com/terminal/readers', '_blank');
+        }
+        
+        // Test payment
+        async function testPayment() {
+            try {
+                if (!reader) {
+                    throw new Error('No reader connected');
+                }
+                
+                log('Creating test payment intent for $1.00...');
+                updateStatus('Creating payment...', 'info');
+                
+                // Create payment intent for terminal
+                const response = await fetch('/.netlify/functions/stripe-terminal-payment-intent', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        order_id: 'test-' + Date.now(),
+                        amount_cents: 100,
+                        customer_name: 'Terminal Test',
+                        metadata: {
+                            source: 'terminal_test',
+                            location: currentLocation
+                        }
+                    })
+                });
+                
+                const paymentData = await response.json();
+                
+                if (!paymentData.success) {
+                    throw new Error(paymentData.error || 'Failed to create payment intent');
+                }
+                
+                const clientSecret = paymentData.payment.client_secret;
+                const paymentIntentId = paymentData.payment.payment_intent_id;
+                log(`Payment intent created: ${paymentIntentId}`);
+                
+                // Collect payment method
+                log('Collecting payment method from terminal...');
+                updateStatus('Insert, tap, or swipe card on terminal...', 'info');
+                
+                const collectResult = await terminal.collectPaymentMethod(clientSecret);
+                
+                if (collectResult.error) {
+                    throw new Error(collectResult.error.message);
+                }
+                
+                log('Payment method collected, processing payment...');
+                updateStatus('Processing payment...', 'info');
+                
+                // Process payment
+                const processResult = await terminal.processPayment(collectResult.paymentIntent);
+                
+                if (processResult.error) {
+                    throw new Error(processResult.error.message);
+                }
+                
+                log('Payment successful!', 'success');
+                updateStatus('Payment successful! $1.00 charged.', 'success');
+                
+            } catch (error) {
+                log(`ERROR during payment: ${error.message}`, 'error');
+                updateStatus(`Payment failed: ${error.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

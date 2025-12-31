@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug LocalStorage Check-ins</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .key {
+            font-family: monospace;
+            background: #f0f0f0;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        pre {
+            background: #f8f8f8;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        .success { color: #22c55e; }
+        .warning { color: #f59e0b; }
+        .error { color: #ef4444; }
+    </style>
+</head>
+<body>
+    <h1>Debug LocalStorage Check-ins</h1>
+    
+    <div class="card">
+        <h2>LocalStorage Keys Related to Check-ins</h2>
+        <div id="keys"></div>
+    </div>
+    
+    <div class="card">
+        <h2>allCheckins Data</h2>
+        <pre id="allCheckins"></pre>
+    </div>
+    
+    <div class="card">
+        <h2>Individual Check-in Keys</h2>
+        <div id="individualKeys"></div>
+    </div>
+    
+    <div class="card">
+        <h2>Latest Check-in</h2>
+        <pre id="latestCheckin"></pre>
+    </div>
+
+    <div class="card">
+        <h2>Actions</h2>
+        <button onclick="copyToClipboard()">Copy allCheckins to Clipboard</button>
+        <button onclick="clearAllCheckins()">Clear All Check-ins</button>
+        <button onclick="location.reload()">Refresh</button>
+    </div>
+
+    <script>
+        function displayData() {
+            // Show all localStorage keys
+            const keysDiv = document.getElementById('keys');
+            const checkinKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && (key.includes('checkin') || key.includes('Checkin') || key === 'allCheckins')) {
+                    checkinKeys.push(key);
+                }
+            }
+            keysDiv.innerHTML = `<p>Found ${checkinKeys.length} check-in related keys:</p>` +
+                checkinKeys.map(k => `<span class="key">${k}</span>`).join(', ');
+
+            // Show allCheckins
+            const allCheckinsData = localStorage.getItem('allCheckins');
+            const allCheckinsDiv = document.getElementById('allCheckins');
+            if (allCheckinsData) {
+                try {
+                    const parsed = JSON.parse(allCheckinsData);
+                    allCheckinsDiv.textContent = JSON.stringify(parsed, null, 2);
+                    allCheckinsDiv.previousElementSibling.innerHTML = `allCheckins Data <span class="success">(${parsed.length} items)</span>`;
+                } catch (e) {
+                    allCheckinsDiv.textContent = 'Error parsing: ' + e.message;
+                    allCheckinsDiv.className = 'error';
+                }
+            } else {
+                allCheckinsDiv.textContent = 'No allCheckins data found';
+                allCheckinsDiv.className = 'warning';
+            }
+
+            // Show individual check-in keys
+            const individualDiv = document.getElementById('individualKeys');
+            const individualCheckins = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith('checkin_')) {
+                    try {
+                        const data = JSON.parse(localStorage.getItem(key));
+                        individualCheckins.push({ key, data });
+                    } catch (e) {
+                        individualCheckins.push({ key, error: e.message });
+                    }
+                }
+            }
+            
+            if (individualCheckins.length > 0) {
+                individualDiv.innerHTML = `<p>Found ${individualCheckins.length} individual check-ins:</p>` +
+                    individualCheckins.map(item => `
+                        <div class="card">
+                            <h4>${item.key}</h4>
+                            <pre>${item.data ? JSON.stringify(item.data, null, 2) : item.error}</pre>
+                        </div>
+                    `).join('');
+            } else {
+                individualDiv.innerHTML = '<p class="warning">No individual check-in keys found</p>';
+            }
+
+            // Show latest check-in
+            const latestData = localStorage.getItem('latest_checkin');
+            const latestDiv = document.getElementById('latestCheckin');
+            if (latestData) {
+                try {
+                    const parsed = JSON.parse(latestData);
+                    latestDiv.textContent = JSON.stringify(parsed, null, 2);
+                } catch (e) {
+                    latestDiv.textContent = 'Error parsing: ' + e.message;
+                    latestDiv.className = 'error';
+                }
+            } else {
+                latestDiv.textContent = 'No latest_checkin data found';
+                latestDiv.className = 'warning';
+            }
+        }
+
+        function copyToClipboard() {
+            const data = localStorage.getItem('allCheckins');
+            if (data) {
+                navigator.clipboard.writeText(data).then(() => {
+                    alert('Copied to clipboard!');
+                });
+            }
+        }
+
+        function clearAllCheckins() {
+            if (confirm('Are you sure you want to clear all check-ins?')) {
+                localStorage.removeItem('allCheckins');
+                localStorage.removeItem('latest_checkin');
+                // Remove individual check-in keys
+                for (let i = localStorage.length - 1; i >= 0; i--) {
+                    const key = localStorage.key(i);
+                    if (key && key.startsWith('checkin_')) {
+                        localStorage.removeItem(key);
+                    }
+                }
+                location.reload();
+            }
+        }
+
+        // Display data on load
+        displayData();
+    </script>
+</body>
+</html>

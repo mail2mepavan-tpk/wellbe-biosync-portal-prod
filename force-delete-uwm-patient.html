@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Force Delete UWM Patient</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .section { background: #f8f9fa; padding: 20px; margin: 20px 0; border-radius: 8px; border: 1px solid #ddd; }
+        button { padding: 10px 20px; margin: 5px; border: none; border-radius: 5px; cursor: pointer; font-size: 16px; }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-danger { background: #dc3545; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .error { color: #dc3545; font-weight: bold; }
+        .success { color: #28a745; font-weight: bold; }
+        pre { background: #f1f1f1; padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 12px; }
+        code { background: #f8f9fa; padding: 2px 4px; border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <h1>🔨 Force Delete UWM Patient</h1>
+    
+    <div class="section">
+        <h2>Direct Console Commands</h2>
+        <p>Since the patient is persisting, try these commands directly in the browser console:</p>
+        
+        <h3>Option 1: Force Clear All Check-ins</h3>
+        <pre><code>// Copy and paste this into the console
+localStorage.setItem('allCheckins', '[]');
+console.log('✅ Cleared all check-ins');
+window.location.reload();</code></pre>
+        
+        <h3>Option 2: Clear Today's Check-ins Only</h3>
+        <pre><code>// Copy and paste this into the console
+const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+const today = new Date().toLocaleDateString('en-CA');
+const filtered = allCheckins.filter(c => c.dateIn !== today);
+localStorage.setItem('allCheckins', JSON.stringify(filtered));
+console.log(`✅ Cleared today's check-ins. Remaining: ${filtered.length}`);
+window.location.reload();</code></pre>
+        
+        <h3>Option 3: Clear Specific Patient ID</h3>
+        <pre><code>// Copy and paste this into the console
+const patientId = '1757123330221_pu50473td'; // The ID from the error
+const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+const filtered = allCheckins.filter(c => c.id !== patientId);
+localStorage.setItem('allCheckins', JSON.stringify(filtered));
+console.log(`✅ Removed patient ${patientId}`);
+window.location.reload();</code></pre>
+    </div>
+    
+    <div class="section">
+        <h2>Supabase Sync Check</h2>
+        <button class="btn-primary" onclick="checkSupabase()">Check Supabase Data</button>
+        <button class="btn-danger" onclick="deleteFromSupabase()">Delete from Supabase</button>
+        <div id="supabaseResults"></div>
+    </div>
+    
+    <div class="section">
+        <h2>Force Sync Reset</h2>
+        <p>This will force the system to re-sync from scratch:</p>
+        <button class="btn-danger" onclick="forceSyncReset()">Force Sync Reset</button>
+        <div id="resetResults"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjM4MjI3MzIsImV4cCI6MjAzOTM5ODczMn0.6vC9BhPdZewCFQM_aFvYT-dGR-TWttLZLZoa7xnqHRU';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+        
+        async function checkSupabase() {
+            const results = document.getElementById('supabaseResults');
+            results.innerHTML = '<h3>Checking Supabase...</h3>';
+            
+            try {
+                // Get today's date
+                const today = new Date().toLocaleDateString('en-CA');
+                
+                // Query Supabase for UWM check-ins
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', 'UWM')
+                    .eq('date_in', today);
+                
+                if (error) {
+                    results.innerHTML += `<p class="error">Supabase Error: ${error.message}</p>`;
+                    return;
+                }
+                
+                if (data && data.length > 0) {
+                    results.innerHTML += `<h4>Found ${data.length} UWM patient(s) in Supabase:</h4>`;
+                    results.innerHTML += '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+                    
+                    // Show each patient
+                    data.forEach(patient => {
+                        results.innerHTML += `<p>- ${patient.patient_name} (ID: ${patient.id})</p>`;
+                    });
+                } else {
+                    results.innerHTML += '<p>No UWM patients found in Supabase for today.</p>';
+                }
+            } catch (e) {
+                results.innerHTML += `<p class="error">Error: ${e.message}</p>`;
+            }
+        }
+        
+        async function deleteFromSupabase() {
+            const results = document.getElementById('supabaseResults');
+            results.innerHTML = '<h3>Deleting from Supabase...</h3>';
+            
+            try {
+                const today = new Date().toLocaleDateString('en-CA');
+                
+                // Delete test patient from Supabase
+                const { error } = await supabase
+                    .from('patient_checkins')
+                    .delete()
+                    .eq('patient_name', 'test clientq')
+                    .eq('location', 'UWM')
+                    .eq('date_in', today);
+                
+                if (error) {
+                    results.innerHTML += `<p class="error">Delete Error: ${error.message}</p>`;
+                } else {
+                    results.innerHTML += '<p class="success">✅ Deleted from Supabase!</p>';
+                    results.innerHTML += '<p>Please refresh the Front Desk Dashboard.</p>';
+                }
+            } catch (e) {
+                results.innerHTML += `<p class="error">Error: ${e.message}</p>`;
+            }
+        }
+        
+        function forceSyncReset() {
+            const results = document.getElementById('resetResults');
+            results.innerHTML = '<h3>Forcing sync reset...</h3>';
+            
+            // Clear all sync-related keys
+            const syncKeys = [
+                'lastSyncTime',
+                'syncQueue',
+                'pendingChanges',
+                'syncState',
+                'dropbox_sync_last',
+                'dropbox_sync_queue'
+            ];
+            
+            syncKeys.forEach(key => {
+                localStorage.removeItem(key);
+            });
+            
+            // Clear all check-ins
+            localStorage.setItem('allCheckins', '[]');
+            
+            results.innerHTML += '<p class="success">✅ Sync reset complete!</p>';
+            results.innerHTML += '<p>The page will reload in 3 seconds...</p>';
+            
+            setTimeout(() => {
+                window.location.reload();
+            }, 3000);
+        }
+    </script>
+</body>
+</html>

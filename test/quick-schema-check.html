@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Quick Schema Check</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #000;
+            color: #0f0;
+        }
+        .error { color: #f00; }
+        .success { color: #0f0; }
+        pre { white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <h1>Quick Database Schema Check</h1>
+    <pre id="output">Loading...</pre>
+
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <script>
+        // Hardcode the test database credentials
+        const SUPABASE_URL = 'https://wxetegbitybszkdscdmi.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind4ZXRlZ2JpdHlic3prZHNjZG1pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Mjc0NDUxODUsImV4cCI6MjA0MzAyMTE4NX0.mJgmWMQDmU8x3OdFkIz6UqCV4h-GKJqICYA4vLBqhVU';
+        
+        const output = document.getElementById('output');
+        
+        async function checkEverything() {
+            output.textContent = 'Initializing Supabase client...\n';
+            
+            const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            
+            output.textContent += 'Client created.\n\n';
+            
+            // Check tables
+            const tables = ['master_patients', 'patient_check_ins', 'activity_logs'];
+            
+            for (const table of tables) {
+                output.textContent += `\n=== Checking ${table} ===\n`;
+                
+                try {
+                    const { data, error } = await supabase
+                        .from(table)
+                        .select('*')
+                        .limit(1);
+                    
+                    if (error) {
+                        output.textContent += `ERROR: ${error.message}\n`;
+                        output.textContent += `Code: ${error.code}\n`;
+                        output.textContent += `Details: ${JSON.stringify(error.details)}\n`;
+                    } else if (data && data.length > 0) {
+                        output.textContent += `SUCCESS: Table exists with columns:\n`;
+                        const columns = Object.keys(data[0]);
+                        columns.forEach(col => {
+                            output.textContent += `  - ${col}\n`;
+                        });
+                    } else {
+                        output.textContent += `Table exists but is empty.\n`;
+                        
+                        // Try to insert empty object to get column info from error
+                        const { error: insertError } = await supabase
+                            .from(table)
+                            .insert({});
+                        
+                        if (insertError && insertError.message) {
+                            output.textContent += `Column hint from error: ${insertError.message}\n`;
+                        }
+                    }
+                } catch (e) {
+                    output.textContent += `EXCEPTION: ${e.message}\n`;
+                }
+            }
+            
+            // Test minimal insert
+            output.textContent += `\n\n=== Testing Minimal Insert ===\n`;
+            const testData = {
+                patient_name: 'Quick Test',
+                phone_number: '555-0000',
+                location: 'Birmingham',
+                service: 'Test',
+                status: 'waiting'
+            };
+            
+            output.textContent += `Attempting to insert: ${JSON.stringify(testData, null, 2)}\n`;
+            
+            const { data: insertData, error: insertError } = await supabase
+                .from('patient_check_ins')
+                .insert([testData])
+                .select();
+            
+            if (insertError) {
+                output.textContent += `\nINSERT FAILED:\n`;
+                output.textContent += `Message: ${insertError.message}\n`;
+                output.textContent += `Code: ${insertError.code}\n`;
+                output.textContent += `Details: ${JSON.stringify(insertError.details)}\n`;
+                output.textContent += `Hint: ${insertError.hint || 'None'}\n`;
+            } else {
+                output.textContent += `\nINSERT SUCCESSFUL!\n`;
+                output.textContent += JSON.stringify(insertData, null, 2);
+            }
+            
+            output.textContent += `\n\nDone.`;
+        }
+        
+        checkEverything();
+    </script>
+</body>
+</html>

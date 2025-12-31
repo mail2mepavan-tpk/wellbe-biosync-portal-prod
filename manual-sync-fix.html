@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manual Sync Fix - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .success {
+            background: #d4edda;
+            border: 2px solid #28a745;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+            color: #155724;
+        }
+        .info {
+            background: #d1ecf1;
+            border: 2px solid #17a2b8;
+            padding: 20px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 18px;
+            margin: 10px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .danger-btn {
+            background: #dc3545;
+        }
+        .danger-btn:hover {
+            background: #c82333;
+        }
+        .success-btn {
+            background: #28a745;
+        }
+        .success-btn:hover {
+            background: #218838;
+        }
+        textarea {
+            width: 100%;
+            height: 200px;
+            font-family: monospace;
+            font-size: 12px;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Manual Sync Fix</h1>
+        
+        <div class="info">
+            <h2>Since cloud sync is failing, let's fix this manually:</h2>
+            <p>This tool will clean up your patient data to show only today's patients.</p>
+        </div>
+        
+        <button onclick="showCurrentState()">📊 Show Current State</button>
+        <button class="danger-btn" onclick="cleanToTodayOnly()">🧹 Keep Today's Patients Only</button>
+        <button class="success-btn" onclick="exportCleanData()">💾 Export Clean Data</button>
+        
+        <div id="currentState"></div>
+        
+        <div style="margin-top: 30px;">
+            <h3>Option 2: Import Data from Gabby's Computer</h3>
+            <p>If Gabby can export her data, paste it here:</p>
+            <textarea id="importData" placeholder="Paste exported data here..."></textarea>
+            <button onclick="importData()">📥 Import Data</button>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script>
+        const today = new Date().toISOString().split('T')[0];
+        const location = localStorage.getItem('dashboardLocation') || 'Birmingham';
+        
+        function showCurrentState() {
+            const stateDiv = document.getElementById('currentState');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            // Group by date and location
+            const byDateLocation = {};
+            allCheckins.forEach(c => {
+                const date = c.dateIn || c.date_in;
+                const loc = c.location;
+                const key = `${date}_${loc}`;
+                if (!byDateLocation[key]) {
+                    byDateLocation[key] = {
+                        date: date,
+                        location: loc,
+                        patients: []
+                    };
+                }
+                byDateLocation[key].patients.push(c);
+            });
+            
+            // Get today's patients for current location
+            const todayKey = `${today}_${location}`;
+            const todayPatients = byDateLocation[todayKey]?.patients || [];
+            
+            let html = '<h2>Current State:</h2>';
+            html += `<p><strong>Total patients in system:</strong> ${allCheckins.length}</p>`;
+            html += `<p><strong>Today's ${location} patients:</strong> ${todayPatients.length}</p>`;
+            
+            // Show breakdown
+            html += '<h3>Breakdown by Date/Location:</h3>';
+            html += '<table><tr><th>Date</th><th>Location</th><th>Count</th><th>Status</th></tr>';
+            
+            Object.keys(byDateLocation).sort().reverse().slice(0, 10).forEach(key => {
+                const group = byDateLocation[key];
+                const isToday = group.date === today;
+                const statusCounts = {};
+                group.patients.forEach(p => {
+                    statusCounts[p.status] = (statusCounts[p.status] || 0) + 1;
+                });
+                
+                html += `<tr style="${isToday ? 'background: #d4edda;' : ''}">
+                    <td>${group.date} ${isToday ? '(TODAY)' : ''}</td>
+                    <td>${group.location}</td>
+                    <td>${group.patients.length}</td>
+                    <td>${Object.entries(statusCounts).map(([status, count]) => `${status}: ${count}`).join(', ')}</td>
+                </tr>`;
+            });
+            html += '</table>';
+            
+            // Show today's patients detail
+            if (todayPatients.length > 0) {
+                html += `<h3>Today's ${location} Patients:</h3>`;
+                html += '<table><tr><th>Name</th><th>Time</th><th>Status</th><th>Service</th></tr>';
+                todayPatients.forEach(p => {
+                    html += `<tr>
+                        <td>${p.name || p.patient_name}</td>
+                        <td>${p.timeIn || p.check_in_time}</td>
+                        <td>${p.status}</td>
+                        <td>${p.reason || ''}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+            }
+            
+            stateDiv.innerHTML = html;
+        }
+        
+        function cleanToTodayOnly() {
+            const resultsDiv = document.getElementById('results');
+            
+            // Get all checkins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            // Filter to only today's checkins
+            const todayCheckins = allCheckins.filter(c => {
+                const date = c.dateIn || c.date_in;
+                return date === today;
+            });
+            
+            // Remove duplicates based on patient name and location
+            const unique = [];
+            const seen = new Set();
+            
+            todayCheckins.forEach(c => {
+                const key = `${c.name || c.patient_name}_${c.location}_${c.timeIn || c.check_in_time}`;
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    unique.push(c);
+                }
+            });
+            
+            // Save cleaned data
+            localStorage.setItem('allCheckins', JSON.stringify(unique));
+            
+            // Clear other junk
+            localStorage.removeItem('deletedToday');
+            localStorage.removeItem('lastCloudPull');
+            
+            // Clear archives
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && (key.startsWith('archive_') || key.startsWith('broadcast_'))) {
+                    keysToRemove.push(key);
+                }
+            }
+            keysToRemove.forEach(key => localStorage.removeItem(key));
+            
+            resultsDiv.innerHTML = `<div class="success">
+                <h2>✅ Cleanup Complete!</h2>
+                <p><strong>Before:</strong> ${allCheckins.length} total patients</p>
+                <p><strong>After:</strong> ${unique.length} patients (today only, no duplicates)</p>
+                <p><strong>Removed:</strong> ${allCheckins.length - unique.length} old/duplicate entries</p>
+                <button class="success-btn" onclick="window.location.href='front-desk-dashboard.html'">
+                    📊 Go to Dashboard
+                </button>
+            </div>`;
+            
+            // Refresh display
+            showCurrentState();
+        }
+        
+        function exportCleanData() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => {
+                const date = c.dateIn || c.date_in;
+                return date === today;
+            });
+            
+            const exportData = {
+                date: today,
+                location: location,
+                checkins: todayCheckins,
+                exportTime: new Date().toISOString()
+            };
+            
+            const blob = new Blob([JSON.stringify(exportData, null, 2)], {type: 'application/json'});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `bewell-checkins-${today}.json`;
+            a.click();
+            
+            document.getElementById('results').innerHTML = `<div class="success">
+                <p>✅ Data exported! Send this file to support or import on another computer.</p>
+            </div>`;
+        }
+        
+        function importData() {
+            const importText = document.getElementById('importData').value.trim();
+            
+            if (!importText) {
+                alert('Please paste data to import');
+                return;
+            }
+            
+            try {
+                const importedData = JSON.parse(importText);
+                
+                if (importedData.checkins) {
+                    // Clear current data
+                    localStorage.setItem('allCheckins', JSON.stringify(importedData.checkins));
+                    
+                    document.getElementById('results').innerHTML = `<div class="success">
+                        <h2>✅ Data Imported!</h2>
+                        <p><strong>Imported:</strong> ${importedData.checkins.length} patients</p>
+                        <p><strong>Date:</strong> ${importedData.date}</p>
+                        <button class="success-btn" onclick="window.location.href='front-desk-dashboard.html'">
+                            Go to Dashboard
+                        </button>
+                    </div>`;
+                    
+                    showCurrentState();
+                } else {
+                    throw new Error('Invalid data format');
+                }
+            } catch (error) {
+                alert('Error importing data: ' + error.message);
+            }
+        }
+        
+        // Show state on load
+        showCurrentState();
+    </script>
+</body>
+</html>

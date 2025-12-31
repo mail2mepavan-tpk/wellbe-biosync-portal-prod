@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Check Staff Calendar Colors</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #3E5B3D;
+            margin-bottom: 2rem;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+        .color-box {
+            display: inline-block;
+            width: 30px;
+            height: 30px;
+            border-radius: 4px;
+            border: 1px solid #ccc;
+            vertical-align: middle;
+            margin-right: 10px;
+        }
+        .status {
+            padding: 1rem;
+            border-radius: 5px;
+            margin-bottom: 1rem;
+        }
+        .loading { background: #e3f2fd; color: #1976d2; }
+        .success { background: #e8f5e9; color: #2e7d32; }
+        .error { background: #ffebee; color: #c62828; }
+        .update-btn {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-left: 5px;
+        }
+        .update-btn:hover {
+            background: #2d4a2c;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎨 Staff Calendar Colors Check</h1>
+        
+        <div id="status" class="status loading">Connecting to database...</div>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://rkoqgdveaztoozpuchep.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJrb3FnZHZlYXp0b296cHVjaGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzE4OTcxODMsImV4cCI6MjA0NzQ3MzE4M30.0TW-mj5t-dMLinFxx5mjL6O9_d5BU3lNVJyOHhtv52o5Q';
+        
+        const { createClient } = window.supabase;
+        const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        async function checkStaffTable() {
+            const statusEl = document.getElementById('status');
+            const resultsEl = document.getElementById('results');
+            
+            try {
+                // First, check which table exists
+                statusEl.textContent = 'Checking for staff tables...';
+                statusEl.className = 'status loading';
+                
+                // Try staff table first
+                const { data: staffData, error: staffError } = await supabase
+                    .from('staff')
+                    .select('*')
+                    .limit(10);
+                
+                if (!staffError) {
+                    console.log('Found staff table:', staffData);
+                    displayStaffData(staffData, 'staff', resultsEl);
+                    statusEl.textContent = '✅ Found staff table';
+                    statusEl.className = 'status success';
+                } else {
+                    // Try staff_members table
+                    const { data: membersData, error: membersError } = await supabase
+                        .from('staff_members')
+                        .select('*')
+                        .limit(10);
+                    
+                    if (!membersError) {
+                        console.log('Found staff_members table:', membersData);
+                        displayStaffData(membersData, 'staff_members', resultsEl);
+                        statusEl.textContent = '✅ Found staff_members table';
+                        statusEl.className = 'status success';
+                    } else {
+                        resultsEl.innerHTML = '<p>No staff tables found. Errors:</p>' + 
+                            '<pre>' + JSON.stringify({ staffError, membersError }, null, 2) + '</pre>';
+                        statusEl.textContent = '❌ No staff tables found';
+                        statusEl.className = 'status error';
+                    }
+                }
+                
+            } catch (error) {
+                console.error('Error:', error);
+                statusEl.textContent = `❌ Error: ${error.message}`;
+                statusEl.className = 'status error';
+            }
+        }
+        
+        function displayStaffData(data, tableName, container) {
+            if (!data || data.length === 0) {
+                container.innerHTML = `<p>No data in ${tableName} table</p>`;
+                return;
+            }
+            
+            // Check if calendar_color column exists
+            const hasCalendarColor = data[0].hasOwnProperty('calendar_color');
+            
+            let html = `<h2>Table: ${tableName}</h2>`;
+            html += `<p>Calendar color column: ${hasCalendarColor ? '✅ EXISTS' : '❌ MISSING'}</p>`;
+            
+            if (!hasCalendarColor) {
+                html += `
+                    <div style="background: #fff3cd; padding: 1rem; border-radius: 5px; margin: 1rem 0;">
+                        <h3>⚠️ calendar_color column is missing!</h3>
+                        <p>Run this SQL to add it:</p>
+                        <pre style="background: #f8f9fa; padding: 1rem; border-radius: 4px;">
+ALTER TABLE ${tableName} 
+ADD COLUMN IF NOT EXISTS calendar_color VARCHAR(7);
+
+-- Set default colors
+UPDATE ${tableName} SET calendar_color = '#3f51b5' WHERE name ILIKE '%silvio%' AND calendar_color IS NULL;
+UPDATE ${tableName} SET calendar_color = '#4caf50' WHERE name ILIKE '%pontip%' AND calendar_color IS NULL;
+UPDATE ${tableName} SET calendar_color = '#795548' WHERE name ILIKE '%rachel%' AND calendar_color IS NULL;
+UPDATE ${tableName} SET calendar_color = '#9e9e9e' WHERE calendar_color IS NULL;</pre>
+                    </div>
+                `;
+            }
+            
+            html += '<table>';
+            html += '<thead><tr><th>ID</th><th>Name</th><th>Calendar Color</th><th>Actions</th></tr></thead>';
+            html += '<tbody>';
+            
+            data.forEach(staff => {
+                const name = staff.name || `${staff.first_name || ''} ${staff.last_name || ''}`.trim();
+                const color = staff.calendar_color || '#9e9e9e';
+                
+                html += `<tr>
+                    <td>${staff.id}</td>
+                    <td>${name}</td>
+                    <td>
+                        <span class="color-box" style="background-color: ${color}"></span>
+                        <input type="color" id="color-${staff.id}" value="${color}" />
+                        <button class="update-btn" onclick="updateColor('${tableName}', '${staff.id}', 'color-${staff.id}')">Update</button>
+                    </td>
+                    <td>${hasCalendarColor ? color : 'No calendar_color column'}</td>
+                </tr>`;
+            });
+            
+            html += '</tbody></table>';
+            container.innerHTML = html;
+        }
+        
+        window.updateColor = async function(tableName, staffId, inputId) {
+            const colorInput = document.getElementById(inputId);
+            const newColor = colorInput.value;
+            
+            try {
+                const { error } = await supabase
+                    .from(tableName)
+                    .update({ calendar_color: newColor })
+                    .eq('id', staffId);
+                
+                if (error) throw error;
+                
+                alert(`Color updated to ${newColor}`);
+                checkStaffTable(); // Refresh
+            } catch (error) {
+                alert(`Error updating color: ${error.message}`);
+            }
+        };
+        
+        // Run check on page load
+        checkStaffTable();
+    </script>
+</body>
+</html>

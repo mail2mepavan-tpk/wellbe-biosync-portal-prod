@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Today's Patient Check-ins</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .stats {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        table {
+            width: 100%;
+            background: white;
+            border-collapse: collapse;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #A47C5B;
+            color: white;
+        }
+        tr:hover {
+            background: #f5f5f5;
+        }
+        .location-filter {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        select {
+            padding: 8px 16px;
+            font-size: 16px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+        }
+        .error {
+            color: red;
+            text-align: center;
+            padding: 20px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Today's Patient Check-ins</h1>
+    
+    <div class="location-filter">
+        <label for="location">Location: </label>
+        <select id="location" onchange="loadPatients()">
+            <option value="all">All Locations</option>
+            <option value="Birmingham">Birmingham</option>
+            <option value="Berkley">Berkley</option>
+            <option value="UWM">UWM</option>
+        </select>
+    </div>
+    
+    <div class="stats" id="stats">
+        <h3>Loading statistics...</h3>
+    </div>
+    
+    <div id="loading" class="loading">Loading patient data...</div>
+    <div id="error" class="error" style="display: none;"></div>
+    
+    <table id="patientsTable" style="display: none;">
+        <thead>
+            <tr>
+                <th>Time In</th>
+                <th>Name</th>
+                <th>Phone</th>
+                <th>Service</th>
+                <th>Status</th>
+                <th>Location</th>
+                <th>Source</th>
+            </tr>
+        </thead>
+        <tbody id="patientsBody">
+        </tbody>
+    </table>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function loadPatients() {
+            const loading = document.getElementById('loading');
+            const error = document.getElementById('error');
+            const table = document.getElementById('patientsTable');
+            const tbody = document.getElementById('patientsBody');
+            const stats = document.getElementById('stats');
+            const location = document.getElementById('location').value;
+            
+            loading.style.display = 'block';
+            error.style.display = 'none';
+            table.style.display = 'none';
+            
+            try {
+                // Get today's date
+                const today = new Date().toISOString().split('T')[0];
+                
+                // Query Supabase
+                let query = supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .order('time_in', { ascending: false });
+                
+                if (location !== 'all') {
+                    query = query.eq('location', location);
+                }
+                
+                const { data, error: dbError } = await query;
+                
+                if (dbError) throw dbError;
+                
+                // Update stats
+                const totalPatients = data.length;
+                const waitingPatients = data.filter(p => p.status === 'waiting').length;
+                const inTreatment = data.filter(p => p.status === 'in-treatment').length;
+                const completed = data.filter(p => p.status === 'was-seen').length;
+                
+                stats.innerHTML = `
+                    <h3>Today's Statistics (${today})</h3>
+                    <p><strong>Total Check-ins:</strong> ${totalPatients}</p>
+                    <p><strong>Waiting:</strong> ${waitingPatients}</p>
+                    <p><strong>In Treatment:</strong> ${inTreatment}</p>
+                    <p><strong>Completed:</strong> ${completed}</p>
+                `;
+                
+                // Clear table
+                tbody.innerHTML = '';
+                
+                // Populate table
+                if (data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">No patients checked in today</td></tr>';
+                } else {
+                    data.forEach(patient => {
+                        const row = tbody.insertRow();
+                        row.innerHTML = `
+                            <td>${patient.time_in || 'N/A'}</td>
+                            <td>${patient.name || 'N/A'}</td>
+                            <td>${patient.phone || 'N/A'}</td>
+                            <td>${patient.reason || 'N/A'}</td>
+                            <td>${patient.status || 'waiting'}</td>
+                            <td>${patient.location || 'N/A'}</td>
+                            <td>${patient.source || 'N/A'}</td>
+                        `;
+                    });
+                }
+                
+                loading.style.display = 'none';
+                table.style.display = 'table';
+                
+            } catch (err) {
+                console.error('Error loading patients:', err);
+                error.textContent = 'Error loading patient data: ' + err.message;
+                error.style.display = 'block';
+                loading.style.display = 'none';
+            }
+        }
+        
+        // Load patients on page load
+        window.addEventListener('DOMContentLoaded', loadPatients);
+        
+        // Auto-refresh every 30 seconds
+        setInterval(loadPatients, 30000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BioSync Upload Test - Fixed Version</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #2d3748;
+            margin-bottom: 30px;
+        }
+        
+        .form-group {
+            margin-bottom: 20px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 500;
+            color: #4a5568;
+        }
+        
+        input[type="text"], input[type="file"] {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        
+        .btn {
+            background: #667eea;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 500;
+        }
+        
+        .btn:hover {
+            background: #5a67d8;
+        }
+        
+        .btn:disabled {
+            background: #a0aec0;
+            cursor: not-allowed;
+        }
+        
+        .results {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f7fafc;
+            border-radius: 6px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 14px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .success {
+            color: #48bb78;
+            font-weight: bold;
+        }
+        
+        .error {
+            color: #f56565;
+            font-weight: bold;
+        }
+        
+        .info {
+            color: #3182ce;
+        }
+        
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-left: 10px;
+            vertical-align: middle;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 BioSync Upload Test - Fixed Version</h1>
+        
+        <form id="uploadForm">
+            <div class="form-group">
+                <label for="reportId">Report ID:</label>
+                <input type="text" id="reportId" name="reportId" value="test-report-123" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="patientEmail">Patient Email:</label>
+                <input type="text" id="patientEmail" name="patientEmail" value="test@example.com" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="file">Select File:</label>
+                <input type="file" id="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" required>
+            </div>
+            
+            <button type="submit" class="btn" id="uploadBtn">Upload File</button>
+        </form>
+        
+        <div id="results" class="results" style="display: none;"></div>
+    </div>
+
+    <script>
+        const form = document.getElementById('uploadForm');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const resultsDiv = document.getElementById('results');
+        
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type === 'error' ? 'error' : type === 'success' ? 'success' : 'info';
+            resultsDiv.innerHTML += `<span class="${className}">[${timestamp}] ${message}</span>\n`;
+            resultsDiv.scrollTop = resultsDiv.scrollHeight;
+        }
+        
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const reportId = document.getElementById('reportId').value;
+            const patientEmail = document.getElementById('patientEmail').value;
+            const fileInput = document.getElementById('file');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('Please select a file');
+                return;
+            }
+            
+            // Show results div
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = '';
+            
+            // Disable button and show loading
+            uploadBtn.disabled = true;
+            uploadBtn.innerHTML = 'Uploading... <span class="loading"></span>';
+            
+            log('Starting upload...', 'info');
+            log(`File: ${file.name} (${file.size} bytes, ${file.type})`, 'info');
+            log(`Report ID: ${reportId}`, 'info');
+            log(`Patient Email: ${patientEmail}`, 'info');
+            
+            try {
+                // Create FormData
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('reportId', reportId);
+                formData.append('report_id', reportId); // Send both formats
+                formData.append('patientId', patientEmail);
+                formData.append('patient_id', patientEmail); // Send both formats
+                formData.append('submission_id', patientEmail); // Legacy format
+                formData.append('fileType', file.type.includes('pdf') ? 'bloodwork' : 'other');
+                formData.append('file_type', file.type.includes('pdf') ? 'bloodwork' : 'other');
+                formData.append('uploadedBy', 'Test User');
+                
+                log('Sending request to upload endpoint...', 'info');
+                
+                const response = await fetch('/.netlify/functions/biosync-upload-file', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                log(`Response status: ${response.status} ${response.statusText}`, response.ok ? 'success' : 'error');
+                
+                const result = await response.json();
+                
+                if (response.ok && result.success) {
+                    log('✅ Upload successful!', 'success');
+                    log('Response:', 'info');
+                    log(JSON.stringify(result, null, 2), 'info');
+                    
+                    if (result.files && result.files.length > 0) {
+                        log('\nUploaded file details:', 'success');
+                        result.files.forEach(file => {
+                            log(`- ID: ${file.id}`, 'info');
+                            log(`  Name: ${file.file_name}`, 'info');
+                            log(`  Path: ${file.file_path}`, 'info');
+                            log(`  URL: ${file.file_url || file.metadata?.public_url || 'N/A'}`, 'info');
+                        });
+                    }
+                } else {
+                    log('❌ Upload failed!', 'error');
+                    log(`Error: ${result.error || 'Unknown error'}`, 'error');
+                    log('Full response:', 'error');
+                    log(JSON.stringify(result, null, 2), 'error');
+                }
+                
+            } catch (error) {
+                log('❌ Request failed!', 'error');
+                log(`Error: ${error.message}`, 'error');
+                console.error('Full error:', error);
+            } finally {
+                // Re-enable button
+                uploadBtn.disabled = false;
+                uploadBtn.innerHTML = 'Upload File';
+            }
+        });
+    </script>
+</body>
+</html>

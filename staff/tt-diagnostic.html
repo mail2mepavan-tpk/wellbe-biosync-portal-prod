@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TT System Diagnostic</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 2rem;
+            background: #f5f7fa;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 1rem;
+        }
+        .section {
+            margin: 2rem 0;
+            padding: 1rem;
+            background: #f8f9fa;
+            border-radius: 6px;
+            border-left: 4px solid #A47C5B;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 0.5rem 0;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 0.5rem 0;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 0.5rem 0;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 0.5rem 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1rem 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+        .btn {
+            padding: 0.5rem 1rem;
+            background: #A47C5B;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 0.25rem;
+        }
+        .btn:hover {
+            background: #8B6848;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 1rem;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Total Transformation System Diagnostic</h1>
+        <p>Comprehensive check of TT system data integrity</p>
+        
+        <div id="results">Loading...</div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function runDiagnostic() {
+            const resultsDiv = document.getElementById('results');
+            let html = '';
+            const issues = [];
+            
+            try {
+                // 1. Check TT enrolled patients
+                html += `<div class="section">`;
+                html += `<h2>1. Checking TT Enrolled Patients</h2>`;
+                
+                const { data: patients, error: patientsError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .not('tt_enrollment_status', 'is', null)
+                    .order('created_at', { ascending: false });
+                
+                if (patientsError) {
+                    html += `<div class="error">Error loading patients: ${patientsError.message}</div>`;
+                    issues.push(`Cannot load TT patients: ${patientsError.message}`);
+                } else {
+                    html += `<div class="success">Found ${patients?.length || 0} TT enrolled patients</div>`;
+                    
+                    if (patients && patients.length > 0) {
+                        html += `<table>`;
+                        html += `<thead><tr>`;
+                        html += `<th>Patient</th>`;
+                        html += `<th>Email</th>`;
+                        html += `<th>Status</th>`;
+                        html += `<th>Week</th>`;
+                        html += `<th>Intakes</th>`;
+                        html += `<th>Plans</th>`;
+                        html += `<th>Actions</th>`;
+                        html += `</tr></thead>`;
+                        html += `<tbody>`;
+                        
+                        for (const patient of patients) {
+                            // Check intakes
+                            const { data: intakes, error: intakesError } = await supabase
+                                .from('tt_intakes')
+                                .select('*')
+                                .eq('patient_id', patient.id);
+                            
+                            // Check plans
+                            const { data: plans, error: plansError } = await supabase
+                                .from('tt_weekly_plans')
+                                .select('*')
+                                .eq('patient_id', patient.id);
+                            
+                            const intakeCount = intakes?.length || 0;
+                            const planCount = plans?.length || 0;
+                            
+                            html += `<tr>`;
+                            html += `<td>${patient.first_name} ${patient.last_name}</td>`;
+                            html += `<td>${patient.email}</td>`;
+                            html += `<td>${patient.tt_enrollment_status}</td>`;
+                            html += `<td>${patient.tt_current_week || 0}</td>`;
+                            html += `<td>${intakeCount} ${intakesError ? '⚠️' : ''}</td>`;
+                            html += `<td>${planCount} ${plansError ? '⚠️' : ''}</td>`;
+                            html += `<td>`;
+                            
+                            if (intakeCount === 0) {
+                                html += `<button class="btn" onclick="createTestIntake('${patient.id}', '${patient.first_name}', '${patient.last_name}')">Create Test Intake</button>`;
+                                issues.push(`${patient.first_name} ${patient.last_name} has no intake records`);
+                            }
+                            
+                            html += `</td>`;
+                            html += `</tr>`;
+                        }
+                        
+                        html += `</tbody></table>`;
+                    }
+                }
+                
+                html += `</div>`;
+                
+                // 2. Check orphaned intakes
+                html += `<div class="section">`;
+                html += `<h2>2. Checking for Orphaned Intakes</h2>`;
+                
+                const { data: allIntakes, error: intakesError } = await supabase
+                    .from('tt_intakes')
+                    .select('*');
+                
+                if (intakesError) {
+                    html += `<div class="error">Error loading intakes: ${intakesError.message}</div>`;
+                } else {
+                    html += `<div class="info">Total intakes in database: ${allIntakes?.length || 0}</div>`;
+                    
+                    // Check for orphaned intakes
+                    let orphanedCount = 0;
+                    if (allIntakes && allIntakes.length > 0) {
+                        for (const intake of allIntakes) {
+                            const { data: patient } = await supabase
+                                .from('master_patients')
+                                .select('id, first_name, last_name')
+                                .eq('id', intake.patient_id)
+                                .single();
+                            
+                            if (!patient) {
+                                orphanedCount++;
+                                issues.push(`Orphaned intake ${intake.id} has no matching patient`);
+                            }
+                        }
+                    }
+                    
+                    if (orphanedCount > 0) {
+                        html += `<div class="warning">Found ${orphanedCount} orphaned intakes</div>`;
+                    } else {
+                        html += `<div class="success">No orphaned intakes found</div>`;
+                    }
+                }
+                
+                html += `</div>`;
+                
+                // 3. Check versioning system
+                html += `<div class="section">`;
+                html += `<h2>3. Checking Versioning System</h2>`;
+                
+                const { data: versionedIntakes } = await supabase
+                    .from('tt_intakes')
+                    .select('*')
+                    .not('version_number', 'is', null);
+                
+                const { data: currentVersions } = await supabase
+                    .from('tt_intakes')
+                    .select('*')
+                    .eq('is_current_version', true);
+                
+                html += `<div class="info">Intakes with version numbers: ${versionedIntakes?.length || 0}</div>`;
+                html += `<div class="info">Current version intakes: ${currentVersions?.length || 0}</div>`;
+                
+                html += `</div>`;
+                
+                // 4. Summary
+                html += `<div class="section">`;
+                html += `<h2>Summary</h2>`;
+                
+                if (issues.length === 0) {
+                    html += `<div class="success">✅ No issues found! TT system data appears to be healthy.</div>`;
+                } else {
+                    html += `<div class="warning">⚠️ Found ${issues.length} issues:</div>`;
+                    html += `<ul>`;
+                    issues.forEach(issue => {
+                        html += `<li>${issue}</li>`;
+                    });
+                    html += `</ul>`;
+                }
+                
+                html += `</div>`;
+                
+                // 5. Quick Actions
+                html += `<div class="section">`;
+                html += `<h2>Quick Actions</h2>`;
+                html += `<button class="btn" onclick="location.reload()">Refresh Diagnostic</button>`;
+                html += `<button class="btn" onclick="window.open('/staff/tt/report-viewer.html', '_blank')">Open TT Reports</button>`;
+                html += `</div>`;
+                
+            } catch (error) {
+                html = `<div class="error">Diagnostic Error: ${error.message}</div>`;
+            }
+            
+            resultsDiv.innerHTML = html;
+        }
+        
+        // Create test intake
+        window.createTestIntake = async function(patientId, firstName, lastName) {
+            if (!confirm(`Create test intake for ${firstName} ${lastName}?`)) return;
+            
+            const testData = {
+                patient_id: patientId,
+                form_data: {
+                    first_name: firstName,
+                    last_name: lastName,
+                    email: `${firstName.toLowerCase()}.${lastName.toLowerCase()}@test.com`,
+                    phone: '555-0123',
+                    dob: '1990-01-01',
+                    preferred_location: 'Birmingham',
+                    height_inches: 70,
+                    weight_lbs: 180,
+                    medical_conditions: 'Test data - no conditions',
+                    medications: 'None',
+                    goals: 'Test intake for diagnostic purposes',
+                    motivation: '10',
+                    created_at: new Date().toISOString()
+                },
+                processing_status: 'complete',
+                version_number: 1,
+                is_current_version: true
+            };
+            
+            const { data, error } = await supabase
+                .from('tt_intakes')
+                .insert(testData);
+            
+            if (error) {
+                alert(`Error creating test intake: ${error.message}`);
+            } else {
+                alert('Test intake created successfully!');
+                location.reload();
+            }
+        }
+        
+        // Run diagnostic on load
+        runDiagnostic();
+    </script>
+</body>
+</html>

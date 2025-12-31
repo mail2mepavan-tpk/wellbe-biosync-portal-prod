@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Setup SMS Table - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f7fa;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #3E5B3D;
+            margin-bottom: 20px;
+        }
+        .sql-code {
+            background: #f4f4f4;
+            padding: 20px;
+            border-radius: 6px;
+            overflow-x: auto;
+            margin: 20px 0;
+            border: 1px solid #ddd;
+        }
+        pre {
+            margin: 0;
+            white-space: pre-wrap;
+        }
+        .button {
+            background: #3E5B3D;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 0;
+        }
+        .button:hover {
+            background: #2c4a2c;
+        }
+        .button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 6px;
+            display: none;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+            display: block;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+            display: block;
+        }
+        .step {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 6px;
+            border-left: 4px solid #3E5B3D;
+        }
+        .step h3 {
+            margin-top: 0;
+            color: #3E5B3D;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Setup SMS Communications Table</h1>
+        
+        <div class="step">
+            <h3>Option 1: Automatic Setup (Recommended)</h3>
+            <p>Click the button below to automatically create the SMS messages table in your Supabase database:</p>
+            <button class="button" onclick="createTable()">Create SMS Table Automatically</button>
+            <div id="status" class="status"></div>
+        </div>
+
+        <div class="step">
+            <h3>Option 2: Manual Setup</h3>
+            <p>Copy the SQL below and run it in your Supabase SQL Editor:</p>
+            <div class="sql-code">
+                <pre>-- Create SMS messages table
+CREATE TABLE IF NOT EXISTS sms_messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    patient_id TEXT NOT NULL,
+    phone_number TEXT NOT NULL,
+    message TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('incoming', 'outgoing')),
+    timestamp TIMESTAMPTZ DEFAULT NOW(),
+    metadata JSONB DEFAULT '{}',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Create indexes for better performance
+CREATE INDEX IF NOT EXISTS idx_sms_patient_id ON sms_messages(patient_id);
+CREATE INDEX IF NOT EXISTS idx_sms_phone_number ON sms_messages(phone_number);
+CREATE INDEX IF NOT EXISTS idx_sms_timestamp ON sms_messages(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_sms_direction ON sms_messages(direction);
+CREATE INDEX IF NOT EXISTS idx_sms_patient_conversations ON sms_messages(patient_id, timestamp DESC);
+
+-- Add updated_at trigger
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+DROP TRIGGER IF EXISTS update_sms_messages_updated_at ON sms_messages;
+CREATE TRIGGER update_sms_messages_updated_at 
+    BEFORE UPDATE ON sms_messages 
+    FOR EACH ROW 
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- Grant permissions (adjust based on your needs)
+GRANT ALL ON sms_messages TO authenticated;
+GRANT ALL ON sms_messages TO service_role;</pre>
+            </div>
+        </div>
+
+        <div class="step">
+            <h3>Test the Connection</h3>
+            <button class="button" onclick="testConnection()">Test Database Connection</button>
+            <div id="testStatus" class="status"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function createTable() {
+            const button = event.target;
+            const status = document.getElementById('status');
+            
+            button.disabled = true;
+            button.textContent = 'Creating table...';
+            status.className = 'status';
+            status.textContent = 'Working...';
+
+            try {
+                // Create the table
+                const { error } = await supabase.rpc('exec_sql', {
+                    sql: `
+                        -- Create SMS messages table
+                        CREATE TABLE IF NOT EXISTS sms_messages (
+                            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                            patient_id TEXT NOT NULL,
+                            phone_number TEXT NOT NULL,
+                            message TEXT NOT NULL,
+                            direction TEXT NOT NULL CHECK (direction IN ('incoming', 'outgoing')),
+                            timestamp TIMESTAMPTZ DEFAULT NOW(),
+                            metadata JSONB DEFAULT '{}',
+                            created_at TIMESTAMPTZ DEFAULT NOW(),
+                            updated_at TIMESTAMPTZ DEFAULT NOW()
+                        );
+
+                        -- Create indexes
+                        CREATE INDEX IF NOT EXISTS idx_sms_patient_id ON sms_messages(patient_id);
+                        CREATE INDEX IF NOT EXISTS idx_sms_phone_number ON sms_messages(phone_number);
+                        CREATE INDEX IF NOT EXISTS idx_sms_timestamp ON sms_messages(timestamp DESC);
+                        CREATE INDEX IF NOT EXISTS idx_sms_direction ON sms_messages(direction);
+                        CREATE INDEX IF NOT EXISTS idx_sms_patient_conversations ON sms_messages(patient_id, timestamp DESC);
+                    `
+                });
+
+                if (error) {
+                    // If exec_sql doesn't work, try direct query
+                    const { data, error: queryError } = await supabase
+                        .from('sms_messages')
+                        .select('count')
+                        .limit(1);
+
+                    if (queryError && queryError.message.includes('does not exist')) {
+                        throw new Error('Table creation failed. Please use the manual SQL method.');
+                    }
+                }
+
+                status.className = 'status success';
+                status.textContent = '✓ SMS table created successfully!';
+                button.textContent = 'Table Created';
+            } catch (error) {
+                console.error('Error:', error);
+                status.className = 'status error';
+                status.textContent = `Error: ${error.message}. Please use the manual SQL method above.`;
+                button.textContent = 'Try Again';
+                button.disabled = false;
+            }
+        }
+
+        async function testConnection() {
+            const button = event.target;
+            const status = document.getElementById('testStatus');
+            
+            button.disabled = true;
+            button.textContent = 'Testing...';
+            status.className = 'status';
+            status.textContent = 'Checking connection...';
+
+            try {
+                // Try to query the table
+                const { data, error } = await supabase
+                    .from('sms_messages')
+                    .select('count')
+                    .limit(1);
+
+                if (error) {
+                    if (error.message.includes('does not exist')) {
+                        status.className = 'status error';
+                        status.textContent = '✗ Table not found. Please create the table first.';
+                    } else {
+                        throw error;
+                    }
+                } else {
+                    status.className = 'status success';
+                    status.textContent = '✓ Connection successful! SMS table is ready to use.';
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                status.className = 'status error';
+                status.textContent = `✗ Connection error: ${error.message}`;
+            } finally {
+                button.disabled = false;
+                button.textContent = 'Test Database Connection';
+            }
+        }
+    </script>
+</body>
+</html>

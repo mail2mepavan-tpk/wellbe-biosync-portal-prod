@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test iPad Cloud Sync</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success { color: #28a745; font-weight: bold; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning { color: #ffc107; font-weight: bold; }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Test iPad → Cloud → Computer Sync</h1>
+        
+        <div class="section">
+            <h2>Step 1: Check What's in Cloud</h2>
+            <button onclick="checkCloudData()">Check Cloud Database</button>
+            <div id="cloudResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Step 2: Check Local Storage</h2>
+            <button onclick="checkLocalData()">Check Local Storage</button>
+            <div id="localResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Step 3: Force Sync Local → Cloud</h2>
+            <button onclick="forceSyncToCloud()">Force Push All Local to Cloud</button>
+            <div id="syncResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Step 4: Monitor Real-time</h2>
+            <button onclick="startMonitoring()">Start Monitoring</button>
+            <button onclick="stopMonitoring()">Stop Monitoring</button>
+            <div id="monitorResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Console Log</h2>
+            <div id="consoleLog" style="background: black; color: #0f0; padding: 10px; font-family: monospace; max-height: 200px; overflow-y: auto;"></div>
+        </div>
+    </div>
+    
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const today = new Date().toISOString().split('T')[0];
+        const consoleLog = document.getElementById('consoleLog');
+        
+        function log(message, type = '') {
+            const timestamp = new Date().toLocaleTimeString();
+            const entry = document.createElement('div');
+            entry.style.color = type === 'error' ? '#f00' : type === 'success' ? '#0f0' : '#fff';
+            entry.textContent = `[${timestamp}] ${message}`;
+            consoleLog.appendChild(entry);
+            consoleLog.scrollTop = consoleLog.scrollHeight;
+            console.log(message);
+        }
+        
+        async function checkCloudData() {
+            const resultDiv = document.getElementById('cloudResult');
+            resultDiv.innerHTML = '<p>Checking cloud database...</p>';
+            
+            try {
+                // Get today's UWM check-ins
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .eq('location', 'UWM')
+                    .order('time_in', { ascending: true });
+                
+                if (error) {
+                    resultDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+                    log(`Cloud error: ${error.message}`, 'error');
+                    return;
+                }
+                
+                log(`Found ${data.length} UWM check-ins in cloud for today`, 'success');
+                
+                let html = `<p class="success">✅ Found ${data.length} UWM check-ins in cloud for ${today}</p>`;
+                
+                if (data.length > 0) {
+                    html += '<table>';
+                    html += '<tr><th>Time</th><th>Name</th><th>Status</th><th>Source</th><th>ID</th></tr>';
+                    data.forEach(c => {
+                        html += `<tr>
+                            <td>${c.time_in}</td>
+                            <td>${c.name}</td>
+                            <td>${c.status}</td>
+                            <td>${c.source || 'Unknown'}</td>
+                            <td style="font-size: 10px;">${c.id}</td>
+                        </tr>`;
+                    });
+                    html += '</table>';
+                }
+                
+                resultDiv.innerHTML = html;
+                
+                // Also check total count for all locations
+                const { count } = await supabase
+                    .from('patient_checkins')
+                    .select('*', { count: 'exact', head: true })
+                    .eq('date_in', today);
+                
+                resultDiv.innerHTML += `<p>Total check-ins today (all locations): ${count}</p>`;
+                
+            } catch (err) {
+                resultDiv.innerHTML = `<p class="error">❌ Exception: ${err.message}</p>`;
+                log(`Exception: ${err.message}`, 'error');
+            }
+        }
+        
+        function checkLocalData() {
+            const resultDiv = document.getElementById('localResult');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today)
+            );
+            const uwmToday = todayCheckins.filter(c => c.location === 'UWM');
+            
+            let html = `<p>Total in localStorage: ${allCheckins.length}</p>`;
+            html += `<p>Today's check-ins: ${todayCheckins.length}</p>`;
+            html += `<p class="${uwmToday.length > 0 ? 'success' : 'warning'}">Today's UWM check-ins: ${uwmToday.length}</p>`;
+            
+            if (uwmToday.length > 0) {
+                html += '<table>';
+                html += '<tr><th>Time</th><th>Name</th><th>Status</th><th>Source</th></tr>';
+                uwmToday.forEach(c => {
+                    html += `<tr>
+                        <td>${c.timeIn || c.check_in_time}</td>
+                        <td>${c.name || c.patient_name}</td>
+                        <td>${c.status}</td>
+                        <td>${c.source || 'Unknown'}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+            }
+            
+            resultDiv.innerHTML = html;
+            log(`Local storage: ${uwmToday.length} UWM check-ins for today`);
+        }
+        
+        async function forceSyncToCloud() {
+            const resultDiv = document.getElementById('syncResult');
+            resultDiv.innerHTML = '<p>Starting force sync...</p>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayUWM = allCheckins.filter(c => 
+                (c.dateIn === today || c.date_in === today) && c.location === 'UWM'
+            );
+            
+            if (todayUWM.length === 0) {
+                resultDiv.innerHTML = '<p class="warning">No UWM check-ins to sync</p>';
+                return;
+            }
+            
+            let successCount = 0;
+            let errorCount = 0;
+            
+            for (const checkin of todayUWM) {
+                try {
+                    // Use Netlify function
+                    const response = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ checkin: checkin })
+                    });
+                    
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        successCount++;
+                        log(`✅ Synced: ${checkin.name}`, 'success');
+                    } else {
+                        errorCount++;
+                        log(`❌ Failed: ${checkin.name} - ${result.error}`, 'error');
+                    }
+                } catch (err) {
+                    errorCount++;
+                    log(`❌ Exception syncing ${checkin.name}: ${err.message}`, 'error');
+                }
+            }
+            
+            resultDiv.innerHTML = `
+                <p>Sync complete!</p>
+                <p class="success">✅ Successful: ${successCount}</p>
+                <p class="error">❌ Failed: ${errorCount}</p>
+            `;
+            
+            // Re-check cloud
+            setTimeout(checkCloudData, 1000);
+        }
+        
+        let monitorInterval = null;
+        
+        function startMonitoring() {
+            const resultDiv = document.getElementById('monitorResult');
+            
+            if (monitorInterval) {
+                resultDiv.innerHTML = '<p class="warning">Already monitoring</p>';
+                return;
+            }
+            
+            resultDiv.innerHTML = '<p class="success">✅ Monitoring started (checking every 5 seconds)</p>';
+            
+            // Check immediately
+            checkCloudData();
+            checkLocalData();
+            
+            // Then check every 5 seconds
+            monitorInterval = setInterval(() => {
+                log('🔄 Checking for updates...');
+                checkCloudData();
+                checkLocalData();
+            }, 5000);
+        }
+        
+        function stopMonitoring() {
+            const resultDiv = document.getElementById('monitorResult');
+            
+            if (monitorInterval) {
+                clearInterval(monitorInterval);
+                monitorInterval = null;
+                resultDiv.innerHTML = '<p class="warning">Monitoring stopped</p>';
+                log('Monitoring stopped');
+            } else {
+                resultDiv.innerHTML = '<p>Not monitoring</p>';
+            }
+        }
+        
+        // Initial check
+        checkCloudData();
+        checkLocalData();
+    </script>
+</body>
+</html>

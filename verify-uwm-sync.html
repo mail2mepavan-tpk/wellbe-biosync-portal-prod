@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UWM Sync Diagnostic Tool</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #333;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .log-entry {
+            padding: 5px;
+            margin: 2px 0;
+            font-family: monospace;
+            font-size: 12px;
+            background: #f8f9fa;
+        }
+        .uwm-highlight {
+            background: #fff3cd;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🏥 UWM Sync Diagnostic Tool</h1>
+        
+        <div id="currentStatus" class="status info">
+            Checking UWM sync status...
+        </div>
+
+        <div>
+            <button onclick="checkLocalStorage()">Check LocalStorage</button>
+            <button onclick="checkSupabase()">Check Supabase</button>
+            <button onclick="createTestCheckin()">Create Test UWM Check-in</button>
+            <button onclick="clearUWMData()">Clear UWM Data</button>
+            <button onclick="autoRefresh()">Start Auto-Refresh (5s)</button>
+        </div>
+
+        <h2>LocalStorage Data (UWM Only)</h2>
+        <div id="localStorageData">
+            <table id="localTable">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Location</th>
+                        <th>Date</th>
+                        <th>Time</th>
+                        <th>Status</th>
+                        <th>Services</th>
+                    </tr>
+                </thead>
+                <tbody id="localTableBody"></tbody>
+            </table>
+        </div>
+
+        <h2>Supabase Cloud Data (UWM Only)</h2>
+        <div id="supabaseData">
+            <table id="cloudTable">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Location</th>
+                        <th>Date</th>
+                        <th>Time</th>
+                        <th>Status</th>
+                        <th>Services</th>
+                        <th>Sync Time</th>
+                    </tr>
+                </thead>
+                <tbody id="cloudTableBody"></tbody>
+            </table>
+        </div>
+
+        <h2>Sync Log</h2>
+        <div id="syncLog" style="max-height: 300px; overflow-y: auto; border: 1px solid #ddd; padding: 10px;">
+        </div>
+    </div>
+
+    <script>
+        let refreshInterval;
+        const today = new Date().toISOString().split('T')[0];
+
+        function log(message, type = 'info') {
+            const logDiv = document.getElementById('syncLog');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            const timestamp = new Date().toLocaleTimeString();
+            entry.innerHTML = `[${timestamp}] ${message}`;
+            if (message.includes('UWM')) {
+                entry.classList.add('uwm-highlight');
+            }
+            logDiv.insertBefore(entry, logDiv.firstChild);
+        }
+
+        async function checkLocalStorage() {
+            log('Checking LocalStorage for UWM data...');
+            
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const uwmCheckins = allCheckins.filter(c => 
+                    c.location === 'UWM' && c.dateIn === today
+                );
+                
+                log(`Found ${allCheckins.length} total check-ins in localStorage`);
+                log(`Found ${uwmCheckins.length} UWM check-ins for today`, uwmCheckins.length > 0 ? 'success' : 'error');
+                
+                // Display all locations found
+                const locations = [...new Set(allCheckins.map(c => c.location))];
+                log(`Locations in localStorage: ${locations.join(', ')}`);
+                
+                // Update table
+                const tbody = document.getElementById('localTableBody');
+                tbody.innerHTML = '';
+                
+                uwmCheckins.forEach(checkin => {
+                    const row = tbody.insertRow();
+                    row.innerHTML = `
+                        <td>${checkin.id}</td>
+                        <td>${checkin.name || checkin.patient_name}</td>
+                        <td class="uwm-highlight">${checkin.location}</td>
+                        <td>${checkin.dateIn || checkin.date_in}</td>
+                        <td>${checkin.timeIn || checkin.check_in_time}</td>
+                        <td>${checkin.status}</td>
+                        <td>${checkin.services ? checkin.services.join(', ') : checkin.reason}</td>
+                    `;
+                });
+                
+                if (uwmCheckins.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7">No UWM check-ins found in localStorage</td></tr>';
+                }
+                
+            } catch (error) {
+                log(`Error reading localStorage: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkSupabase() {
+            log('Checking Supabase for UWM data...');
+            
+            try {
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=UWM`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    const uwmCheckins = data.checkins.filter(c => c.location === 'UWM');
+                    log(`Supabase returned ${data.checkins.length} check-ins`);
+                    log(`Found ${uwmCheckins.length} UWM check-ins in cloud`, uwmCheckins.length > 0 ? 'success' : 'error');
+                    
+                    // Update table
+                    const tbody = document.getElementById('cloudTableBody');
+                    tbody.innerHTML = '';
+                    
+                    uwmCheckins.forEach(checkin => {
+                        const row = tbody.insertRow();
+                        row.innerHTML = `
+                            <td>${checkin.id}</td>
+                            <td>${checkin.patient_name}</td>
+                            <td class="uwm-highlight">${checkin.location}</td>
+                            <td>${checkin.date_in}</td>
+                            <td>${checkin.check_in_time}</td>
+                            <td>${checkin.status}</td>
+                            <td>${checkin.services ? checkin.services.join(', ') : 'N/A'}</td>
+                            <td>${checkin.created_at ? new Date(checkin.created_at).toLocaleTimeString() : 'N/A'}</td>
+                        `;
+                    });
+                    
+                    if (uwmCheckins.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="8">No UWM check-ins found in Supabase</td></tr>';
+                    }
+                } else {
+                    log(`Supabase error: ${data.error}`, 'error');
+                }
+            } catch (error) {
+                log(`Error fetching from Supabase: ${error.message}`, 'error');
+            }
+        }
+
+        async function createTestCheckin() {
+            log('Creating test UWM check-in...');
+            
+            const testCheckin = {
+                name: `Test UWM ${Date.now()}`,
+                patient_name: `Test UWM ${Date.now()}`,
+                phone: '555-0123',
+                location: 'UWM',
+                date_in: today,
+                dateIn: today,
+                check_in_time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                timeIn: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                services: ['Chiropractic'],
+                reason: 'Chiropractic',
+                status: 'waiting',
+                id: Date.now().toString(),
+                timestamp: new Date().toISOString()
+            };
+            
+            // Save to localStorage
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            allCheckins.push(testCheckin);
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            log('Saved test check-in to localStorage', 'success');
+            
+            // Sync to cloud
+            try {
+                const response = await fetch('/.netlify/functions/checkin-sync-supabase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(testCheckin)
+                });
+                const result = await response.json();
+                if (result.success) {
+                    log('Synced test check-in to Supabase', 'success');
+                } else {
+                    log(`Supabase sync error: ${result.error}`, 'error');
+                }
+            } catch (error) {
+                log(`Failed to sync to cloud: ${error.message}`, 'error');
+            }
+            
+            // Refresh displays
+            checkLocalStorage();
+            checkSupabase();
+        }
+
+        function clearUWMData() {
+            if (!confirm('Clear all UWM check-ins from localStorage?')) return;
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const nonUWM = allCheckins.filter(c => c.location !== 'UWM');
+            localStorage.setItem('allCheckins', JSON.stringify(nonUWM));
+            log(`Cleared UWM data. Kept ${nonUWM.length} non-UWM check-ins`, 'success');
+            checkLocalStorage();
+        }
+
+        function autoRefresh() {
+            if (refreshInterval) {
+                clearInterval(refreshInterval);
+                refreshInterval = null;
+                log('Stopped auto-refresh');
+                return;
+            }
+            
+            log('Started auto-refresh (5 seconds)');
+            refreshInterval = setInterval(() => {
+                checkLocalStorage();
+                checkSupabase();
+            }, 5000);
+        }
+
+        // Initial load
+        window.onload = () => {
+            checkLocalStorage();
+            checkSupabase();
+            
+            // Update status
+            const status = document.getElementById('currentStatus');
+            status.innerHTML = `
+                <strong>UWM Sync Diagnostic</strong><br>
+                Date: ${today}<br>
+                Location: UWM<br>
+                Time: ${new Date().toLocaleTimeString()}
+            `;
+        };
+    </script>
+</body>
+</html>

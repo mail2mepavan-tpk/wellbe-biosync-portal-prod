@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UWM Location Exact Match Test</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test { 
+            margin: 10px 0; 
+            padding: 10px; 
+            background: white; 
+            border: 1px solid #ddd; 
+        }
+        .pass { background: #d4edda; }
+        .fail { background: #f8d7da; }
+        button { 
+            padding: 10px 20px; 
+            margin: 5px; 
+            cursor: pointer; 
+        }
+        .highlight { 
+            background: yellow; 
+            font-weight: bold; 
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 UWM Location Exact Match Test</h1>
+    
+    <div>
+        <button onclick="runAllTests()">Run All Tests</button>
+        <button onclick="checkCurrentData()">Check Current Data</button>
+        <button onclick="fixUWMData()">Fix UWM Location Data</button>
+    </div>
+    
+    <div id="results"></div>
+    
+    <script>
+        const results = document.getElementById('results');
+        const today = new Date().toISOString().split('T')[0];
+        
+        function log(message, isPass = null) {
+            const div = document.createElement('div');
+            div.className = 'test';
+            if (isPass === true) div.classList.add('pass');
+            if (isPass === false) div.classList.add('fail');
+            div.innerHTML = message;
+            results.appendChild(div);
+        }
+        
+        async function runAllTests() {
+            results.innerHTML = '';
+            log('<h2>Running UWM Location Tests...</h2>');
+            
+            // Test 1: Check localStorage
+            log('<h3>Test 1: LocalStorage Data</h3>');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => c.dateIn === today || c.date_in === today);
+            
+            log(`Total check-ins in localStorage: ${allCheckins.length}`);
+            log(`Today's check-ins: ${todayCheckins.length}`);
+            
+            // Check location variations
+            const locationVariations = {};
+            todayCheckins.forEach(c => {
+                const loc = c.location || 'undefined';
+                locationVariations[loc] = (locationVariations[loc] || 0) + 1;
+            });
+            
+            log('<h4>Location Variations Found:</h4>');
+            Object.entries(locationVariations).forEach(([location, count]) => {
+                const isUWM = location === 'UWM';
+                log(`Location: "<span class="highlight">${location}</span>" - Count: ${count}`, isUWM);
+            });
+            
+            // Test 2: Check exact UWM matches
+            log('<h3>Test 2: Exact UWM Matches</h3>');
+            const exactUWM = todayCheckins.filter(c => c.location === 'UWM');
+            const fuzzyUWM = todayCheckins.filter(c => 
+                c.location && c.location.toLowerCase() === 'uwm'
+            );
+            
+            log(`Exact "UWM" matches: ${exactUWM.length}`, exactUWM.length > 0);
+            log(`Case-insensitive matches: ${fuzzyUWM.length}`, fuzzyUWM.length > 0);
+            
+            if (exactUWM.length > 0) {
+                log('<h4>Sample UWM Check-in:</h4>');
+                const sample = exactUWM[0];
+                log(`<pre>${JSON.stringify(sample, null, 2)}</pre>`);
+            }
+            
+            // Test 3: URL Parameter Test
+            log('<h3>Test 3: URL Parameter Check</h3>');
+            const urlParams = new URLSearchParams(window.location.search);
+            const urlLocation = urlParams.get('location');
+            log(`URL location parameter: "${urlLocation || 'none'}"`, urlLocation === 'UWM');
+            
+            // Test 4: Supabase Query Test
+            log('<h3>Test 4: Supabase Query Test</h3>');
+            try {
+                const response = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=UWM`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    log(`Supabase returned ${data.checkins.length} check-ins for UWM`, data.checkins.length > 0);
+                    if (data.checkins.length > 0) {
+                        log('<h4>Sample from Supabase:</h4>');
+                        log(`<pre>${JSON.stringify(data.checkins[0], null, 2)}</pre>`);
+                    }
+                } else {
+                    log(`Supabase error: ${data.error}`, false);
+                }
+            } catch (error) {
+                log(`Supabase fetch error: ${error.message}`, false);
+            }
+        }
+        
+        async function checkCurrentData() {
+            results.innerHTML = '';
+            log('<h2>Current Data Analysis</h2>');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayAll = allCheckins.filter(c => 
+                c.dateIn === today || c.date_in === today
+            );
+            
+            log(`<h3>Today's Check-ins by Location:</h3>`);
+            const byLocation = {};
+            todayAll.forEach(c => {
+                const loc = c.location || 'NO_LOCATION';
+                if (!byLocation[loc]) byLocation[loc] = [];
+                byLocation[loc].push(c);
+            });
+            
+            Object.entries(byLocation).forEach(([location, checkins]) => {
+                log(`<h4>${location}: ${checkins.length} check-ins</h4>`);
+                checkins.forEach(c => {
+                    log(`- ${c.name || c.patient_name} at ${c.timeIn || c.check_in_time}`);
+                });
+            });
+            
+            // Check for case variations
+            const uwmVariations = todayAll.filter(c => 
+                c.location && c.location.toLowerCase() === 'uwm'
+            );
+            
+            if (uwmVariations.length > 0) {
+                log('<h3>⚠️ Found UWM variations:</h3>');
+                const variations = [...new Set(uwmVariations.map(c => c.location))];
+                variations.forEach(v => {
+                    log(`Found: "${v}" (should be "UWM")`, false);
+                });
+            }
+        }
+        
+        function fixUWMData() {
+            if (!confirm('This will fix all UWM location variations to exact "UWM". Continue?')) return;
+            
+            results.innerHTML = '';
+            log('<h2>Fixing UWM Location Data...</h2>');
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            let fixed = 0;
+            
+            allCheckins.forEach(checkin => {
+                if (checkin.location && checkin.location.toLowerCase() === 'uwm' && checkin.location !== 'UWM') {
+                    log(`Fixing: "${checkin.location}" → "UWM" for ${checkin.name || checkin.patient_name}`);
+                    checkin.location = 'UWM';
+                    fixed++;
+                }
+            });
+            
+            if (fixed > 0) {
+                localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+                log(`<h3>✅ Fixed ${fixed} check-ins</h3>`, true);
+                
+                // Trigger sync
+                log('Triggering broadcast for other tabs...');
+                try {
+                    const bc = new BroadcastChannel('checkin-sync');
+                    bc.postMessage({ type: 'SYNC_CHECKINS', checkins: allCheckins });
+                    bc.close();
+                    log('Broadcast sent', true);
+                } catch (e) {
+                    log('Broadcast failed: ' + e.message, false);
+                }
+            } else {
+                log('No fixes needed - all UWM locations are correct', true);
+            }
+        }
+        
+        // Auto-run on load
+        window.onload = () => {
+            runAllTests();
+        };
+    </script>
+</body>
+</html>

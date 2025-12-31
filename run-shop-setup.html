@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Run Shop Database Setup</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            margin: 0;
+            padding: 2rem;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 2rem;
+        }
+        .section {
+            margin-bottom: 2rem;
+            padding: 1rem;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .section h2 {
+            margin-top: 0;
+            color: #555;
+        }
+        pre {
+            background: #f8f8f8;
+            padding: 1rem;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; }
+        .warning { color: #ffc107; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 0.5rem 0.5rem 0.5rem 0;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button.danger {
+            background: #dc3545;
+        }
+        button.danger:hover {
+            background: #c82333;
+        }
+        button.success {
+            background: #28a745;
+        }
+        button.success:hover {
+            background: #218838;
+        }
+        .note {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            padding: 1rem;
+            border-radius: 4px;
+            margin: 1rem 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Shop Database Setup</h1>
+        
+        <div class="note">
+            <strong>Note:</strong> This tool will create the products, orders, and order_items tables if they don't exist, 
+            and populate them with the standard Be Well products. Run this if the Products Manager shows no products.
+        </div>
+
+        <div class="section">
+            <h2>Step 1: Check Current Status</h2>
+            <button onclick="checkCurrentStatus()">Check Database Status</button>
+            <div id="statusResult"></div>
+        </div>
+
+        <div class="section">
+            <h2>Step 2: Create Tables & Setup Schema</h2>
+            <button onclick="createTables()" class="success">Create Tables & Schema</button>
+            <div id="createResult"></div>
+        </div>
+
+        <div class="section">
+            <h2>Step 3: Insert Sample Products</h2>
+            <button onclick="insertProducts()" class="success">Insert Be Well Products</button>
+            <div id="insertResult"></div>
+        </div>
+
+        <div class="section">
+            <h2>Step 4: Setup RLS Policies</h2>
+            <button onclick="setupRLS()" class="success">Setup Row Level Security</button>
+            <div id="rlsResult"></div>
+        </div>
+
+        <div class="section">
+            <h2>Step 5: Verify Setup</h2>
+            <button onclick="verifySetup()">Verify Complete Setup</button>
+            <div id="verifyResult"></div>
+        </div>
+
+        <div class="section">
+            <h2>Emergency: Reset All Shop Tables</h2>
+            <div class="note">
+                <strong>⚠️ WARNING:</strong> This will delete all existing products, orders, and order_items data!
+            </div>
+            <button onclick="resetAllTables()" class="danger">Reset All Shop Tables</button>
+            <div id="resetResult"></div>
+        </div>
+    </div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        const sampleProducts = [
+            {
+                name: 'Glycine Supplement',
+                description: 'Pure glycine amino acid supplement for better sleep, cognitive function, and muscle recovery. Supports collagen production and nervous system health.',
+                price_cents: 3500,
+                member_price_cents: 2800,
+                category: 'supplements',
+                inventory_count: 50,
+                active: true
+            },
+            {
+                name: 'Magnesium Complex',
+                description: 'High-absorption magnesium supplement combining multiple forms for optimal bioavailability. Supports muscle recovery, relaxation, and sleep quality.',
+                price_cents: 4200,
+                member_price_cents: 3400,
+                category: 'supplements',
+                inventory_count: 50,
+                active: true
+            },
+            {
+                name: 'Gift Card',
+                description: 'Physical gift card that can be mailed to recipient or picked up in office. Choose your own amount at checkout (minimum $25). Card can be used for services and additional funds can be added.',
+                price_cents: 2500,
+                member_price_cents: 2500,
+                category: 'gift-cards',
+                inventory_count: 999,
+                active: true
+            }
+        ];
+
+        async function checkCurrentStatus() {
+            const resultDiv = document.getElementById('statusResult');
+            resultDiv.innerHTML = 'Checking current status...';
+            
+            try {
+                const checks = {};
+                
+                // Check products table
+                try {
+                    const { count, error } = await supabase
+                        .from('products')
+                        .select('*', { count: 'exact', head: true });
+                    checks.products = error ? `Error: ${error.message}` : `Found ${count} products`;
+                } catch (e) {
+                    checks.products = `Table may not exist: ${e.message}`;
+                }
+
+                // Check orders table
+                try {
+                    const { count, error } = await supabase
+                        .from('orders')
+                        .select('*', { count: 'exact', head: true });
+                    checks.orders = error ? `Error: ${error.message}` : `Found ${count} orders`;
+                } catch (e) {
+                    checks.orders = `Table may not exist: ${e.message}`;
+                }
+
+                // Check order_items table
+                try {
+                    const { count, error } = await supabase
+                        .from('order_items')
+                        .select('*', { count: 'exact', head: true });
+                    checks.order_items = error ? `Error: ${error.message}` : `Found ${count} order items`;
+                } catch (e) {
+                    checks.order_items = `Table may not exist: ${e.message}`;
+                }
+
+                resultDiv.innerHTML = `
+                    <h3>Current Database Status:</h3>
+                    <pre>${JSON.stringify(checks, null, 2)}</pre>
+                `;
+            } catch (e) {
+                resultDiv.innerHTML = `<span class="error">Status check error: ${e.message}</span>`;
+            }
+        }
+
+        async function createTables() {
+            const resultDiv = document.getElementById('createResult');
+            resultDiv.innerHTML = 'Creating tables... (Note: This uses Supabase client, may have limitations)';
+            
+            // Since we can't run DDL via Supabase client, we'll just try to access the tables
+            // and provide instructions for manual setup
+            
+            resultDiv.innerHTML = `
+                <div class="warning">
+                    <h4>⚠️ Table Creation Limitation</h4>
+                    <p>Supabase client cannot run DDL (CREATE TABLE) commands directly.</p>
+                    <p><strong>Manual Setup Required:</strong></p>
+                    <ol>
+                        <li>Go to your Supabase dashboard</li>
+                        <li>Navigate to the SQL Editor</li>
+                        <li>Copy and paste the SQL from <code>supabase-shop-setup.sql</code></li>
+                        <li>Run the SQL to create tables</li>
+                        <li>Come back here and run "Check Database Status"</li>
+                    </ol>
+                    <p>Or check if the tables already exist by running "Check Database Status" first.</p>
+                </div>
+            `;
+        }
+
+        async function insertProducts() {
+            const resultDiv = document.getElementById('insertResult');
+            resultDiv.innerHTML = 'Inserting products...';
+            
+            try {
+                // First check if products already exist
+                const { data: existing, error: checkError } = await supabase
+                    .from('products')
+                    .select('name')
+                    .in('name', sampleProducts.map(p => p.name));
+
+                if (checkError && checkError.code === '42P01') {
+                    resultDiv.innerHTML = `<span class="error">Products table does not exist. Please create tables first.</span>`;
+                    return;
+                }
+
+                if (existing && existing.length > 0) {
+                    resultDiv.innerHTML = `<span class="warning">Some products already exist: ${existing.map(p => p.name).join(', ')}</span>`;
+                    return;
+                }
+
+                // Insert products
+                const { data, error } = await supabase
+                    .from('products')
+                    .insert(sampleProducts)
+                    .select();
+
+                if (error) {
+                    resultDiv.innerHTML = `<span class="error">Error inserting products: ${error.message}</span>`;
+                } else {
+                    resultDiv.innerHTML = `
+                        <span class="success">✓ Successfully inserted ${data.length} products</span>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (e) {
+                resultDiv.innerHTML = `<span class="error">Insert error: ${e.message}</span>`;
+            }
+        }
+
+        async function setupRLS() {
+            const resultDiv = document.getElementById('rlsResult');
+            resultDiv.innerHTML = `
+                <div class="warning">
+                    <h4>⚠️ RLS Policy Setup Limitation</h4>
+                    <p>Row Level Security policies must be set up through the Supabase dashboard or SQL editor.</p>
+                    <p><strong>Required RLS Policies:</strong></p>
+                    <pre>-- Allow public read access to active products
+CREATE POLICY "Anyone can view active products" ON products
+    FOR SELECT USING (active = true);
+
+-- Allow staff to manage products (requires staff_accounts table)
+-- Uncomment after staff table exists:
+-- CREATE POLICY "Staff can manage all products" ON products
+--     FOR ALL USING (
+--         auth.jwt() ->> 'email' IN (
+--             SELECT email FROM staff_accounts WHERE role IN ('admin', 'manager')
+--         )
+--     );</pre>
+                </div>
+            `;
+        }
+
+        async function verifySetup() {
+            const resultDiv = document.getElementById('verifyResult');
+            resultDiv.innerHTML = 'Verifying setup...';
+            
+            try {
+                // Check products
+                const { data: products, error: productsError } = await supabase
+                    .from('products')
+                    .select('*');
+
+                // Check if we can access active products specifically
+                const { data: activeProducts, error: activeError } = await supabase
+                    .from('products')
+                    .select('*')
+                    .eq('active', true);
+
+                const verification = {
+                    allProducts: productsError ? `Error: ${productsError.message}` : `✓ Found ${products.length} total products`,
+                    activeProducts: activeError ? `Error: ${activeError.message}` : `✓ Found ${activeProducts.length} active products`,
+                    productNames: products ? products.map(p => p.name) : 'N/A'
+                };
+
+                const isSetupComplete = !productsError && !activeError && products.length > 0;
+
+                resultDiv.innerHTML = `
+                    <h3>Setup Verification Results:</h3>
+                    <div class="${isSetupComplete ? 'success' : 'error'}">
+                        ${isSetupComplete ? '✓ Setup appears complete!' : '❌ Setup incomplete or has issues'}
+                    </div>
+                    <pre>${JSON.stringify(verification, null, 2)}</pre>
+                `;
+            } catch (e) {
+                resultDiv.innerHTML = `<span class="error">Verification error: ${e.message}</span>`;
+            }
+        }
+
+        async function resetAllTables() {
+            if (!confirm('⚠️ WARNING: This will delete ALL products, orders, and order items data!\n\nAre you absolutely sure you want to proceed?')) {
+                return;
+            }
+
+            if (!confirm('Last chance! This action cannot be undone. Proceed with reset?')) {
+                return;
+            }
+
+            const resultDiv = document.getElementById('resetResult');
+            resultDiv.innerHTML = 'Resetting tables...';
+            
+            try {
+                // Delete all data (order matters due to foreign keys)
+                const deletions = [];
+
+                // Delete order items first
+                try {
+                    const { error: orderItemsError } = await supabase
+                        .from('order_items')
+                        .delete()
+                        .neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all
+                    deletions.push(`Order items: ${orderItemsError ? 'Error - ' + orderItemsError.message : 'Deleted'}`);
+                } catch (e) {
+                    deletions.push(`Order items: ${e.message}`);
+                }
+
+                // Delete orders
+                try {
+                    const { error: ordersError } = await supabase
+                        .from('orders')
+                        .delete()
+                        .neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all
+                    deletions.push(`Orders: ${ordersError ? 'Error - ' + ordersError.message : 'Deleted'}`);
+                } catch (e) {
+                    deletions.push(`Orders: ${e.message}`);
+                }
+
+                // Delete products
+                try {
+                    const { error: productsError } = await supabase
+                        .from('products')
+                        .delete()
+                        .neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all
+                    deletions.push(`Products: ${productsError ? 'Error - ' + productsError.message : 'Deleted'}`);
+                } catch (e) {
+                    deletions.push(`Products: ${e.message}`);
+                }
+
+                resultDiv.innerHTML = `
+                    <h3>Reset Results:</h3>
+                    <pre>${deletions.join('\n')}</pre>
+                    <div class="warning">Reset complete. You can now run "Insert Be Well Products" to restore default products.</div>
+                `;
+            } catch (e) {
+                resultDiv.innerHTML = `<span class="error">Reset error: ${e.message}</span>`;
+            }
+        }
+
+        // Run initial status check
+        document.addEventListener('DOMContentLoaded', checkCurrentStatus);
+    </script>
+</body>
+</html>

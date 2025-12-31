@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug Accounting Data</title>
+    <style>
+        body {
+            font-family: monospace;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+        .key-item {
+            background: #f0f0f0;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .data-preview {
+            background: #e0e0e0;
+            padding: 10px;
+            margin-top: 5px;
+            white-space: pre-wrap;
+            overflow-x: auto;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <h1>Debug Accounting Data</h1>
+    
+    <div style="background: #ffffcc; padding: 15px; border-radius: 5px; margin-bottom: 20px;">
+        <h3>Current State:</h3>
+        <p id="currentDate"></p>
+        <p id="currentLocation"></p>
+    </div>
+    
+    <div>
+        <button onclick="fixTodayData()">Fix Today's Data</button>
+        <button onclick="showAllKeys()">Show All Accounting Keys</button>
+        <button onclick="clearAllData()">Clear All Accounting Data</button>
+    </div>
+    
+    <div id="output"></div>
+    
+    <script>
+        // Get today's date in Eastern Time
+        function getEasternDate() {
+            const easternNow = new Date().toLocaleString("en-US", { timeZone: "America/New_York" });
+            const easternDate = new Date(easternNow);
+            return easternDate.toLocaleDateString('en-CA'); // YYYY-MM-DD format
+        }
+        
+        // Display current state
+        const todayDate = getEasternDate();
+        document.getElementById('currentDate').textContent = `Today's Date (Eastern): ${todayDate}`;
+        document.getElementById('currentLocation').textContent = `Selected Location: ${localStorage.getItem('selectedLocationName') || 'Birmingham'}`;
+        
+        function showAllKeys() {
+            const output = document.getElementById('output');
+            let html = '<h2>All Accounting Keys in localStorage:</h2>';
+            
+            const accountingKeys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.includes('accounting_')) {
+                    accountingKeys.push(key);
+                }
+            }
+            
+            accountingKeys.sort().forEach(key => {
+                const data = localStorage.getItem(key);
+                let preview = '';
+                try {
+                    const parsed = JSON.parse(data);
+                    preview = JSON.stringify(parsed, null, 2).substring(0, 500) + '...';
+                    
+                    // Show key info
+                    const checkins = parsed.checkins ? parsed.checkins.length : 0;
+                    const location = parsed.location_name || parsed.location || 'Unknown';
+                    const date = parsed.date || 'Unknown';
+                    
+                    html += `<div class="key-item">
+                        <strong>${key}</strong>
+                        <br>Date: ${date} | Location: ${location} | Patients: ${checkins}
+                        <div class="data-preview">${preview}</div>
+                    </div>`;
+                } catch (e) {
+                    html += `<div class="key-item">
+                        <strong>${key}</strong> (Error parsing)
+                    </div>`;
+                }
+            });
+            
+            output.innerHTML = html;
+        }
+        
+        function fixTodayData() {
+            const date = getEasternDate();
+            const exportKey = `accounting_export_${date}`;
+            const finalKey = `accounting_final_${date}`;
+            
+            const exportData = localStorage.getItem(exportKey);
+            if (!exportData) {
+                alert('No export data found for today');
+                return;
+            }
+            
+            // Copy export data to final key
+            localStorage.setItem(finalKey, exportData);
+            
+            // Also try to normalize it
+            try {
+                const parsed = JSON.parse(exportData);
+                
+                // Ensure location_name is set
+                if (!parsed.location_name && localStorage.getItem('selectedLocationName')) {
+                    parsed.location_name = localStorage.getItem('selectedLocationName');
+                }
+                
+                // Ensure date is set
+                if (!parsed.date) {
+                    parsed.date = date;
+                }
+                
+                // Save the fixed data
+                localStorage.setItem(finalKey, JSON.stringify(parsed));
+                
+                alert('Data fixed! Saved to ' + finalKey);
+                showAllKeys();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+        
+        function clearAllData() {
+            if (!confirm('This will clear ALL accounting data. Are you sure?')) {
+                return;
+            }
+            
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.includes('accounting_')) {
+                    keysToRemove.push(key);
+                }
+            }
+            
+            keysToRemove.forEach(key => localStorage.removeItem(key));
+            alert(`Cleared ${keysToRemove.length} accounting keys`);
+            showAllKeys();
+        }
+        
+        // Show all keys on load
+        showAllKeys();
+    </script>
+</body>
+</html>

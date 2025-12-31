@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Database - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #3E5B3D;
+            margin-bottom: 20px;
+        }
+        .btn {
+            background: #3E5B3D;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 20px;
+        }
+        .btn:hover {
+            background: #2E4A2E;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+            display: none;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .progress {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Fix Be Well Database Schema</h1>
+        <p>This will add all missing columns and tables needed for the booking system.</p>
+        
+        <button class="btn" onclick="fixDatabase()">Fix Database Now</button>
+        
+        <div id="status" class="status"></div>
+        
+        <div id="results" style="margin-top: 20px;"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase with service role key for schema changes
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function showStatus(message, type) {
+            const status = document.getElementById('status');
+            status.className = 'status ' + type;
+            status.style.display = 'block';
+            status.innerHTML = message;
+        }
+
+        function addResult(message, isError = false) {
+            const results = document.getElementById('results');
+            const div = document.createElement('div');
+            div.style.marginBottom = '10px';
+            div.style.color = isError ? '#721c24' : '#155724';
+            div.innerHTML = message;
+            results.appendChild(div);
+        }
+
+        async function fixDatabase() {
+            showStatus('Starting database fixes...', 'progress');
+            document.getElementById('results').innerHTML = '';
+
+            try {
+                // First, check if services table exists
+                const { data: checkServices, error: checkError } = await supabase
+                    .from('services')
+                    .select('id')
+                    .limit(1);
+
+                if (checkError && checkError.code === '42P01') {
+                    // Table doesn't exist
+                    showStatus('Services table needs to be created. Please run the SQL script in Supabase dashboard.', 'error');
+                    addResult('Error: Services table does not exist', true);
+                } else if (checkError) {
+                    // Table exists but might be missing columns
+                    addResult('⚠️ Services table exists but may be missing columns');
+                    addResult('Error details: ' + checkError.message, true);
+                } else {
+                    addResult('✓ Services table exists');
+                }
+
+                // Try to create service_add_ons table using a workaround
+                // We'll check if it exists by trying to query it
+                const { error: addonsError } = await supabase
+                    .from('service_add_ons')
+                    .select('id')
+                    .limit(1);
+
+                let needsSql = false;
+
+                if (addonsError && addonsError.code === '42P01') {
+                    addResult('× service_add_ons table missing', true);
+                    needsSql = true;
+                } else if (!addonsError) {
+                    addResult('✓ service_add_ons table exists');
+                }
+
+                // Always show the SQL since we likely need column additions
+                if (checkError || addonsError || true) {
+                    needsSql = true;
+                }
+
+                if (needsSql) {
+                    showStatus('Database schema needs updating. Please run the SQL script below in Supabase dashboard.', 'error');
+                    
+                    // Show the SQL that needs to be run
+                    addResult('<h3>Copy and run this SQL in your Supabase SQL Editor:</h3>');
+                    addResult(`<pre>
+-- Create service_add_ons table
+CREATE TABLE IF NOT EXISTS service_add_ons (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    service_id UUID REFERENCES services(id) ON DELETE CASCADE,
+    name VARCHAR(255) NOT NULL,
+    price DECIMAL(10, 2) NOT NULL DEFAULT 0,
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    sort_order INTEGER DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Add missing columns to services table
+ALTER TABLE services 
+ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true,
+ADD COLUMN IF NOT EXISTS cancellation_fee DECIMAL(10, 2),
+ADD COLUMN IF NOT EXISTS cancellation_notice_hours INTEGER DEFAULT 24,
+ADD COLUMN IF NOT EXISTS locations TEXT[] DEFAULT ARRAY['Birmingham', 'Berkley', 'UWM'],
+ADD COLUMN IF NOT EXISTS extended_duration INTEGER,
+ADD COLUMN IF NOT EXISTS extended_price DECIMAL(10, 2),
+ADD COLUMN IF NOT EXISTS requires_deposit BOOLEAN DEFAULT false,
+ADD COLUMN IF NOT EXISTS deposit_amount DECIMAL(10, 2) DEFAULT 50,
+ADD COLUMN IF NOT EXISTS deposit_type VARCHAR(50) DEFAULT 'fixed',
+ADD COLUMN IF NOT EXISTS full_payment_required BOOLEAN DEFAULT false,
+ADD COLUMN IF NOT EXISTS insurance_accepted BOOLEAN DEFAULT false,
+ADD COLUMN IF NOT EXISTS member_price DECIMAL(10, 2),
+ADD COLUMN IF NOT EXISTS allow_online_booking BOOLEAN DEFAULT true,
+ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0,
+ADD COLUMN IF NOT EXISTS category VARCHAR(100),
+ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT now();
+
+-- Enable RLS
+ALTER TABLE service_add_ons ENABLE ROW LEVEL SECURITY;
+ALTER TABLE services ENABLE ROW LEVEL SECURITY;
+
+-- Create policies
+CREATE POLICY "Allow public read" ON services FOR SELECT USING (true);
+CREATE POLICY "Allow public read" ON service_add_ons FOR SELECT USING (true);
+
+-- Grant permissions
+GRANT SELECT ON services TO anon;
+GRANT SELECT ON service_add_ons TO anon;
+</pre>`);
+                }
+            } else {
+                // If we get here, basic structure exists
+                showStatus('Database check complete!', 'success');
+            }
+
+            } catch (error) {
+                console.error('Error:', error);
+                showStatus('Error: ' + error.message, 'error');
+            }
+        }
+
+        // Auto-run on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            setTimeout(fixDatabase, 1000);
+        });
+    </script>
+</body>
+</html>

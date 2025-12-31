@@ -1,0 +1,3644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Calendar - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="../css/settings-modal-larger.css">
+    <script>
+        // CRITICAL FIX: Override any cached scripts that try to query services with wrong columns
+        window.addEventListener('DOMContentLoaded', function() {
+            // Store original fetch to intercept requests
+            const originalFetch = window.fetch;
+            window.fetch = function(...args) {
+                const url = args[0];
+                // Block problematic services queries
+                if (typeof url === 'string' && url.includes('/services?select=key%2Ccolor')) {
+                    console.warn('Blocked problematic services query for key,color - returning empty result');
+                    return Promise.resolve(new Response(JSON.stringify([]), {
+                        status: 200,
+                        headers: { 'Content-Type': 'application/json' }
+                    }));
+                }
+                return originalFetch.apply(this, args);
+            };
+            
+            // Debug appointment data after it loads
+            setTimeout(() => {
+                if (window.appointments && window.appointments.length > 0) {
+                    console.log('=== APPOINTMENT DATA STRUCTURE ===');
+                    window.appointments.forEach((apt, idx) => {
+                        console.log(`Appointment ${idx + 1}:`, apt);
+                        console.log('- Has master_patients?', !!apt.master_patients);
+                        console.log('- Has meta.patient_name?', !!apt.meta?.patient_name);
+                        console.log('- Has patient_name?', !!apt.patient_name);
+                        if (apt.master_patients) {
+                            console.log('- master_patients:', apt.master_patients);
+                        }
+                    });
+                }
+            }, 3000);
+        });
+    </script>
+    <script src="../js/services-query-fix.js?v=20251028" defer></script>
+    <script src="../js/week-view-fix-v2.js?v=20251028-4" defer></script>
+    <script src="../js/calendar-view-fixes.js?v=20251028-3" defer></script>
+    <script src="../js/monday-first-fix.js?v=20251028" defer></script>
+    <script src="../js/staff-table-fixes.js?v=20251028" defer></script>
+    <script src="../js/service-table-fixes.js?v=20251028" defer></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+            color: #333;
+            overflow-x: auto;
+        }
+        
+        .header {
+            background: #6B46C1;
+            color: white;
+            padding: 1rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        
+        .header h1 {
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .header-controls {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+        }
+        
+        .back-btn, .settings-btn {
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            text-decoration: none;
+        }
+        
+        .back-btn:hover, .settings-btn:hover {
+            background: rgba(255,255,255,0.3);
+        }
+        
+        .calendar-controls {
+            background: white;
+            padding: 1rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        
+        .week-nav {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        
+        .nav-btn {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1rem;
+        }
+        
+        .nav-btn:hover {
+            background: #5a3ab0;
+        }
+        
+        .today-btn {
+            background: #10b981 !important;
+            margin-left: 1rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        
+        .today-btn:hover {
+            background: #059669 !important;
+        }
+        
+        .week-display {
+            font-size: 1.1rem;
+            font-weight: 600;
+            min-width: 250px;
+            text-align: center;
+        }
+        
+        .view-options {
+            display: flex;
+            gap: 0.5rem;
+        }
+        
+        .view-btn {
+            background: #e0e0e0;
+            color: #333;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        
+        .view-btn.active {
+            background: #6B46C1;
+            color: white;
+        }
+        
+        /* Main Calendar Container */
+        .calendar-container {
+            background: white;
+            margin: 1rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            border-radius: 8px;
+            overflow: hidden;
+            min-width: 1200px;
+        }
+        
+        /* Day view specific styles */
+        .day-view-container {
+            max-height: calc(100vh - 200px);
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .day-view-scrollable {
+            flex: 1;
+            overflow-y: auto;
+            overflow-x: auto;
+            position: relative;
+        }
+        
+        /* Calendar Grid */
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: 80px repeat(7, minmax(150px, 1fr));
+            position: relative;
+        }
+        
+        /* Time Column */
+        .time-column {
+            grid-column: 1;
+            background: #f9f9f9;
+            border-right: 1px solid #e0e0e0;
+            position: sticky;
+            left: 0;
+            z-index: 10;
+        }
+        
+        .time-slot {
+            height: 40px;
+            border-bottom: 1px solid #e0e0e0;
+            padding: 0 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.75rem;
+            color: #657;
+            font-weight: 500;
+        }
+        
+        .time-slot.hour {
+            border-bottom: 1px solid #ccc;
+            background: #f5f5f5;
+        }
+        
+        /* Staff Columns */
+        .staff-header {
+            background: #f9f9f9;
+            border-bottom: 2px solid #e0e0e0;
+            border-right: 1px solid #e0e0e0;
+            padding: 1rem;
+            text-align: center;
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+            z-index: 5;
+        }
+        
+        .staff-name {
+            font-size: 0.9rem;
+            color: #333;
+        }
+        
+        .staff-role {
+            font-size: 0.75rem;
+            color: #657;
+            font-weight: normal;
+            margin-top: 0.25rem;
+        }
+        
+        /* Day Headers */
+        .day-headers {
+            display: grid;
+            grid-template-columns: 80px repeat(7, minmax(150px, 1fr));
+            background: #f9f9f9;
+            border-bottom: 2px solid #e0e0e0;
+            position: sticky;
+            top: 60px;
+            z-index: 20;
+        }
+        
+        .day-header {
+            padding: 1rem;
+            text-align: center;
+            border-right: 1px solid #e0e0e0;
+        }
+        
+        .day-header.time-header {
+            background: #f5f5f5;
+        }
+        
+        .day-date {
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+        
+        .day-name {
+            font-size: 0.75rem;
+            color: #657;
+            margin-top: 0.25rem;
+        }
+        
+        /* Today's date highlighting */
+        .day-header.today {
+            background: #10b981 !important;
+            color: white;
+        }
+        
+        .day-header.today .day-date {
+            color: white;
+            font-weight: 700;
+        }
+        
+        .day-header.today .day-name {
+            color: rgba(255, 255, 255, 0.9);
+        }
+        
+        /* Appointment Slots */
+        .staff-column {
+            border-right: 1px solid #e0e0e0;
+            position: relative;
+            background: white;
+        }
+        
+        .appointment-slot {
+            position: absolute;
+            left: 2px;
+            right: 2px;
+            background: #6B46C1;
+            color: white;
+            border-radius: 4px;
+            padding: 4px 6px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            overflow: visible;
+            z-index: 2;
+            transition: all 0.2s;
+            min-height: 28px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        
+        .appointment-slot:hover {
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            z-index: 10;
+            transform: translateY(-1px);
+        }
+        
+        /* Status-specific colors - More like Square's style */
+        .appointment-slot[data-status="confirmed"] { background: #7c3aed; }
+        .appointment-slot[data-status="scheduled"] { background: #7c3aed; }
+        .appointment-slot[data-status="arrived"] { background: #0891b2; }
+        .appointment-slot[data-status="seen"] { background: #059669; }
+        .appointment-slot[data-status="completed"] { background: #6b7280; }
+        .appointment-slot[data-status="no_show"] { background: #ef4444; }
+        .appointment-slot[data-status="canceled"] { background: #f97316; opacity: 0.7; }
+        .appointment-slot[data-status="late_cancel"] { background: #dc2626; }
+        .appointment-slot[data-status="rescheduled"] { background: #8b5cf6; }
+        
+        /* Default appointment color */
+        .appointment-slot {
+            background: #7c3aed !important; /* Purple like Square */
+        }
+        
+        /* Month view appointment hover */
+        .month-appointment {
+            transition: all 0.2s;
+        }
+        
+        .month-appointment:hover {
+            transform: translateX(2px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2) !important;
+        }
+        
+        /* Status icon */
+        .appointment-status-icon {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            width: 16px;
+            height: 16px;
+            background: rgba(255,255,255,0.9);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            color: #1f2937;
+        }
+        
+        .appointment-patient {
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        .appointment-service {
+            font-size: 0.7rem;
+            opacity: 0.9;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        /* Service Colors */
+        .service-chiropractic { background: #6B46C1; }
+        .service-massage { background: #ec4899; }
+        .service-cupping { background: #f97316; }
+        .service-dry-needling { background: #10b981; }
+        .service-colon { background: #3b82f6; }
+        .service-iv { background: #8b5cf6; }
+        .service-peptide { background: #ef4444; }
+        .service-blood { background: #14b8a6; }
+        
+        /* Empty slot indicator */
+        .time-slot-row {
+            height: 40px;
+            border-bottom: 1px solid #f0f0f0;
+            position: relative;
+        }
+        
+        .time-slot-row:hover {
+            background: #f9f9f9;
+        }
+        
+        .time-slot-row.hour {
+            border-bottom: 1px solid #e0e0e0;
+        }
+        
+        /* Add appointment on click */
+        .add-appointment-btn {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: #6B46C1;
+            color: white;
+            border: none;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            font-size: 1rem;
+        }
+        
+        .time-slot-row:hover .add-appointment-btn {
+            display: flex;
+        }
+        
+        /* Modal Styles */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .modal.show {
+            display: flex;
+        }
+        
+        .modal-content {
+            background: white;
+            padding: 2rem;
+            border-radius: 8px;
+            width: 90%;
+            max-width: 500px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        
+        /* Larger modal for settings */
+        #settingsModal .modal-content {
+            max-width: 900px;
+            width: 95%;
+            max-height: 85vh;
+            padding: 2.5rem;
+        }
+        
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+        
+        .modal-header h2 {
+            color: #333;
+            font-size: 1.5rem;
+        }
+        
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: #657;
+        }
+        
+        .form-group {
+            margin-bottom: 1rem;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+            color: #333;
+        }
+        
+        .form-group input,
+        .form-group select,
+        .form-group textarea {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            font-size: 1rem;
+        }
+        
+        .form-actions {
+            display: flex;
+            gap: 1rem;
+            justify-content: flex-end;
+            margin-top: 1.5rem;
+        }
+        
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 500;
+        }
+        
+        .btn-primary {
+            background: #6B46C1;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #5a3ab0;
+        }
+        
+        .btn-secondary {
+            background: #e0e0e0;
+            color: #333;
+        }
+        
+        .btn-secondary:hover {
+            background: #d0d0d0;
+        }
+        
+        /* Loading State */
+        .loading {
+            text-align: center;
+            padding: 4rem;
+            color: #657;
+        }
+        
+        .loading i {
+            font-size: 3rem;
+            color: #6B46C1;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        /* Filter Controls */
+        .filter-controls {
+            background: #f8f9fa;
+            padding: 1rem 1.5rem;
+            display: flex;
+            gap: 2rem;
+            align-items: center;
+            border-bottom: 1px solid #e0e0e0;
+            flex-wrap: wrap;
+        }
+        
+        .filter-group {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .filter-group label {
+            font-weight: 600;
+            color: #333;
+            white-space: nowrap;
+            font-size: 0.9rem;
+        }
+        
+        .filter-group select {
+            padding: 0.6rem 0.75rem;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            min-width: 150px;
+            background: white;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        
+        .filter-group select:hover {
+            border-color: #6B46C1;
+        }
+        
+        .filter-group select:focus {
+            outline: none;
+            border-color: #6B46C1;
+            box-shadow: 0 0 0 3px rgba(107, 70, 193, 0.1);
+        }
+        
+        .clear-filters-btn {
+            background: #f87171;
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .clear-filters-btn:hover {
+            background: #ef4444;
+        }
+        
+        /* Calendar Container - Make Taller */
+        .calendar-container-tall {
+            min-height: calc(100vh - 320px); /* Increased height to use empty space */
+            margin: 0 1rem 1rem 1rem;
+        }
+        
+        /* Legend */
+        .legend {
+            background: white;
+            padding: 1rem;
+            margin: 0 1rem 1rem 1rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .legend-title {
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+        }
+        
+        .legend-items {
+            display: flex;
+            gap: 1.5rem;
+            flex-wrap: wrap;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.875rem;
+        }
+        
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+        
+        /* Settings Modal Styles */
+        .settings-tabs {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            border-bottom: 2px solid #e0e0e0;
+        }
+        
+        .settings-tab {
+            background: none;
+            border: none;
+            padding: 0.75rem 1rem;
+            font-size: 1rem;
+            cursor: pointer;
+            color: #657;
+            border-bottom: 3px solid transparent;
+            margin-bottom: -2px;
+        }
+        
+        .settings-tab:hover {
+            color: #333;
+        }
+        
+        .settings-tab.active {
+            color: #6B46C1;
+            font-weight: 600;
+            border-bottom-color: #6B46C1;
+        }
+        
+        .btn-sm {
+            padding: 0.5rem 1rem;
+            font-size: 0.875rem;
+        }
+        
+        .btn-danger {
+            background: #ef4444;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #dc2626;
+        }
+        
+        /* Small icon buttons in tables */
+        #settingsContent .btn-icon,
+        #settingsContent button[onclick*="editService"],
+        #settingsContent button[onclick*="deleteService"],
+        #settingsContent button[onclick*="editStaff"],
+        #settingsContent button[onclick*="deleteStaff"] {
+            padding: 0.3rem 0.5rem !important;
+            font-size: 0.7rem !important;
+            line-height: 1 !important;
+            min-width: auto !important;
+            height: auto !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 0.2rem !important;
+            margin: 0 0.1rem !important;
+        }
+        
+        #settingsContent .btn-icon i,
+        #settingsContent button[onclick*="editService"] i,
+        #settingsContent button[onclick*="deleteService"] i,
+        #settingsContent button[onclick*="editStaff"] i,
+        #settingsContent button[onclick*="deleteStaff"] i {
+            font-size: 0.65rem !important;
+        }
+        
+        /* Month view specific styles */
+        .month-day {
+            min-height: 100px;
+            background: white;
+            border: 1px solid #e0e0e0;
+            padding: 0.5rem;
+            cursor: pointer;
+            position: relative;
+            transition: all 0.2s;
+        }
+        
+        .month-day:hover {
+            background: #f9f9f9;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .month-day.today {
+            background: #fef3c7;
+        }
+        
+        .month-day.other-month {
+            background: #fafafa;
+            color: #999;
+        }
+        
+        .appointment-badge {
+            font-size: 0.7rem;
+            padding: 2px 6px;
+            margin: 1px;
+            border-radius: 3px;
+            background: #6B46C1;
+            color: white;
+            display: inline-block;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: calc(100% - 4px);
+        }
+        
+        /* Drag and drop styles */
+        .appointment-slot.dragging {
+            opacity: 0.5;
+            cursor: move;
+        }
+        
+        .time-slot-row.drag-over {
+            background: #e0d5ff;
+        }
+        
+        .appointment-slot.draggable {
+            cursor: move;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1><i class="fas fa-calendar-alt"></i> Patient Calendar</h1>
+        <div class="header-controls">
+            <button class="settings-btn" onclick="openSettings()">
+                <i class="fas fa-cog"></i> Settings
+            </button>
+            <button class="settings-btn" onclick="forceReloadStaff()" title="Force reload staff data">
+                <i class="fas fa-sync"></i> Reload Staff
+            </button>
+            <a href="/secure-staff-portal.html" class="back-btn">
+                <i class="fas fa-arrow-left"></i> Back to Portal
+            </a>
+        </div>
+    </div>
+    
+    <div class="calendar-controls">
+        <div class="week-nav">
+            <button class="nav-btn" onclick="previousWeek()">
+                <i class="fas fa-chevron-left"></i>
+            </button>
+            <div class="week-display" id="weekDisplay">Loading...</div>
+            <button class="nav-btn" onclick="nextWeek()">
+                <i class="fas fa-chevron-right"></i>
+            </button>
+            <button class="nav-btn today-btn" onclick="goToToday()">
+                <i class="fas fa-calendar-day"></i> Today
+            </button>
+        </div>
+        <div class="view-options">
+            <button class="view-btn" onclick="setView('day')">Day</button>
+            <button class="view-btn active" onclick="setView('week')">Week</button>
+            <button class="view-btn" onclick="setView('month')">Month</button>
+        </div>
+    </div>
+    
+    <!-- Filter Controls -->
+    <div class="filter-controls">
+        <div class="filter-group">
+            <label for="locationFilter">Location:</label>
+            <select id="locationFilter" onchange="applyLocationFilter()">
+                <option value="">All Locations</option>
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="staffFilter">Filter by Staff:</label>
+            <select id="staffFilter" onchange="applyFilters()">
+                <option value="">All Staff Members</option>
+                <!-- Staff options will be loaded dynamically -->
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="serviceFilter">Filter by Service:</label>
+            <select id="serviceFilter" onchange="applyFilters()">
+                <option value="">All Services</option>
+                <!-- Service options will be loaded dynamically -->
+            </select>
+        </div>
+        <div class="filter-group">
+            <button class="clear-filters-btn" onclick="clearFilters()">
+                <i class="fas fa-times"></i> Clear Filters
+            </button>
+        </div>
+    </div>
+    
+    <!-- Services Legend -->
+    <div class="legend">
+        <div class="legend-title">Services:</div>
+        <div class="legend-items">
+            <!-- Services will be loaded dynamically -->
+        </div>
+    </div>
+    
+    <div id="calendarContainer" class="calendar-container-tall">
+        <div class="loading">
+            <i class="fas fa-spinner"></i>
+            <p>Loading calendar...</p>
+        </div>
+    </div>
+    
+    <!-- Appointment Modal -->
+    <div class="modal" id="appointmentModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="modalTitle">New Appointment</h2>
+                <button class="close-btn" onclick="closeModal()">&times;</button>
+            </div>
+            <form id="appointmentForm" onsubmit="saveAppointment(event)">
+                <div class="form-group">
+                    <label>Patient</label>
+                    <input type="text" id="patientSearch" placeholder="Search patient or enter new..." required>
+                    <input type="hidden" id="patientId">
+                </div>
+                <div class="form-group">
+                    <label>Service</label>
+                    <select id="serviceSelect" required onchange="updateDuration()">
+                        <option value="">Select Service</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Provider</label>
+                    <select id="providerSelect" required>
+                        <option value="">Select Provider</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Date</label>
+                    <input type="date" id="appointmentDate" required>
+                </div>
+                <div class="form-group">
+                    <label>Start Time</label>
+                    <input type="time" id="startTime" required>
+                </div>
+                <div class="form-group">
+                    <label>Duration</label>
+                    <select id="duration" required>
+                        <option value="1">1 minute</option>
+                        <option value="5">5 minutes</option>
+                        <option value="10">10 minutes</option>
+                        <option value="15">15 minutes</option>
+                        <option value="20">20 minutes</option>
+                        <option value="30">30 minutes</option>
+                        <option value="45">45 minutes</option>
+                        <option value="60">60 minutes</option>
+                        <option value="90">90 minutes</option>
+                        <option value="120">120 minutes</option>
+                    </select>
+                </div>
+                <div class="form-group" id="statusGroup" style="display: none;">
+                    <label>Appointment Status</label>
+                    <select id="appointmentStatus" onchange="handleStatusChange()">
+                        <option value="scheduled">Scheduled</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="arrived">Arrived</option>
+                        <option value="seen">Seen</option>
+                        <option value="completed">Completed</option>
+                        <option value="no_show">No Show</option>
+                        <option value="cancelled">Cancelled</option>
+                        <option value="late_cancel">Late Cancel</option>
+                        <option value="rescheduled">Rescheduled</option>
+                    </select>
+                    <div style="margin-top: 8px; display: flex; gap: 5px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-sm" style="background: #10b981; color: white; padding: 4px 8px; font-size: 0.8rem;" onclick="updateStatusBasedOnAction('appointment_approved')">✓ Approve</button>
+                        <button type="button" class="btn btn-sm" style="background: #3b82f6; color: white; padding: 4px 8px; font-size: 0.8rem;" onclick="updateStatusBasedOnAction('patient_arrived')">👤 Arrived</button>
+                        <button type="button" class="btn btn-sm" style="background: #6366f1; color: white; padding: 4px 8px; font-size: 0.8rem;" onclick="updateStatusBasedOnAction('appointment_completed')">✓ Complete</button>
+                        <button type="button" class="btn btn-sm" style="background: #ef4444; color: white; padding: 4px 8px; font-size: 0.8rem;" onclick="updateStatusBasedOnAction('appointment_no_show')">✗ No Show</button>
+                    </div>
+                </div>
+                <div id="paymentSection" style="display: none; background: #f3f4f6; padding: 15px; border-radius: 8px; margin: 15px 0;">
+                    <h3 style="margin: 0 0 15px 0; font-size: 1.1rem; color: #1f2937;">Payment Information</h3>
+                    <div class="form-group">
+                        <label>Payment Status</label>
+                        <select id="paymentStatus" onchange="togglePaymentFields()">
+                            <option value="pending">Pending</option>
+                            <option value="paid">Paid</option>
+                            <option value="partial">Partial</option>
+                            <option value="refunded">Refunded</option>
+                            <option value="waived">Waived</option>
+                        </select>
+                        <div style="margin-top: 8px; display: flex; gap: 5px;">
+                            <button type="button" class="btn btn-sm" style="background: #10b981; color: white; padding: 4px 8px; font-size: 0.8rem;" onclick="updateStatusBasedOnAction('payment_received')">💵 Mark Paid</button>
+                            <button type="button" class="btn btn-sm" style="background: #f59e0b; color: white; padding: 4px 8px; font-size: 0.8rem;" onclick="document.getElementById('paymentStatus').value='partial'; togglePaymentFields()">⚡ Partial</button>
+                        </div>
+                    </div>
+                    <div id="paymentDetailsSection" style="display: none;">
+                        <div class="form-group">
+                            <label>Payment Method</label>
+                            <select id="paymentMethod">
+                                <option value="">Select payment method...</option>
+                                <option value="credit_card">Credit Card</option>
+                                <option value="debit">Debit Card</option>
+                                <option value="cash">Cash</option>
+                                <option value="check">Check</option>
+                                <option value="insurance">Insurance</option>
+                                <option value="gift_card">Gift Card</option>
+                                <option value="care_credit">Care Credit</option>
+                                <option value="hsa">HSA</option>
+                                <option value="fsa">FSA</option>
+                                <option value="venmo">Venmo</option>
+                                <option value="zelle">Zelle</option>
+                                <option value="other">Other</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Payment Amount</label>
+                            <div style="position: relative;">
+                                <span style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #666; font-size: 14px;">$</span>
+                                <input type="number" id="paymentAmount" step="0.01" min="0" placeholder="0.00" style="padding-left: 25px;">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Payment Date</label>
+                            <input type="date" id="paymentDate">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Payment Notes</label>
+                        <textarea id="paymentNotes" rows="2" placeholder="Optional payment notes..."></textarea>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Notes</label>
+                    <textarea id="notes" rows="3" placeholder="Optional notes..."></textarea>
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Appointment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Settings Modal -->
+    <div class="modal" id="settingsModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Calendar Settings</h2>
+                <button class="close-btn" onclick="closeSettingsModal()">&times;</button>
+            </div>
+            <div class="settings-tabs">
+                <button class="settings-tab active" onclick="showTab('staff')">Staff</button>
+                <button class="settings-tab" onclick="showTab('services')">Services</button>
+                <button class="settings-tab" onclick="showTab('hours')">Business Hours</button>
+            </div>
+            <div id="settingsContent" style="padding: 1rem;">
+                <!-- Settings content will be loaded here -->
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        // State management
+        let currentDate = new Date();
+        let currentView = localStorage.getItem('calendar_view') || 'week';
+        let appointments = [];
+        let staffMembers = [];
+        let businessHours = { open: '08:00', close: '18:00' };
+        
+        // Mock staff data for now
+        const mockStaff = [
+            { id: '1', name: 'Dr. Smith', role: 'Chiropractor', color: '#6B46C1' },
+            { id: '2', name: 'Sarah Johnson', role: 'Massage Therapist', color: '#ec4899' },
+            { id: '3', name: 'Mike Williams', role: 'Therapist', color: '#f97316' },
+            { id: '4', name: 'Lisa Brown', role: 'IV Specialist', color: '#3b82f6' }
+        ];
+        
+        // Initialize on load
+        window.onload = async function() {
+            // Set initial active button based on current view
+            document.querySelectorAll('.view-btn').forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent.toLowerCase() === currentView) {
+                    btn.classList.add('active');
+                }
+            });
+            
+            await loadStaff();
+            await loadAppointments();
+            await loadLegend();
+            await loadFilterOptions();
+            restoreFilters();
+            await renderCalendar();
+        };
+        
+        // Load and display legend
+        async function loadLegend() {
+            const { data: services, error } = await supabase
+                .from('services')
+                .select('*')
+                .eq('is_active', true)
+                .order('name');
+            
+            if (error || !services || services.length === 0) return;
+            
+            const legendContainer = document.querySelector('.legend-items');
+            if (!legendContainer) return;
+            
+            // Remove duplicates by name
+            const uniqueServices = services.filter((service, index, self) => 
+                index === self.findIndex(s => s.name === service.name)
+            );
+            
+            legendContainer.innerHTML = '';
+            uniqueServices.forEach(service => {
+                legendContainer.innerHTML += `
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: ${service.color || '#6B46C1'};"></div>
+                        <span>${service.name}</span>
+                    </div>
+                `;
+            });
+        }
+        
+        // Load filter options for staff and services
+        async function loadFilterOptions() {
+            try {
+                // Load staff filter options
+                const staffFilter = document.getElementById('staffFilter');
+                if (staffFilter && staffMembers.length > 0) {
+                    staffFilter.innerHTML = '<option value="">All Staff Members</option>';
+                    staffMembers.forEach(staff => {
+                        staffFilter.innerHTML += `<option value="${staff.id}">${staff.name}</option>`;
+                    });
+                }
+                
+                // Load service filter options
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .eq('is_active', true)
+                    .order('name');
+                
+                const serviceFilter = document.getElementById('serviceFilter');
+                if (serviceFilter && services && services.length > 0) {
+                    // Remove duplicates by name
+                    const uniqueServices = services.filter((service, index, self) => 
+                        index === self.findIndex(s => s.name === service.name)
+                    );
+                    
+                    serviceFilter.innerHTML = '<option value="">All Services</option>';
+                    uniqueServices.forEach(service => {
+                        serviceFilter.innerHTML += `<option value="${service.name}">${service.name}</option>`;
+                    });
+                }
+            } catch (error) {
+                console.error('Error loading filter options:', error);
+            }
+        }
+        
+        // Apply location filter
+        function applyLocationFilter() {
+            const locationFilter = document.getElementById('locationFilter').value;
+            
+            // Store filter value
+            localStorage.setItem('calendar_location_filter', locationFilter);
+            
+            // Reload appointments and re-render calendar
+            loadAppointments().then(() => {
+                loadStaff().then(() => {
+                    renderCalendar();
+                });
+            });
+        }
+        
+        // Apply filters to appointments
+        function applyFilters() {
+            const staffFilter = document.getElementById('staffFilter').value;
+            const serviceFilter = document.getElementById('serviceFilter').value;
+            
+            // Store filter values
+            localStorage.setItem('calendar_staff_filter', staffFilter);
+            localStorage.setItem('calendar_service_filter', serviceFilter);
+            
+            // Re-render calendar with filters
+            renderCalendar();
+        }
+        
+        // Clear all filters
+        function clearFilters() {
+            document.getElementById('locationFilter').value = '';
+            document.getElementById('staffFilter').value = '';
+            document.getElementById('serviceFilter').value = '';
+            
+            // Clear stored filter values
+            localStorage.removeItem('calendar_location_filter');
+            localStorage.removeItem('calendar_staff_filter');
+            localStorage.removeItem('calendar_service_filter');
+            
+            // Reload appointments and re-render calendar without filters
+            loadAppointments().then(() => {
+                loadStaff().then(() => {
+                    renderCalendar();
+                });
+            });
+        }
+        
+        // Filter appointments based on current filter settings
+        function filterAppointments(appointments) {
+            const staffFilter = localStorage.getItem('calendar_staff_filter') || '';
+            const serviceFilter = localStorage.getItem('calendar_service_filter') || '';
+            
+            let filtered = appointments;
+            
+            // Filter by staff
+            if (staffFilter) {
+                filtered = filtered.filter(apt => {
+                    return apt.provider_id === staffFilter || apt.provider === staffFilter;
+                });
+            }
+            
+            // Filter by service
+            if (serviceFilter) {
+                filtered = filtered.filter(apt => {
+                    return apt.service_name?.includes(serviceFilter) || apt.service === serviceFilter;
+                });
+            }
+            
+            return filtered;
+        }
+        
+        // Restore filter values on page load
+        function restoreFilters() {
+            const locationFilter = localStorage.getItem('calendar_location_filter') || '';
+            const staffFilter = localStorage.getItem('calendar_staff_filter') || '';
+            const serviceFilter = localStorage.getItem('calendar_service_filter') || '';
+            
+            if (document.getElementById('locationFilter')) {
+                document.getElementById('locationFilter').value = locationFilter;
+            }
+            if (document.getElementById('staffFilter')) {
+                document.getElementById('staffFilter').value = staffFilter;
+            }
+            if (document.getElementById('serviceFilter')) {
+                document.getElementById('serviceFilter').value = serviceFilter;
+            }
+        }
+        
+        // Force reload staff (clear any cache)
+        async function forceReloadStaff() {
+            console.log('Force reloading staff data...');
+            staffMembers = []; // Clear current staff
+            await loadStaff();
+            await loadFilterOptions();
+            await renderCalendar();
+            alert('Staff data reloaded!');
+        }
+        
+        // Load staff members
+        async function loadStaff() {
+            try {
+                // Get location filter
+                const locationFilter = localStorage.getItem('calendar_location_filter') || '';
+                console.log('Loading staff with location filter:', locationFilter || 'All Locations');
+                
+                // Build query
+                let query = supabase
+                    .from('staff_members')
+                    .select('*')
+                    .eq('is_active', true);
+                
+                // Filter by location if selected
+                if (locationFilter) {
+                    console.log('Applying location filter:', locationFilter);
+                    query = query.eq('location', locationFilter);
+                }
+                
+                // Execute query
+                const { data, error } = await query.order('first_name');
+                
+                if (error) {
+                    console.error('Error loading staff:', error);
+                    // Fall back to mock data
+                    staffMembers = mockStaff;
+                } else if (data && data.length > 0) {
+                    console.log('Loaded staff members:', data);
+                    console.log('Staff count by location:', {
+                        birmingham: data.filter(s => s.location === 'Birmingham').length,
+                        berkley: data.filter(s => s.location === 'Berkley').length,
+                        uwm: data.filter(s => s.location === 'UWM').length,
+                        noLocation: data.filter(s => !s.location).length
+                    });
+                    
+                    // Look for Rachel specifically
+                    const rachelStaff = data.filter(s => 
+                        s.first_name?.toLowerCase().includes('rachel') || 
+                        s.last_name?.toLowerCase().includes('rachel')
+                    );
+                    if (rachelStaff.length > 0) {
+                        console.log('Found Rachel in staff:', rachelStaff);
+                    } else {
+                        console.log('Rachel NOT found in staff members!');
+                    }
+                    
+                    staffMembers = data.map(staff => ({
+                        id: staff.id,
+                        name: `${staff.first_name} ${staff.last_name}`,
+                        first_name: staff.first_name,
+                        last_name: staff.last_name,
+                        role: staff.role,
+                        color: staff.color || '#6B46C1',
+                        location: staff.location,
+                        is_active: staff.is_active
+                    }));
+                } else {
+                    // No staff found, use mock data
+                    staffMembers = mockStaff;
+                }
+                
+                document.documentElement.style.setProperty('--staff-count', staffMembers.length);
+            } catch (error) {
+                console.error('Error in loadStaff:', error);
+                staffMembers = mockStaff;
+                document.documentElement.style.setProperty('--staff-count', staffMembers.length);
+            }
+        }
+        
+        // Load appointments
+        async function loadAppointments() {
+            try {
+                let startDate, endDate;
+                
+                if (currentView === 'week') {
+                    startDate = getStartOfWeek(currentDate);
+                    endDate = new Date(startDate);
+                    endDate.setDate(endDate.getDate() + 7);
+                } else if (currentView === 'day') {
+                    startDate = new Date(currentDate);
+                    startDate.setHours(0, 0, 0, 0);
+                    endDate = new Date(currentDate);
+                    endDate.setHours(23, 59, 59, 999);
+                } else if (currentView === 'month') {
+                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0);
+                }
+                
+                // Get location filter
+                const locationFilter = localStorage.getItem('calendar_location_filter') || '';
+                
+                console.log('Loading appointments for date range:', {
+                    startDate: startDate.toISOString(),
+                    endDate: endDate.toISOString(),
+                    view: currentView
+                });
+                
+                // Load all appointments (we'll filter by date in JavaScript to handle both formats)
+                const { data, error } = await supabase
+                    .from('appointments')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                if (error) {
+                    console.error('Error loading appointments:', error);
+                } else {
+                    console.log('Raw appointments from database:', data);
+                    // Filter out any cancelled appointments
+                    let rawAppointments = (data || []).filter(apt => 
+                        apt.status !== 'cancelled' && 
+                        apt.status !== 'canceled' // Handle both spellings
+                    );
+                    
+                    // Convert booking form appointments to calendar format
+                    const convertedAppointments = rawAppointments.map(apt => {
+                        // If already in calendar format, return as-is
+                        if (apt.start_time && apt.end_time) {
+                            return apt;
+                        }
+                        
+                        // Convert from booking form format
+                        if (apt.appointment_date && apt.appointment_time) {
+                            const appointmentDate = new Date(apt.appointment_date);
+                            const [time, period] = apt.appointment_time.split(' ');
+                            const [hours, minutes] = time.split(':');
+                            let hour24 = parseInt(hours);
+                            
+                            if (period === 'PM' && hour24 !== 12) hour24 += 12;
+                            if (period === 'AM' && hour24 === 12) hour24 = 0;
+                            
+                            appointmentDate.setHours(hour24, parseInt(minutes), 0, 0);
+                            
+                            // Parse duration (e.g., "40 minutes" -> 40)
+                            const durationMatch = apt.service_duration?.match(/(\d+)/);
+                            const duration = durationMatch ? parseInt(durationMatch[1]) : 30;
+                            
+                            const endTime = new Date(appointmentDate.getTime() + (duration * 60000));
+                            
+                            return {
+                                ...apt,
+                                start_time: appointmentDate.toISOString(),
+                                end_time: endTime.toISOString(),
+                                title: apt.service_name || 'Appointment',
+                                patient_name: `${apt.first_name || ''} ${apt.last_name || ''}`.trim(),
+                                provider_id: apt.provider_id,
+                                provider_name: apt.provider_name,
+                                meta: {
+                                    provider_id: apt.provider_id || null,
+                                    patient_id: apt.id
+                                }
+                            };
+                        }
+                        
+                        return apt;
+                    });
+                    
+                    // Filter by date range after conversion
+                    appointments = convertedAppointments.filter(apt => {
+                        if (!apt.start_time) return false;
+                        const aptDate = new Date(apt.start_time);
+                        const inDateRange = aptDate >= startDate && aptDate <= endDate;
+                        
+                        // Apply location filter if selected
+                        if (locationFilter && apt.location) {
+                            return inDateRange && apt.location === locationFilter;
+                        }
+                        
+                        return inDateRange;
+                    });
+                    
+                    console.log('Converted and filtered appointments:', appointments.length, appointments);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+        
+        // Get start of week (Monday)
+        function getStartOfWeek(date) {
+            const d = new Date(date);
+            const day = d.getDay();
+            const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+            return new Date(d.setDate(diff));
+        }
+        
+        // Format week display
+        function formatWeekDisplay() {
+            if (currentView === 'week') {
+                const start = getStartOfWeek(currentDate);
+                const end = new Date(start);
+                end.setDate(end.getDate() + 6);
+                
+                const options = { month: 'short', day: 'numeric', year: 'numeric' };
+                return `${start.toLocaleDateString('en-US', options)} - ${end.toLocaleDateString('en-US', options)}`;
+            } else if (currentView === 'day') {
+                return currentDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+            } else if (currentView === 'month') {
+                return currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+            }
+        }
+        
+        // Navigate weeks
+        async function previousWeek() {
+            if (currentView === 'week') {
+                currentDate.setDate(currentDate.getDate() - 7);
+            } else if (currentView === 'day') {
+                currentDate.setDate(currentDate.getDate() - 1);
+            } else if (currentView === 'month') {
+                currentDate.setMonth(currentDate.getMonth() - 1);
+            }
+            await loadAppointments();
+            renderCalendar();
+        }
+        
+        async function nextWeek() {
+            if (currentView === 'week') {
+                currentDate.setDate(currentDate.getDate() + 7);
+            } else if (currentView === 'day') {
+                currentDate.setDate(currentDate.getDate() + 1);
+            } else if (currentView === 'month') {
+                currentDate.setMonth(currentDate.getMonth() + 1);
+            }
+            await loadAppointments();
+            renderCalendar();
+        }
+        
+        async function goToToday() {
+            currentDate = new Date(); // Reset to today's date
+            await loadAppointments();
+            renderCalendar();
+        }
+        
+        // Render calendar
+        async function renderCalendar() {
+            document.getElementById('weekDisplay').textContent = formatWeekDisplay();
+            
+            console.log('Rendering view:', currentView);
+            
+            if (currentView === 'week') {
+                await renderWeekView();
+            } else if (currentView === 'day') {
+                await renderDayView();
+            } else if (currentView === 'month') {
+                renderMonthView();
+            }
+        }
+        
+        // Render week view
+        async function renderWeekView() {
+            try {
+                const container = document.getElementById('calendarContainer');
+                const startOfWeek = getStartOfWeek(currentDate);
+            
+            // Filter staff members based on current filter
+            const staffFilter = localStorage.getItem('calendar_staff_filter') || '';
+            let filteredStaff = staffMembers;
+            
+            if (staffFilter) {
+                filteredStaff = staffMembers.filter(staff => staff.id === staffFilter);
+            }
+            
+            // If no staff members after filtering, show a message
+            if (!filteredStaff || filteredStaff.length === 0) {
+                container.innerHTML = `
+                    <div class="calendar-container" style="padding: 2rem; text-align: center;">
+                        <h3 style="color: #657; margin-bottom: 1rem;">${staffFilter ? 'No Staff Members Match Filter' : 'No Staff Members Found'}</h3>
+                        <p style="color: #888; margin-bottom: 2rem;">${staffFilter ? 'Try clearing the staff filter or selecting a different staff member.' : 'Please add staff members using the Settings button above.'}</p>
+                        ${staffFilter ? 
+                            '<button class="btn btn-secondary" onclick="clearFilters()"><i class="fas fa-times"></i> Clear Filters</button>' :
+                            '<button class="btn btn-primary" onclick="openSettings()"><i class="fas fa-user-plus"></i> Add Staff Members</button>'
+                        }
+                    </div>
+                `;
+                return;
+            }
+            
+            // Generate time slots
+            const timeSlots = await generateTimeSlots();
+            
+            // Build calendar HTML
+            let html = '<div class="calendar-container" style="overflow-x: auto;">';
+            
+            // Day headers - Show days of the week
+            html += '<div class="day-headers">';
+            html += '<div class="day-header time-header"></div>';
+            
+            const today = new Date();
+            const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            
+            for (let i = 0; i < 7; i++) {
+                const dayDate = new Date(startOfWeek);
+                dayDate.setDate(startOfWeek.getDate() + i);
+                const isToday = dayDate.toDateString() === today.toDateString();
+                
+                html += `<div class="day-header ${isToday ? 'today' : ''}">
+                    <div class="day-date">${dayNames[i]}</div>
+                    <div class="day-name">${dayDate.getDate()}/${dayDate.getMonth() + 1}</div>
+                </div>`;
+            }
+            html += '</div>';
+            
+            // Calendar grid
+            html += '<div class="calendar-grid">';
+            
+            // Time column
+            html += '<div class="time-column">';
+            timeSlots.forEach((time, index) => {
+                const isHour = time.endsWith(':00');
+                html += `<div class="time-slot ${isHour ? 'hour' : ''}">${time}</div>`;
+            });
+            html += '</div>';
+            
+            // Day columns
+            for (let i = 0; i < 7; i++) {
+                const dayDate = new Date(startOfWeek);
+                dayDate.setDate(startOfWeek.getDate() + i);
+                const dateStr = dayDate.toISOString().split('T')[0];
+                
+                html += `<div class="staff-column" data-date="${dateStr}" data-day="${i}">`;
+                
+                // Add time slot rows
+                timeSlots.forEach((time, index) => {
+                    const isHour = time.endsWith(':00');
+                    const slotTime = convertTimeToMinutes(time);
+                    html += `<div class="time-slot-row ${isHour ? 'hour' : ''}" 
+                              data-time="${time}" 
+                              data-minutes="${slotTime}"
+                              data-date="${dateStr}"
+                              onclick="handleSlotClick(event, '${dateStr}', '${time}')"
+                              ondrop="handleDrop(event)"
+                              ondragover="handleDragOver(event)"
+                              ondragleave="handleDragLeave(event)">
+                        <button class="add-appointment-btn">+</button>
+                    </div>`;
+                });
+                
+                // Appointments will be positioned after DOM is ready
+                html += '</div>';
+            }
+            
+            html += '</div></div>';
+            
+            container.innerHTML = html;
+            
+            // Position appointments after DOM is ready
+            setTimeout(async () => {
+                console.log('Positioning appointments, found:', appointments.length);
+                await positionAppointments();
+            }, 100);
+            } catch (error) {
+                console.error('Error rendering week view:', error);
+                const container = document.getElementById('calendarContainer');
+                container.innerHTML = `<div class="loading"><p>Error loading week view: ${error.message}</p></div>`;
+            }
+        }
+        
+        // Generate time slots
+        async function generateTimeSlots() {
+            // Get current day business hours
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            const location = user.location || 'Birmingham';
+            const dayOfWeek = currentView === 'day' ? currentDate.getDay() : new Date().getDay();
+            
+            const { data: hours } = await supabase
+                .from('business_hours')
+                .select('*')
+                .eq('location', location)
+                .eq('day_of_week', dayOfWeek)
+                .single();
+            
+            if (hours && !hours.is_closed) {
+                businessHours = { open: hours.open_time, close: hours.close_time };
+            }
+            
+            const slots = [];
+            const [openHour, openMin] = businessHours.open.split(':').map(Number);
+            const [closeHour, closeMin] = businessHours.close.split(':').map(Number);
+            
+            const startMinutes = openHour * 60 + openMin;
+            const endMinutes = closeHour * 60 + closeMin;
+            
+            for (let minutes = startMinutes; minutes < endMinutes; minutes += 30) {
+                const hours = Math.floor(minutes / 60);
+                const mins = minutes % 60;
+                const time = `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`;
+                slots.push(time);
+            }
+            
+            return slots;
+        }
+        
+        // Convert time to minutes
+        function convertTimeToMinutes(timeStr) {
+            const [hours, minutes] = timeStr.split(':').map(Number);
+            return hours * 60 + minutes;
+        }
+        
+        // Position appointments
+        async function positionAppointments() {
+            // Define service colors (services table doesn't have a color column)
+            const defaultColors = ['#3E5B3D', '#8B6848', '#657', '#3f51b5', '#00acc1', '#f44336', '#ff9800', '#4caf50', '#9c27b0', '#795548'];
+            const serviceColors = {};
+            let colorIndex = 0;
+            
+            // Assign colors to services as we encounter them
+            appointments.forEach(apt => {
+                const serviceKey = apt.service_key || apt.service_name || 'default';
+                if (!serviceColors[serviceKey]) {
+                    serviceColors[serviceKey] = defaultColors[colorIndex % defaultColors.length];
+                    colorIndex++;
+                }
+            });
+            
+            // Apply filters to appointments
+            const filteredAppointments = filterAppointments(appointments);
+            
+            console.log('Staff columns found:', document.querySelectorAll('.staff-column').length);
+            console.log('Appointments to position:', filteredAppointments.length, 'of', appointments.length, 'total');
+            
+            filteredAppointments.forEach(apt => {
+                const providerId = apt.meta?.provider_id || apt.meta?.staff_id;
+                console.log('Looking for staff column:', providerId, 'for appointment:', apt);
+                
+                let staffColumn = document.querySelector(`.staff-column[data-staff-id="${providerId}"]`);
+                
+                // If no matching staff column found, try to find staff by name
+                if (!staffColumn && apt.provider) {
+                    const matchingStaff = staffMembers.find(s => s.name === apt.provider);
+                    if (matchingStaff) {
+                        staffColumn = document.querySelector(`.staff-column[data-staff-id="${matchingStaff.id}"]`);
+                    }
+                }
+                
+                // If still no match, use first available staff column as fallback
+                if (!staffColumn) {
+                    console.log('Staff column not found for:', providerId, '- trying first available');
+                    staffColumn = document.querySelector('.staff-column');
+                }
+                
+                if (!staffColumn) {
+                    console.log('No staff columns available');
+                    return;
+                }
+                
+                const startTime = new Date(apt.start_time);
+                const endTime = new Date(apt.end_time);
+                
+                const startMinutes = startTime.getHours() * 60 + startTime.getMinutes();
+                const endMinutes = endTime.getHours() * 60 + endTime.getMinutes();
+                const duration = endMinutes - startMinutes;
+                
+                // Find the starting slot
+                const startSlot = staffColumn.querySelector(`[data-minutes="${startMinutes}"]`);
+                if (!startSlot) return;
+                
+                const slotHeight = 60; // Height of each 30-minute slot
+                
+                // Find all appointments in this time slot to handle multiple per slot
+                const existingAppointments = startSlot.querySelectorAll('.appointment-slot').length;
+                
+                // Don't use absolute positioning anymore - append directly to slot
+                
+                const serviceColor = serviceColors[apt.service_key] || '#6B46C1';
+                // Get patient name from joined data or meta
+                let patientName = 'Unknown Patient';
+                if (apt.master_patients) {
+                    patientName = `${apt.master_patients.first_name || ''} ${apt.master_patients.last_name || ''}`.trim();
+                } else if (apt.meta?.patient_name) {
+                    patientName = apt.meta.patient_name;
+                } else if (apt.patient_name) {
+                    patientName = apt.patient_name;
+                }
+                
+                const appointmentEl = document.createElement('div');
+                appointmentEl.className = 'appointment-slot draggable';
+                appointmentEl.style.backgroundColor = serviceColor;
+                appointmentEl.draggable = true;
+                appointmentEl.dataset.appointmentId = apt.id;
+                appointmentEl.dataset.duration = duration.toString();
+                appointmentEl.setAttribute('data-status', apt.status || 'scheduled');
+                
+                // Add status indicator if not scheduled
+                const statusIcon = apt.status && apt.status !== 'scheduled' && window.APPOINTMENT_STATUSES?.[apt.status] ? 
+                    `<div class="appointment-status-icon" style="background: ${window.APPOINTMENT_STATUSES[apt.status].color};"><i class="fas ${window.APPOINTMENT_STATUSES[apt.status].icon}" style="font-size: 10px; color: white;"></i></div>` : '';
+                
+                // Get provider name from staff members or appointment data
+                let providerName = '';
+                if (apt.provider_name) {
+                    providerName = apt.provider_name;
+                } else if (apt.provider_id || apt.meta?.provider_id) {
+                    const providerId = apt.provider_id || apt.meta?.provider_id;
+                    const provider = staffMembers.find(s => s.id === providerId);
+                    if (provider) {
+                        providerName = provider.name;
+                    }
+                }
+                
+                appointmentEl.innerHTML = `
+                    <div class="appointment-patient">${patientName}</div>
+                    <div class="appointment-service">${apt.service_name || 'Service'}</div>
+                    ${providerName ? `<div class="appointment-provider" style="font-size: 0.65rem; opacity: 0.8;"><i class="fas fa-user-md"></i> ${providerName}</div>` : ''}
+                    ${statusIcon}
+                `;
+                
+                // Click handler for status update
+                appointmentEl.onclick = (e) => {
+                    e.stopPropagation();
+                    if (window.showAppointmentStatusModal) {
+                        window.showAppointmentStatusModal(apt.id, apt.status);
+                    } else {
+                        editAppointment(apt.id);
+                    }
+                };
+                
+                // Right-click context menu for quick delete
+                appointmentEl.oncontextmenu = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (confirm(`Delete appointment for ${patientName}?`)) {
+                        deleteAppointment(apt.id);
+                    }
+                };
+                
+                // Add drag events
+                appointmentEl.ondragstart = handleDragStart;
+                appointmentEl.ondragend = handleDragEnd;
+                
+                // Append to the time slot instead of staff column
+                if (existingAppointments < 2) { // Allow max 2 appointments per slot
+                    startSlot.appendChild(appointmentEl);
+                }
+            });
+        }
+        
+        // Position appointments for day view
+        async function positionDayAppointments() {
+            // Define service colors (services table doesn't have a color column)
+            const defaultColors = ['#3E5B3D', '#8B6848', '#657', '#3f51b5', '#00acc1', '#f44336', '#ff9800', '#4caf50', '#9c27b0', '#795548'];
+            const serviceColors = {};
+            let colorIndex = 0;
+            
+            // Assign colors to services as we encounter them
+            appointments.forEach(apt => {
+                const serviceKey = apt.service_key || apt.service_name || 'default';
+                if (!serviceColors[serviceKey]) {
+                    serviceColors[serviceKey] = defaultColors[colorIndex % defaultColors.length];
+                    colorIndex++;
+                }
+            });
+            
+            const dayAppointments = appointments.filter(apt => {
+                const aptDate = new Date(apt.start_time);
+                return aptDate.toDateString() === currentDate.toDateString();
+            });
+            
+            console.log('Day appointments for', currentDate.toDateString(), ':', dayAppointments.length);
+            console.log('All appointments:', appointments.length);
+            console.log('Available staff members:', staffMembers.map(s => s.id));
+            
+            dayAppointments.forEach(apt => {
+                const providerId = apt.meta?.provider_id || apt.meta?.staff_id || '1';
+                console.log('Looking for staff column with ID:', providerId, 'for appointment:', apt);
+                const staffColumn = document.querySelector(`[data-staff-id="${providerId}"]`);
+                if (!staffColumn) {
+                    console.log('Staff column not found for provider ID:', providerId);
+                    return;
+                }
+                
+                const startTime = new Date(apt.start_time);
+                const endTime = new Date(apt.end_time);
+                
+                const startMinutes = startTime.getHours() * 60 + startTime.getMinutes();
+                const endMinutes = endTime.getHours() * 60 + endTime.getMinutes();
+                const duration = endMinutes - startMinutes;
+                
+                // Find the starting slot
+                const startSlot = staffColumn.querySelector(`[data-minutes="${startMinutes}"]`);
+                if (!startSlot) return;
+                
+                const slotHeight = 60; // Height of each 30-minute slot
+                
+                // Find all appointments in this time slot to handle multiple per slot
+                const existingAppointments = startSlot.querySelectorAll('.appointment-slot').length;
+                
+                // Don't use absolute positioning anymore - append directly to slot
+                
+                const serviceColor = serviceColors[apt.service_key] || '#6B46C1';
+                // Get patient name from joined data or meta
+                let patientName = 'Unknown Patient';
+                if (apt.master_patients) {
+                    patientName = `${apt.master_patients.first_name || ''} ${apt.master_patients.last_name || ''}`.trim();
+                } else if (apt.meta?.patient_name) {
+                    patientName = apt.meta.patient_name;
+                } else if (apt.patient_name) {
+                    patientName = apt.patient_name;
+                }
+                
+                const appointmentEl = document.createElement('div');
+                appointmentEl.className = 'appointment-slot draggable';
+                appointmentEl.style.backgroundColor = serviceColor;
+                appointmentEl.draggable = true;
+                appointmentEl.dataset.appointmentId = apt.id;
+                appointmentEl.dataset.duration = duration.toString();
+                appointmentEl.setAttribute('data-status', apt.status || 'scheduled');
+                
+                // Add status indicator if not scheduled
+                const statusIcon = apt.status && apt.status !== 'scheduled' && window.APPOINTMENT_STATUSES?.[apt.status] ? 
+                    `<div class="appointment-status-icon" style="background: ${window.APPOINTMENT_STATUSES[apt.status].color};"><i class="fas ${window.APPOINTMENT_STATUSES[apt.status].icon}" style="font-size: 10px; color: white;"></i></div>` : '';
+                
+                // Get provider name from staff members or appointment data
+                let providerName = '';
+                if (apt.provider_name) {
+                    providerName = apt.provider_name;
+                } else if (apt.provider_id || apt.meta?.provider_id) {
+                    const providerId = apt.provider_id || apt.meta?.provider_id;
+                    const provider = staffMembers.find(s => s.id === providerId);
+                    if (provider) {
+                        providerName = provider.name;
+                    }
+                }
+                
+                appointmentEl.innerHTML = `
+                    <div class="appointment-patient">${patientName}</div>
+                    <div class="appointment-service">${apt.service_name || 'Service'}</div>
+                    ${providerName ? `<div class="appointment-provider" style="font-size: 0.65rem; opacity: 0.8;"><i class="fas fa-user-md"></i> ${providerName}</div>` : ''}
+                    ${statusIcon}
+                `;
+                
+                // Click handler for status update
+                appointmentEl.onclick = (e) => {
+                    e.stopPropagation();
+                    if (window.showAppointmentStatusModal) {
+                        window.showAppointmentStatusModal(apt.id, apt.status);
+                    } else {
+                        editAppointment(apt.id);
+                    }
+                };
+                
+                // Right-click context menu for quick delete
+                appointmentEl.oncontextmenu = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (confirm(`Delete appointment for ${patientName}?`)) {
+                        deleteAppointment(apt.id);
+                    }
+                };
+                
+                // Add drag events
+                appointmentEl.ondragstart = handleDragStart;
+                appointmentEl.ondragend = handleDragEnd;
+                
+                // Append to the time slot instead of staff column
+                if (existingAppointments < 2) { // Allow max 2 appointments per slot
+                    startSlot.appendChild(appointmentEl);
+                }
+            });
+        }
+        
+        // Select date (from month view)
+        async function selectDate(date) {
+            console.log('Selecting date:', date);
+            currentDate = new Date(date); // Ensure it's a proper Date object
+            console.log('Current date set to:', currentDate.toDateString());
+            await loadAppointments(); // Reload appointments for new date
+            console.log('Appointments loaded:', appointments.length);
+            setView('day'); // setView already handles async operations
+        }
+        
+        // Handle slot click
+        async function handleSlotClick(event, staffId, time) {
+            if (event.target.classList.contains('appointment-slot')) return;
+            
+            // Open new appointment modal
+            document.getElementById('modalTitle').textContent = 'New Appointment';
+            document.getElementById('appointmentForm').reset();
+            
+            // Load services
+            await loadServicesForModal();
+            
+            // Pre-fill data
+            const staff = staffMembers.find(s => s.id === staffId);
+            // Filter for only practitioners when creating appointment
+            const practitioners = staffMembers.filter(s => 
+                s.role === 'Practitioner' || 
+                s.role === 'Practitioner/Therapist' ||
+                s.role?.toLowerCase().includes('practitioner')
+            );
+            
+            document.getElementById('providerSelect').innerHTML = `
+                <option value="">Select Provider</option>
+                ${practitioners.map(s => 
+                    `<option value="${s.id}" ${s.id === staffId ? 'selected' : ''}>${s.name}</option>`
+                ).join('')}
+            `;
+            
+            // Set date based on current view
+            if (currentView === 'day') {
+                document.getElementById('appointmentDate').value = currentDate.toISOString().split('T')[0];
+            } else {
+                const weekStart = getStartOfWeek(currentDate);
+                document.getElementById('appointmentDate').value = weekStart.toISOString().split('T')[0];
+            }
+            document.getElementById('startTime').value = time;
+            
+            document.getElementById('appointmentModal').classList.add('show');
+        }
+        
+        // Toggle payment fields visibility
+        function togglePaymentFields() {
+            const paymentStatus = document.getElementById('paymentStatus').value;
+            const paymentDetailsSection = document.getElementById('paymentDetailsSection');
+            
+            // Show payment details if status is paid, partial, or refunded
+            if (paymentStatus === 'paid' || paymentStatus === 'partial' || paymentStatus === 'refunded') {
+                paymentDetailsSection.style.display = 'block';
+                
+                // Auto-update appointment status based on payment
+                const appointmentStatus = document.getElementById('appointmentStatus');
+                if (appointmentStatus) {
+                    if (paymentStatus === 'paid') {
+                        // If paid in full, set to confirmed
+                        appointmentStatus.value = 'confirmed';
+                        console.log('Auto-updated appointment status to confirmed because payment is paid');
+                    }
+                }
+            } else {
+                paymentDetailsSection.style.display = 'none';
+            }
+        }
+        
+        // Handle appointment status change
+        function handleStatusChange() {
+            const status = document.getElementById('appointmentStatus').value;
+            const paymentStatus = document.getElementById('paymentStatus');
+            
+            // Auto-update payment status based on appointment status
+            switch(status) {
+                case 'completed':
+                    if (paymentStatus && paymentStatus.value === 'pending') {
+                        alert('Appointment completed - remember to process payment');
+                    }
+                    break;
+                    
+                case 'cancelled':
+                case 'no_show':
+                    if (paymentStatus && paymentStatus.value === 'paid') {
+                        if (confirm('This appointment was paid. Process refund?')) {
+                            paymentStatus.value = 'refunded';
+                            togglePaymentFields();
+                        }
+                    }
+                    break;
+            }
+        }
+        
+        // Auto-update statuses based on actions
+        function updateStatusBasedOnAction(action, data) {
+            const appointmentStatus = document.getElementById('appointmentStatus');
+            const paymentStatus = document.getElementById('paymentStatus');
+            
+            switch(action) {
+                case 'payment_received':
+                    if (paymentStatus) {
+                        paymentStatus.value = 'paid';
+                        // Auto-fill payment date to today
+                        const today = new Date().toISOString().split('T')[0];
+                        document.getElementById('paymentDate').value = today;
+                        // Default to credit card if not set
+                        if (!document.getElementById('paymentMethod').value) {
+                            document.getElementById('paymentMethod').value = 'credit_card';
+                        }
+                    }
+                    if (appointmentStatus && appointmentStatus.value === 'scheduled') {
+                        appointmentStatus.value = 'confirmed';
+                    }
+                    togglePaymentFields();
+                    break;
+                    
+                case 'appointment_approved':
+                    if (appointmentStatus) appointmentStatus.value = 'confirmed';
+                    break;
+                    
+                case 'patient_arrived':
+                    if (appointmentStatus) appointmentStatus.value = 'arrived';
+                    break;
+                    
+                case 'appointment_completed':
+                    if (appointmentStatus) appointmentStatus.value = 'completed';
+                    // If not already paid, prompt for payment
+                    if (paymentStatus && paymentStatus.value !== 'paid') {
+                        alert('Remember to process payment for this completed appointment');
+                    }
+                    break;
+                    
+                case 'appointment_no_show':
+                    if (appointmentStatus) appointmentStatus.value = 'no_show';
+                    break;
+                    
+                case 'appointment_cancelled':
+                    if (appointmentStatus) appointmentStatus.value = 'cancelled';
+                    // If was paid, might need refund
+                    if (paymentStatus && paymentStatus.value === 'paid') {
+                        if (confirm('This appointment was paid. Process refund?')) {
+                            paymentStatus.value = 'refunded';
+                        }
+                    }
+                    break;
+            }
+        }
+        
+        // Close modal
+        function closeModal() {
+            const form = document.getElementById('appointmentForm');
+            form.dataset.editMode = 'false';
+            form.dataset.appointmentId = '';
+            
+            // Remove delete button if it exists
+            const deleteBtn = document.getElementById('deleteBtn');
+            if (deleteBtn) {
+                deleteBtn.remove();
+            }
+            
+            // Hide status and payment sections
+            document.getElementById('statusGroup').style.display = 'none';
+            document.getElementById('paymentSection').style.display = 'none';
+            
+            document.getElementById('appointmentModal').classList.remove('show');
+        }
+        
+        // Save appointment
+        async function saveAppointment(event) {
+            event.preventDefault();
+            
+            const form = document.getElementById('appointmentForm');
+            const isEditMode = form.dataset.editMode === 'true';
+            const appointmentId = form.dataset.appointmentId;
+            
+            try {
+                const patientName = document.getElementById('patientSearch').value;
+                const service = document.getElementById('serviceSelect').value;
+                const providerId = document.getElementById('providerSelect').value;
+                const date = document.getElementById('appointmentDate').value;
+                const startTime = document.getElementById('startTime').value;
+                const duration = parseInt(document.getElementById('duration').value);
+                const notes = document.getElementById('notes').value;
+                
+                // Calculate end time
+                const [hours, mins] = startTime.split(':').map(Number);
+                const totalMinutes = hours * 60 + mins + duration;
+                const endHours = Math.floor(totalMinutes / 60);
+                const endMins = totalMinutes % 60;
+                const endTime = `${endHours.toString().padStart(2, '0')}:${endMins.toString().padStart(2, '0')}`;
+                
+                const provider = staffMembers.find(s => s.id === providerId);
+                const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+                
+                // Check for patient ID from hidden field or data attribute
+                const hiddenPatientId = document.getElementById('patientId');
+                const patientSearchInput = document.getElementById('patientSearch');
+                let patientId = hiddenPatientId?.value || patientSearchInput?.getAttribute('data-patient-id');
+                
+                // If no patient ID, generate a temporary one
+                if (!patientId) {
+                    patientId = crypto.randomUUID ? crypto.randomUUID() : 
+                        'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                            const r = Math.random() * 16 | 0;
+                            const v = c === 'x' ? r : (r & 0x3 | 0x8);
+                            return v.toString(16);
+                        });
+                }
+                
+                // Get master patient ID if available
+                const masterPatientId = patientSearchInput?.getAttribute('data-master-patient-id') || null;
+                
+                const appointmentData = {
+                    patient_id: patientId,
+                    master_patient_id: masterPatientId,
+                    start_time: new Date(`${date}T${startTime}`).toISOString(),
+                    end_time: new Date(`${date}T${endTime}`).toISOString(),
+                    location: user.location || 'Birmingham',
+                    service_key: service,
+                    service_name: document.querySelector(`#serviceSelect option[value="${service}"]`).textContent,
+                    provider: provider?.name,
+                    notes: notes || '',
+                    status: isEditMode ? document.getElementById('appointmentStatus').value : 'scheduled',
+                    meta: {
+                        patient_name: patientName,
+                        provider_id: providerId,
+                        staff_id: providerId,
+                        created_by: user.username || 'unknown',
+                        is_temp_patient: !(hiddenPatientId?.value || patientSearchInput?.getAttribute('data-patient-id')), // Only true if no real patient ID
+                        master_patient_id: masterPatientId // Also store in meta for redundancy
+                    }
+                };
+                
+                // Add payment information if in edit mode
+                if (isEditMode) {
+                    appointmentData.payment_status = document.getElementById('paymentStatus').value || 'pending';
+                    appointmentData.payment_method = document.getElementById('paymentMethod').value || null;
+                    
+                    // Handle payment amount - store as dollars (not cents)
+                    const amountValue = document.getElementById('paymentAmount').value;
+                    if (amountValue) {
+                        appointmentData.payment_amount = parseFloat(amountValue);
+                    } else {
+                        appointmentData.payment_amount = null;
+                    }
+                    
+                    appointmentData.payment_notes = document.getElementById('paymentNotes').value || null;
+                    
+                    const paymentDateValue = document.getElementById('paymentDate').value;
+                    if (paymentDateValue) {
+                        appointmentData.payment_date = new Date(paymentDateValue).toISOString();
+                    }
+                    
+                    // Track who processed payment
+                    if (appointmentData.payment_status === 'paid' || appointmentData.payment_status === 'partial') {
+                        appointmentData.payment_processed_by = user.username || 'unknown';
+                    }
+                }
+                
+                if (isEditMode) {
+                    // Update existing appointment
+                    console.log('Updating appointment:', appointmentId, appointmentData);
+                    
+                    const { data, error } = await supabase
+                        .from('appointments')
+                        .update(appointmentData)
+                        .eq('id', appointmentId)
+                        .select();
+                    
+                    if (error) throw error;
+                    alert('Appointment updated successfully!');
+                } else {
+                    // Insert new appointment
+                    console.log('Inserting appointment:', appointmentData);
+                    
+                    const { data, error } = await supabase
+                        .from('appointments')
+                        .insert(appointmentData)
+                        .select();
+                    
+                    if (error) throw error;
+                    alert('Appointment created successfully!');
+                }
+                
+                closeModal();
+                await loadAppointments();
+                renderCalendar();
+                
+            } catch (error) {
+                console.error('Error saving appointment:', error);
+                alert('Failed to save appointment: ' + error.message);
+            }
+        }
+        
+        // Edit appointment
+        async function editAppointment(appointmentId) {
+            // Find the appointment
+            const appointment = appointments.find(apt => apt.id === appointmentId);
+            if (!appointment) return;
+            
+            console.log('Editing appointment:', appointment);
+            console.log('Appointment fields:', {
+                status: appointment.status,
+                payment_status: appointment.payment_status,
+                payment_method: appointment.payment_method,
+                payment_amount: appointment.payment_amount,
+                service_key: appointment.service_key,
+                service_name: appointment.service_name,
+                provider_id: appointment.provider_id,
+                provider_name: appointment.provider_name,
+                meta: appointment.meta
+            });
+            
+            // Open modal in edit mode
+            document.getElementById('modalTitle').textContent = 'Edit Appointment';
+            document.getElementById('appointmentForm').reset();
+            
+            // Load services for modal first
+            await loadServicesForModal();
+            
+            // Pre-fill form with appointment data
+            let patientName = '';
+            // Try multiple sources for patient name
+            if (appointment.master_patients) {
+                patientName = `${appointment.master_patients.first_name || ''} ${appointment.master_patients.last_name || ''}`.trim();
+            } else if (appointment.meta?.patient_name) {
+                patientName = appointment.meta.patient_name;
+            } else if (appointment.patient_name) {
+                patientName = appointment.patient_name;
+            } else if (appointment.first_name || appointment.last_name) {
+                patientName = `${appointment.first_name || ''} ${appointment.last_name || ''}`.trim();
+            }
+            
+            document.getElementById('patientSearch').value = patientName || 'Unknown Patient';
+            document.getElementById('patientId').value = appointment.patient_id || '';
+            
+            // Set service - try multiple fields
+            const serviceKey = appointment.service_key || appointment.service || appointment.service_id;
+            if (serviceKey) {
+                document.getElementById('serviceSelect').value = serviceKey;
+                // If the exact key doesn't match, try to find by name
+                if (!document.getElementById('serviceSelect').value && appointment.service_name) {
+                    const options = document.getElementById('serviceSelect').options;
+                    for (let i = 0; i < options.length; i++) {
+                        if (options[i].text.toLowerCase().includes(appointment.service_name.toLowerCase())) {
+                            document.getElementById('serviceSelect').value = options[i].value;
+                            break;
+                        }
+                    }
+                }
+            }
+            
+            // Pre-fill provider with better matching
+            const providerId = appointment.provider_id || appointment.meta?.provider_id || appointment.meta?.staff_id;
+            const providerName = appointment.provider || appointment.provider_name;
+            
+            console.log('Provider matching:', {
+                providerId,
+                providerName,
+                staffMembersCount: staffMembers.length,
+                staffMembersList: staffMembers.map(s => ({ id: s.id, name: s.name }))
+            });
+            
+            // Special handling for mismatched names (e.g., "Rachel Randall" should match "Pontip Randall")
+            let matchedStaffId = null;
+            
+            // Get ALL staff for provider dropdown (not filtered by location)
+            const { data: allStaff } = await supabase
+                .from('staff_members')
+                .select('*')
+                .eq('is_active', true)
+                .order('first_name');
+            
+            const allStaffMembers = allStaff ? allStaff.map(staff => ({
+                id: staff.id,
+                name: `${staff.first_name} ${staff.last_name}`,
+                first_name: staff.first_name,
+                last_name: staff.last_name,
+                role: staff.role,
+                location: staff.location
+            })) : staffMembers;
+            
+            console.log('All staff for provider dropdown:', allStaffMembers);
+            
+            // Filter for only practitioners
+            const practitioners = allStaffMembers.filter(s => 
+                s.role === 'Practitioner' || 
+                s.role === 'Practitioner/Therapist' ||
+                s.role?.toLowerCase().includes('practitioner')
+            );
+            
+            console.log('Practitioners for dropdown:', practitioners);
+            console.log('Rachel check:', practitioners.filter(p => p.first_name === 'Rachel'));
+            
+            // Log the exact query we're using
+            console.log('Database: staff_members table');
+            console.log('Query: SELECT * FROM staff_members WHERE is_active = true');
+            console.log('Filter: role includes "Practitioner"');
+            
+            document.getElementById('providerSelect').innerHTML = `
+                <option value="">Select Provider</option>
+                ${practitioners.map(s => {
+                    let isSelected = false;
+                    
+                    // First try exact ID match
+                    if (providerId && s.id === providerId) {
+                        isSelected = true;
+                        matchedStaffId = s.id;
+                    }
+                    // Then try exact name match
+                    else if (providerName && s.name === providerName) {
+                        isSelected = true;
+                        matchedStaffId = s.id;
+                    }
+                    // Special case: If provider name contains "Randall", match with Pontip Randall
+                    else if (providerName && providerName.includes('Randall') && s.last_name === 'Randall') {
+                        console.log(`Matching "${providerName}" to "${s.name}" based on last name`);
+                        isSelected = true;
+                        matchedStaffId = s.id;
+                    }
+                    
+                    if (isSelected) {
+                        console.log(`Matched provider: ${s.name} (ID: ${s.id})`);
+                    }
+                    return `<option value="${s.id}" ${isSelected ? 'selected' : ''}>${s.name}</option>`;
+                }).join('')}
+            `;
+            
+            // If no match found, log a warning
+            if (!matchedStaffId && providerName) {
+                console.warn(`No staff member found for provider: "${providerName}"`);
+            }
+            
+            // Pre-fill date and time
+            const startDate = new Date(appointment.start_time);
+            const endDate = new Date(appointment.end_time);
+            document.getElementById('appointmentDate').value = startDate.toISOString().split('T')[0];
+            document.getElementById('startTime').value = startDate.toTimeString().slice(0, 5);
+            
+            // Calculate duration
+            const duration = Math.round((endDate - startDate) / (1000 * 60));
+            document.getElementById('duration').value = duration.toString();
+            
+            document.getElementById('notes').value = appointment.notes || '';
+            
+            // Show status and payment sections for existing appointments
+            const statusGroup = document.getElementById('statusGroup');
+            const paymentSection = document.getElementById('paymentSection');
+            
+            if (statusGroup) {
+                console.log('Showing statusGroup');
+                statusGroup.style.display = 'block';
+            } else {
+                console.error('statusGroup element not found!');
+            }
+            
+            if (paymentSection) {
+                console.log('Showing paymentSection');
+                paymentSection.style.display = 'block';
+            } else {
+                console.error('paymentSection element not found!');
+            }
+            
+            // Pre-fill appointment status with default
+            const appointmentStatus = appointment.status || 'scheduled';
+            document.getElementById('appointmentStatus').value = appointmentStatus;
+            
+            // Pre-fill payment information with defaults
+            const paymentStatus = appointment.payment_status || 'pending';
+            document.getElementById('paymentStatus').value = paymentStatus;
+            
+            // Auto-update status based on current state
+            if (appointment.status === 'pending_approval' && appointment.payment_status === 'authorized') {
+                console.log('Appointment is pending approval with authorized payment');
+                // This is from the booking system - payment is held
+                document.getElementById('paymentStatus').value = 'pending';
+                document.getElementById('appointmentStatus').value = 'scheduled';
+            } else if (appointment.payment_status === 'captured' || appointment.payment_status === 'paid') {
+                // Payment has been captured/paid - appointment should be confirmed
+                document.getElementById('paymentStatus').value = 'paid';
+                document.getElementById('appointmentStatus').value = 'confirmed';
+            }
+            document.getElementById('paymentMethod').value = appointment.payment_method || '';
+            // Format payment amount (convert from cents if needed)
+            let paymentAmount = appointment.payment_amount || appointment.amount_paid || '';
+            if (paymentAmount) {
+                // If the amount looks like it's in cents (no decimal and > 100), convert it
+                if (typeof paymentAmount === 'number' && paymentAmount > 100 && Number.isInteger(paymentAmount)) {
+                    paymentAmount = (paymentAmount / 100).toFixed(2);
+                } else if (typeof paymentAmount === 'string' && !paymentAmount.includes('.') && parseInt(paymentAmount) > 100) {
+                    paymentAmount = (parseInt(paymentAmount) / 100).toFixed(2);
+                } else {
+                    // Ensure it has 2 decimal places
+                    paymentAmount = parseFloat(paymentAmount).toFixed(2);
+                }
+            }
+            document.getElementById('paymentAmount').value = paymentAmount;
+            document.getElementById('paymentNotes').value = appointment.payment_notes || '';
+            
+            // Set payment date if exists
+            if (appointment.payment_date) {
+                const paymentDate = new Date(appointment.payment_date);
+                document.getElementById('paymentDate').value = paymentDate.toISOString().split('T')[0];
+            }
+            
+            // Show/hide payment details based on payment status
+            togglePaymentFields();
+            
+            // Store appointment ID for update
+            document.getElementById('appointmentForm').dataset.appointmentId = appointmentId;
+            document.getElementById('appointmentForm').dataset.editMode = 'true';
+            
+            // Add delete button
+            const formActions = document.querySelector('.form-actions');
+            if (!document.getElementById('deleteBtn')) {
+                const deleteBtn = document.createElement('button');
+                deleteBtn.id = 'deleteBtn';
+                deleteBtn.type = 'button';
+                deleteBtn.className = 'btn btn-danger';
+                deleteBtn.style.marginRight = 'auto';
+                deleteBtn.innerHTML = '<i class="fas fa-trash"></i> Delete';
+                deleteBtn.onclick = () => deleteAppointment(appointmentId);
+                formActions.insertBefore(deleteBtn, formActions.firstChild);
+            }
+            
+            document.getElementById('appointmentModal').classList.add('show');
+            
+            // Force show the sections again in case something hid them
+            setTimeout(() => {
+                const statusGroup = document.getElementById('statusGroup');
+                const paymentSection = document.getElementById('paymentSection');
+                if (statusGroup) statusGroup.style.display = 'block';
+                if (paymentSection) paymentSection.style.display = 'block';
+                console.log('Forced display of status and payment sections');
+            }, 200);
+        }
+        
+        // Delete appointment
+        async function deleteAppointment(appointmentId) {
+            if (!confirm('Are you sure you want to delete this appointment?')) {
+                return;
+            }
+            
+            try {
+                const { error } = await supabase
+                    .from('appointments')
+                    .delete()
+                    .eq('id', appointmentId);
+                
+                if (error) throw error;
+                
+                closeModal();
+                await loadAppointments();
+                renderCalendar();
+                alert('Appointment deleted successfully.');
+                
+            } catch (error) {
+                console.error('Error deleting appointment:', error);
+                alert('Failed to delete appointment: ' + error.message);
+            }
+        }
+        
+        // Open settings
+        function openSettings() {
+            document.getElementById('settingsModal').classList.add('show');
+            showTab('staff');
+        }
+        
+        // Close settings modal
+        function closeSettingsModal() {
+            document.getElementById('settingsModal').classList.remove('show');
+        }
+        
+        // Show settings tab
+        function showTab(tab) {
+            // Implement settings tabs
+            const tabs = document.querySelectorAll('.settings-tab');
+            tabs.forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent.toLowerCase().includes(tab)) {
+                    btn.classList.add('active');
+                }
+            });
+            
+            // Load tab content
+            const content = document.getElementById('settingsContent');
+            if (tab === 'staff') {
+                loadStaffSettings();
+            } else if (tab === 'services') {
+                loadServiceSettings();
+            } else if (tab === 'hours') {
+                loadBusinessHours();
+            }
+        }
+        
+        // Update duration based on service
+        async function updateDuration() {
+            const serviceKey = document.getElementById('serviceSelect').value;
+            const durationSelect = document.getElementById('duration');
+            
+            if (!serviceKey) return;
+            
+            // Get service details from database
+            const { data: service, error } = await supabase
+                .from('services')
+                .select('duration_minutes')
+                .eq('key', serviceKey)
+                .single();
+            
+            if (!error && service) {
+                durationSelect.value = service.duration_minutes.toString();
+            }
+        }
+        
+        // Load services for modal
+        async function loadServicesForModal() {
+            const { data: services, error } = await supabase
+                .from('services')
+                .select('*')
+                .eq('is_active', true)
+                .order('name');
+            
+            if (error || !services) return;
+            
+            const selectElement = document.getElementById('serviceSelect');
+            selectElement.innerHTML = '<option value="">Select Service</option>';
+            
+            services.forEach(service => {
+                selectElement.innerHTML += `<option value="${service.key}">${service.name}</option>`;
+            });
+        }
+        
+        // Set view
+        async function setView(view) {
+            currentView = view;
+            localStorage.setItem('calendar_view', view);
+            document.querySelectorAll('.view-btn').forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent.toLowerCase() === view) {
+                    btn.classList.add('active');
+                }
+            });
+            await loadAppointments();
+            await renderCalendar();
+        }
+        
+        // Render day view
+        async function renderDayView() {
+            const container = document.getElementById('calendarContainer');
+            
+            // If no staff members, show a message
+            if (!staffMembers || staffMembers.length === 0) {
+                container.innerHTML = `
+                    <div class="calendar-container" style="padding: 2rem; text-align: center;">
+                        <h3 style="color: #657; margin-bottom: 1rem;">No Staff Members Found</h3>
+                        <p style="color: #888; margin-bottom: 2rem;">Please add staff members using the Settings button above.</p>
+                        <button class="btn btn-primary" onclick="openSettings()">
+                            <i class="fas fa-user-plus"></i> Add Staff Members
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+            
+            // Generate time slots
+            const timeSlots = await generateTimeSlots();
+            
+            // Format current date
+            const dateStr = currentDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+            
+            // Build calendar HTML
+            let html = '<div class="calendar-container" style="overflow-x: auto;">';
+            
+            // Date header
+            html += `<div style="padding: 1rem; background: #f9f9f9; border-bottom: 2px solid #e0e0e0; text-align: center;">
+                        <h3 style="margin: 0; color: #333;">${dateStr}</h3>
+                     </div>`;
+            
+            // Staff headers
+            html += '<div class="day-headers">';
+            html += '<div class="day-header time-header"></div>';
+            
+            staffMembers.forEach(staff => {
+                html += `<div class="day-header">
+                    <div class="staff-name">${staff.name}</div>
+                    <div class="staff-role">${staff.role}</div>
+                </div>`;
+            });
+            html += '</div>';
+            
+            // Calendar grid
+            html += '<div class="calendar-grid">';
+            
+            // Time column
+            html += '<div class="time-column">';
+            timeSlots.forEach((time, index) => {
+                const isHour = time.endsWith(':00');
+                html += `<div class="time-slot ${isHour ? 'hour' : ''}">${time}</div>`;
+            });
+            html += '</div>';
+            
+            // Staff columns for single day
+            staffMembers.forEach(staff => {
+                html += `<div class="staff-column" data-staff-id="${staff.id}">`;
+                
+                // Add time slot rows
+                timeSlots.forEach((time, index) => {
+                    const isHour = time.endsWith(':00');
+                    const slotTime = convertTimeToMinutes(time);
+                    html += `<div class="time-slot-row ${isHour ? 'hour' : ''}" 
+                              data-time="${time}" 
+                              data-minutes="${slotTime}"
+                              data-staff-id="${staff.id}"
+                              onclick="handleSlotClick(event, '${staff.id}', '${time}')"
+                              ondrop="handleDrop(event)"
+                              ondragover="handleDragOver(event)"
+                              ondragleave="handleDragLeave(event)">
+                        <button class="add-appointment-btn">+</button>
+                    </div>`;
+                });
+                
+                html += '</div>';
+            });
+            
+            html += '</div></div>';
+            
+            container.innerHTML = html;
+            
+            // Update the CSS variable for staff count
+            document.documentElement.style.setProperty('--staff-count', staffMembers.length);
+            
+            // Position appointments after DOM is ready
+            setTimeout(() => positionDayAppointments(), 100);
+        }
+        
+        // Render month view  
+        function renderMonthView() {
+            const container = document.getElementById('calendarContainer');
+            
+            const year = currentDate.getFullYear();
+            const month = currentDate.getMonth();
+            
+            const firstDay = new Date(year, month, 1);
+            const lastDay = new Date(year, month + 1, 0);
+            const daysInMonth = lastDay.getDate();
+            // Adjust for Monday start (0 = Sunday, so we convert to 0 = Monday)
+            const startingDayOfWeek = (firstDay.getDay() + 6) % 7;
+            
+            // Month name
+            const monthName = currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+            
+            let html = '<div class="calendar-container" style="padding: 1rem;">';
+            
+            // Month header
+            html += `<div style="text-align: center; margin-bottom: 1rem;">
+                        <h2 style="color: #333;">${monthName}</h2>
+                     </div>`;
+            
+            // Days of week header - Start with Monday
+            html += '<div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-bottom: 2px;">';
+            const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            dayNames.forEach(day => {
+                html += `<div style="padding: 0.5rem; background: #f5f5f5; text-align: center; font-weight: 600; font-size: 0.875rem;">${day}</div>`;
+            });
+            html += '</div>';
+            
+            // Calendar days grid
+            html += '<div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;">';
+            
+            // Empty cells for days before month starts
+            for (let i = 0; i < startingDayOfWeek; i++) {
+                html += '<div style="min-height: 150px; background: #fafafa;"></div>';
+            }
+            
+            // Days of the month
+            for (let day = 1; day <= daysInMonth; day++) {
+                const date = new Date(year, month, day);
+                const dateStr = date.toISOString().split('T')[0];
+                const isToday = date.toDateString() === new Date().toDateString();
+                
+                // Count appointments for this day
+                const dayAppointments = appointments.filter(apt => {
+                    const aptDate = new Date(apt.start_time);
+                    return aptDate.toDateString() === date.toDateString();
+                });
+                
+                html += `<div style="min-height: 150px; background: ${isToday ? '#fef3c7' : 'white'}; border: 1px solid #e0e0e0; padding: 0.75rem; cursor: pointer; position: relative; overflow: hidden;"
+                          onclick="selectDate(new Date(${year}, ${month}, ${day}))">`;
+                html += `<div style="font-weight: 700; color: ${isToday ? '#f59e0b' : '#333'}; margin-bottom: 0.75rem; font-size: 1.125rem;">${day}</div>`;
+                
+                // Show appointments with better visibility
+                if (dayAppointments.length > 0) {
+                    let displayCount = 0;
+                    
+                    // Show individual appointments (up to 4)
+                    dayAppointments.slice(0, 4).forEach(apt => {
+                        const patientName = apt.meta?.patient_name || 'Unknown';
+                        const serviceName = apt.service_name || 'Service';
+                        const time = new Date(apt.start_time).toLocaleTimeString('en-US', { 
+                            hour: 'numeric', 
+                            minute: '2-digit',
+                            hour12: true 
+                        });
+                        
+                        // Get service color
+                        const serviceKey = apt.service_key || serviceName.toLowerCase().replace(/\s+/g, '_');
+                        let bgColor = '#6B46C1'; // default
+                        if (serviceKey.includes('massage')) bgColor = '#ec4899';
+                        else if (serviceKey.includes('chiropractic')) bgColor = '#6B46C1';
+                        else if (serviceKey.includes('colon')) bgColor = '#3b82f6';
+                        else if (serviceKey.includes('iv')) bgColor = '#8b5cf6';
+                        else if (serviceKey.includes('cupping')) bgColor = '#f97316';
+                        else if (serviceKey.includes('dry')) bgColor = '#10b981';
+                        
+                        // Apply status color if not scheduled
+                        if (apt.status && apt.status !== 'scheduled' && window.APPOINTMENT_STATUSES?.[apt.status]) {
+                            bgColor = window.APPOINTMENT_STATUSES[apt.status].color;
+                        }
+                        
+                        html += `<div class="month-appointment" style="font-size: 0.875rem; padding: 6px 8px; margin: 3px 0; border-radius: 4px; background: ${bgColor}; color: white; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 1px 2px rgba(0,0,0,0.1); font-weight: 500; cursor: pointer;">
+                                  <strong style="font-size: 0.9rem;">${time}</strong> - ${patientName.split(' ')[0]}
+                                 </div>`;
+                        displayCount++;
+                    });
+                    
+                    if (dayAppointments.length > 4) {
+                        html += `<div style="font-size: 0.8rem; color: #657; text-align: center; margin-top: 4px; font-weight: 600;">+${dayAppointments.length - 4} more</div>`;
+                    }
+                } else {
+                    // Empty day - add subtle indicator
+                    html += `<div style="flex: 1;"></div>`;
+                }
+                
+                html += '</div>';
+            }
+            
+            // Empty cells for days after month ends
+            const totalCells = startingDayOfWeek + daysInMonth;
+            const remainingCells = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
+            for (let i = 0; i < remainingCells; i++) {
+                html += '<div style="min-height: 150px; background: #fafafa;"></div>';
+            }
+            
+            html += '</div></div>';
+            
+            container.innerHTML = html;
+        }
+        
+        // Load staff settings
+        async function loadStaffSettings() {
+            const content = document.getElementById('settingsContent');
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            const location = user.location || 'Birmingham';
+            
+            // Load all staff for this location
+            const { data: allStaff, error } = await supabase
+                .from('staff_members')
+                .select('*')
+                .eq('location', location)
+                .order('first_name');
+            
+            let html = `
+                <div style="margin-bottom: 2rem;">
+                    <h3 style="margin-bottom: 1rem;">Staff Management - ${location}</h3>
+                    <button class="btn btn-primary" onclick="addNewStaff()" style="margin-bottom: 1rem;">
+                        <i class="fas fa-plus"></i> Add New Staff Member
+                    </button>
+                </div>
+                <div style="max-height: 400px; overflow-y: auto;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="background: #f5f5f5;">
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Name</th>
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Role</th>
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Email</th>
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Phone</th>
+                                <th style="padding: 0.75rem; text-align: center; border-bottom: 2px solid #e0e0e0;">Active</th>
+                                <th style="padding: 0.75rem; text-align: center; border-bottom: 2px solid #e0e0e0;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+            `;
+            
+            if (allStaff && allStaff.length > 0) {
+                allStaff.forEach(staff => {
+                    html += `
+                        <tr>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0;">
+                                ${staff.first_name} ${staff.last_name}
+                            </td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0;">${staff.role || ''}</td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0;">${staff.email || ''}</td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0;">${staff.phone || ''}</td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0; text-align: center;">
+                                <input type="checkbox" ${staff.is_active ? 'checked' : ''} 
+                                    onchange="toggleStaffActive('${staff.id}', this.checked)">
+                            </td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0; text-align: center;">
+                                <button class="btn-icon" onclick="editStaff('${staff.id}')" 
+                                    style="padding: 0.3rem 0.5rem; font-size: 0.7rem; margin-right: 0.2rem; background: #6B46C1; color: white; border: none; border-radius: 3px; cursor: pointer;">
+                                    <i class="fas fa-edit" style="font-size: 0.65rem;"></i> Edit
+                                </button>
+                                <button class="btn-icon" onclick="deleteStaff('${staff.id}', '${staff.first_name} ${staff.last_name}')" 
+                                    style="padding: 0.3rem 0.5rem; font-size: 0.7rem; background: #ef4444; color: white; border: none; border-radius: 3px; cursor: pointer;">
+                                    <i class="fas fa-trash" style="font-size: 0.65rem;"></i> Delete
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                });
+            } else {
+                html += `
+                    <tr>
+                        <td colspan="6" style="padding: 2rem; text-align: center; color: #657;">
+                            No staff members found. Click "Add New Staff Member" to get started.
+                        </td>
+                    </tr>
+                `;
+            }
+            
+            html += `
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            
+            content.innerHTML = html;
+        }
+        
+        // Add new staff
+        function addNewStaff() {
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            const location = user.location || 'Birmingham';
+            
+            // Create a modal for adding staff
+            const modalHtml = `
+                <div class="modal show" id="staffFormModal" style="display: flex;">
+                    <div class="modal-content" style="max-width: 600px;">
+                        <div class="modal-header">
+                            <h2>Add New Staff Member</h2>
+                            <button class="close-btn" onclick="closeStaffModal()">&times;</button>
+                        </div>
+                        <form id="staffForm" onsubmit="saveNewStaff(event)">
+                            <div class="form-group">
+                                <label>First Name *</label>
+                                <input type="text" id="staffFirstName" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Last Name *</label>
+                                <input type="text" id="staffLastName" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Role/Title</label>
+                                <input type="text" id="staffRole" placeholder="e.g., Chiropractor, Massage Therapist">
+                            </div>
+                            <div class="form-group">
+                                <label>Email</label>
+                                <input type="email" id="staffEmail">
+                            </div>
+                            <div class="form-group">
+                                <label>Phone</label>
+                                <input type="tel" id="staffPhone">
+                            </div>
+                            <div class="form-group">
+                                <label>Color (for calendar)</label>
+                                <input type="color" id="staffColor" value="#6B46C1">
+                            </div>
+                            <input type="hidden" id="staffLocation" value="${location}">
+                            <div class="form-actions">
+                                <button type="button" class="btn btn-secondary" onclick="closeStaffModal()">Cancel</button>
+                                <button type="submit" class="btn btn-primary">Save Staff Member</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            
+            // Add modal to body
+            const modalDiv = document.createElement('div');
+            modalDiv.innerHTML = modalHtml;
+            document.body.appendChild(modalDiv.firstElementChild);
+        }
+        
+        // Save new staff
+        async function saveNewStaff(event) {
+            event.preventDefault();
+            
+            try {
+                const staffData = {
+                    first_name: document.getElementById('staffFirstName').value,
+                    last_name: document.getElementById('staffLastName').value,
+                    role: document.getElementById('staffRole').value,
+                    email: document.getElementById('staffEmail').value,
+                    phone: document.getElementById('staffPhone').value,
+                    color: document.getElementById('staffColor').value,
+                    location: document.getElementById('staffLocation').value,
+                    is_active: true
+                };
+                
+                const { data, error } = await supabase
+                    .from('staff_members')
+                    .insert(staffData);
+                
+                if (error) throw error;
+                
+                closeStaffModal();
+                loadStaffSettings();
+                await loadStaff();
+                await renderCalendar();
+                alert('Staff member added successfully!');
+                
+            } catch (error) {
+                console.error('Error saving staff:', error);
+                alert('Failed to save staff member: ' + error.message);
+            }
+        }
+        
+        // Close staff modal
+        function closeStaffModal() {
+            const modal = document.getElementById('staffFormModal');
+            if (modal) {
+                modal.remove();
+            }
+        }
+        
+        // Toggle staff active status
+        async function toggleStaffActive(staffId, isActive) {
+            try {
+                const { error } = await supabase
+                    .from('staff_members')
+                    .update({ is_active: isActive })
+                    .eq('id', staffId);
+                
+                if (error) throw error;
+                
+                await loadStaff();
+                await renderCalendar();
+                
+            } catch (error) {
+                console.error('Error updating staff status:', error);
+                alert('Failed to update staff status: ' + error.message);
+                loadStaffSettings();
+            }
+        }
+        
+        // Delete staff
+        async function deleteStaff(staffId, staffName) {
+            if (!confirm(`Are you sure you want to delete ${staffName}? This cannot be undone.`)) {
+                return;
+            }
+            
+            try {
+                const { error } = await supabase
+                    .from('staff_members')
+                    .delete()
+                    .eq('id', staffId);
+                
+                if (error) throw error;
+                
+                loadStaffSettings();
+                await loadStaff();
+                await renderCalendar();
+                alert('Staff member deleted successfully.');
+                
+            } catch (error) {
+                console.error('Error deleting staff:', error);
+                alert('Failed to delete staff member: ' + error.message);
+            }
+        }
+        
+        // Edit staff
+        async function editStaff(staffId) {
+            // Load staff data
+            const { data: staffData, error } = await supabase
+                .from('staff_members')
+                .select('*')
+                .eq('id', staffId)
+                .single();
+            
+            if (error || !staffData) {
+                alert('Failed to load staff data');
+                return;
+            }
+            
+            // Create edit modal
+            const modalHtml = `
+                <div class="modal show" id="staffFormModal" style="display: flex;">
+                    <div class="modal-content" style="max-width: 600px;">
+                        <div class="modal-header">
+                            <h2>Edit Staff Member</h2>
+                            <button class="close-btn" onclick="closeStaffModal()">&times;</button>
+                        </div>
+                        <form id="staffForm" onsubmit="updateStaff(event, '${staffId}')">
+                            <div class="form-group">
+                                <label>First Name *</label>
+                                <input type="text" id="staffFirstName" value="${staffData.first_name}" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Last Name *</label>
+                                <input type="text" id="staffLastName" value="${staffData.last_name}" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Role/Title</label>
+                                <input type="text" id="staffRole" value="${staffData.role || ''}" placeholder="e.g., Chiropractor, Massage Therapist">
+                            </div>
+                            <div class="form-group">
+                                <label>Email</label>
+                                <input type="email" id="staffEmail" value="${staffData.email || ''}">
+                            </div>
+                            <div class="form-group">
+                                <label>Phone</label>
+                                <input type="tel" id="staffPhone" value="${staffData.phone || ''}">
+                            </div>
+                            <div class="form-group">
+                                <label>Color (for calendar)</label>
+                                <input type="color" id="staffColor" value="${staffData.color || '#6B46C1'}">
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" class="btn btn-secondary" onclick="closeStaffModal()">Cancel</button>
+                                <button type="submit" class="btn btn-primary">Update Staff Member</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            
+            // Add modal to body
+            const modalDiv = document.createElement('div');
+            modalDiv.innerHTML = modalHtml;
+            document.body.appendChild(modalDiv.firstElementChild);
+        }
+        
+        // Update staff
+        async function updateStaff(event, staffId) {
+            event.preventDefault();
+            
+            try {
+                const staffData = {
+                    first_name: document.getElementById('staffFirstName').value,
+                    last_name: document.getElementById('staffLastName').value,
+                    role: document.getElementById('staffRole').value,
+                    email: document.getElementById('staffEmail').value,
+                    phone: document.getElementById('staffPhone').value,
+                    color: document.getElementById('staffColor').value
+                };
+                
+                const { error } = await supabase
+                    .from('staff_members')
+                    .update(staffData)
+                    .eq('id', staffId);
+                
+                if (error) throw error;
+                
+                closeStaffModal();
+                loadStaffSettings();
+                await loadStaff();
+                await renderCalendar();
+                alert('Staff member updated successfully!');
+                
+            } catch (error) {
+                console.error('Error updating staff:', error);
+                alert('Failed to update staff member: ' + error.message);
+            }
+        }
+        
+        // Load service settings
+        async function loadServiceSettings() {
+            const content = document.getElementById('settingsContent');
+            
+            // Load all services
+            const { data: allServices, error } = await supabase
+                .from('services')
+                .select('*')
+                .order('name');
+            
+            let html = `
+                <div style="margin-bottom: 2rem;">
+                    <h3 style="margin-bottom: 1rem;">Service Management</h3>
+                    <button class="btn btn-primary" onclick="addNewService()" style="margin-bottom: 1rem;">
+                        <i class="fas fa-plus"></i> Add New Service
+                    </button>
+                </div>
+                <div style="max-height: 400px; overflow-y: auto;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="background: #f5f5f5;">
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Name</th>
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Duration</th>
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Price</th>
+                                <th style="padding: 0.75rem; text-align: center; border-bottom: 2px solid #e0e0e0;">Color</th>
+                                <th style="padding: 0.75rem; text-align: center; border-bottom: 2px solid #e0e0e0;">Active</th>
+                                <th style="padding: 0.75rem; text-align: center; border-bottom: 2px solid #e0e0e0;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+            `;
+            
+            if (allServices && allServices.length > 0) {
+                allServices.forEach(service => {
+                    html += `
+                        <tr>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0;">
+                                ${service.name}
+                            </td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0;">${service.duration_minutes} min</td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0;">$${service.price || '0.00'}</td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0; text-align: center;">
+                                <div style="width: 24px; height: 24px; background: ${service.color}; border-radius: 4px; margin: 0 auto; border: 1px solid #e0e0e0;"></div>
+                            </td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0; text-align: center;">
+                                <input type="checkbox" ${service.is_active ? 'checked' : ''} 
+                                    onchange="toggleServiceActive('${service.id}', this.checked)">
+                            </td>
+                            <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0; text-align: center;">
+                                <button class="btn-icon" onclick="editService('${service.id}')" 
+                                    style="padding: 0.3rem 0.5rem; font-size: 0.7rem; margin-right: 0.2rem; background: #6B46C1; color: white; border: none; border-radius: 3px; cursor: pointer;">
+                                    <i class="fas fa-edit" style="font-size: 0.65rem;"></i> Edit
+                                </button>
+                                <button class="btn-icon" onclick="deleteService('${service.id}', '${service.name}')" 
+                                    style="padding: 0.3rem 0.5rem; font-size: 0.7rem; background: #ef4444; color: white; border: none; border-radius: 3px; cursor: pointer;"
+                                    ${service.key ? 'disabled title="Cannot delete default services"' : ''}>
+                                    <i class="fas fa-trash" style="font-size: 0.65rem;"></i> Delete
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                });
+            } else {
+                html += `
+                    <tr>
+                        <td colspan="6" style="padding: 2rem; text-align: center; color: #657;">
+                            No services found. Click "Add New Service" to get started.
+                        </td>
+                    </tr>
+                `;
+            }
+            
+            html += `
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            
+            content.innerHTML = html;
+        }
+        
+        // Add new service
+        function addNewService() {
+            // Create a modal for adding service
+            const modalHtml = `
+                <div class="modal show" id="serviceFormModal" style="display: flex;">
+                    <div class="modal-content" style="max-width: 600px;">
+                        <div class="modal-header">
+                            <h2>Add New Service</h2>
+                            <button class="close-btn" onclick="closeServiceModal()">&times;</button>
+                        </div>
+                        <form id="serviceForm" onsubmit="saveNewService(event)">
+                            <div class="form-group">
+                                <label>Service Name *</label>
+                                <input type="text" id="serviceName" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Duration (minutes) *</label>
+                                <select id="serviceDuration" required>
+                                    <option value="1">1 minute</option>
+                                    <option value="5">5 minutes</option>
+                                    <option value="10">10 minutes</option>
+                                    <option value="15">15 minutes</option>
+                                    <option value="20">20 minutes</option>
+                                    <option value="30" selected>30 minutes</option>
+                                    <option value="45">45 minutes</option>
+                                    <option value="60">60 minutes</option>
+                                    <option value="90">90 minutes</option>
+                                    <option value="120">120 minutes</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Price</label>
+                                <input type="number" id="servicePrice" step="0.01" min="0" placeholder="0.00">
+                            </div>
+                            <div class="form-group">
+                                <label>Color (for calendar)</label>
+                                <input type="color" id="serviceColor" value="#6B46C1">
+                            </div>
+                            <div class="form-group">
+                                <label>Description</label>
+                                <textarea id="serviceDescription" rows="3" placeholder="Optional description..."></textarea>
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" class="btn btn-secondary" onclick="closeServiceModal()">Cancel</button>
+                                <button type="submit" class="btn btn-primary">Save Service</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            
+            // Add modal to body
+            const modalDiv = document.createElement('div');
+            modalDiv.innerHTML = modalHtml;
+            document.body.appendChild(modalDiv.firstElementChild);
+        }
+        
+        // Save new service
+        async function saveNewService(event) {
+            event.preventDefault();
+            
+            try {
+                const serviceName = document.getElementById('serviceName').value;
+                const serviceKey = serviceName.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
+                
+                const serviceData = {
+                    name: serviceName,
+                    key: serviceKey,
+                    duration_minutes: parseInt(document.getElementById('serviceDuration').value),
+                    price: parseFloat(document.getElementById('servicePrice').value) || 0,
+                    color: document.getElementById('serviceColor').value,
+                    description: document.getElementById('serviceDescription').value,
+                    is_active: true
+                };
+                
+                const { data, error } = await supabase
+                    .from('services')
+                    .insert(serviceData);
+                
+                if (error) throw error;
+                
+                closeServiceModal();
+                loadServiceSettings();
+                alert('Service added successfully!');
+                
+                // Update the service dropdown in the appointment form
+                updateServiceDropdown();
+                
+            } catch (error) {
+                console.error('Error saving service:', error);
+                alert('Failed to save service: ' + error.message);
+            }
+        }
+        
+        // Close service modal
+        function closeServiceModal() {
+            const modal = document.getElementById('serviceFormModal');
+            if (modal) {
+                modal.remove();
+            }
+        }
+        
+        // Toggle service active status
+        async function toggleServiceActive(serviceId, isActive) {
+            try {
+                const { error } = await supabase
+                    .from('services')
+                    .update({ is_active: isActive })
+                    .eq('id', serviceId);
+                
+                if (error) throw error;
+                
+                // Update the service dropdown
+                updateServiceDropdown();
+                
+            } catch (error) {
+                console.error('Error updating service status:', error);
+                alert('Failed to update service status: ' + error.message);
+                loadServiceSettings();
+            }
+        }
+        
+        // Delete service
+        async function deleteService(serviceId, serviceName) {
+            if (!confirm(`Are you sure you want to delete ${serviceName}? This cannot be undone.`)) {
+                return;
+            }
+            
+            try {
+                const { error } = await supabase
+                    .from('services')
+                    .delete()
+                    .eq('id', serviceId);
+                
+                if (error) throw error;
+                
+                loadServiceSettings();
+                updateServiceDropdown();
+                alert('Service deleted successfully.');
+                
+            } catch (error) {
+                console.error('Error deleting service:', error);
+                alert('Failed to delete service: ' + error.message);
+            }
+        }
+        
+        // Edit service
+        async function editService(serviceId) {
+            // Load service data
+            const { data: serviceData, error } = await supabase
+                .from('services')
+                .select('*')
+                .eq('id', serviceId)
+                .single();
+            
+            if (error || !serviceData) {
+                alert('Failed to load service data');
+                return;
+            }
+            
+            // Create edit modal
+            const modalHtml = `
+                <div class="modal show" id="serviceFormModal" style="display: flex;">
+                    <div class="modal-content" style="max-width: 600px;">
+                        <div class="modal-header">
+                            <h2>Edit Service</h2>
+                            <button class="close-btn" onclick="closeServiceModal()">&times;</button>
+                        </div>
+                        <form id="serviceForm" onsubmit="updateService(event, '${serviceId}')">
+                            <div class="form-group">
+                                <label>Service Name *</label>
+                                <input type="text" id="serviceName" value="${serviceData.name}" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Duration (minutes) *</label>
+                                <select id="serviceDuration" required>
+                                    <option value="1" ${serviceData.duration_minutes === 1 ? 'selected' : ''}>1 minute</option>
+                                    <option value="5" ${serviceData.duration_minutes === 5 ? 'selected' : ''}>5 minutes</option>
+                                    <option value="10" ${serviceData.duration_minutes === 10 ? 'selected' : ''}>10 minutes</option>
+                                    <option value="15" ${serviceData.duration_minutes === 15 ? 'selected' : ''}>15 minutes</option>
+                                    <option value="20" ${serviceData.duration_minutes === 20 ? 'selected' : ''}>20 minutes</option>
+                                    <option value="30" ${serviceData.duration_minutes === 30 ? 'selected' : ''}>30 minutes</option>
+                                    <option value="45" ${serviceData.duration_minutes === 45 ? 'selected' : ''}>45 minutes</option>
+                                    <option value="60" ${serviceData.duration_minutes === 60 ? 'selected' : ''}>60 minutes</option>
+                                    <option value="90" ${serviceData.duration_minutes === 90 ? 'selected' : ''}>90 minutes</option>
+                                    <option value="120" ${serviceData.duration_minutes === 120 ? 'selected' : ''}>120 minutes</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Price</label>
+                                <input type="number" id="servicePrice" step="0.01" min="0" value="${serviceData.price || ''}" placeholder="0.00">
+                            </div>
+                            <div class="form-group">
+                                <label>Color (for calendar)</label>
+                                <input type="color" id="serviceColor" value="${serviceData.color || '#6B46C1'}">
+                            </div>
+                            <div class="form-group">
+                                <label>Description</label>
+                                <textarea id="serviceDescription" rows="3" placeholder="Optional description...">${serviceData.description || ''}</textarea>
+                            </div>
+                            <div class="form-actions">
+                                <button type="button" class="btn btn-secondary" onclick="closeServiceModal()">Cancel</button>
+                                <button type="submit" class="btn btn-primary">Update Service</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            
+            // Add modal to body
+            const modalDiv = document.createElement('div');
+            modalDiv.innerHTML = modalHtml;
+            document.body.appendChild(modalDiv.firstElementChild);
+        }
+        
+        // Update service
+        async function updateService(event, serviceId) {
+            event.preventDefault();
+            
+            try {
+                const serviceName = document.getElementById('serviceName').value;
+                const serviceKey = serviceName.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
+                
+                const serviceData = {
+                    name: serviceName,
+                    key: serviceKey,
+                    duration_minutes: parseInt(document.getElementById('serviceDuration').value),
+                    price: parseFloat(document.getElementById('servicePrice').value) || 0,
+                    color: document.getElementById('serviceColor').value,
+                    description: document.getElementById('serviceDescription').value
+                };
+                
+                const { error } = await supabase
+                    .from('services')
+                    .update(serviceData)
+                    .eq('id', serviceId);
+                
+                if (error) throw error;
+                
+                closeServiceModal();
+                loadServiceSettings();
+                updateServiceDropdown();
+                renderCalendar(); // Re-render to show new colors
+                alert('Service updated successfully!');
+                
+            } catch (error) {
+                console.error('Error updating service:', error);
+                alert('Failed to update service: ' + error.message);
+            }
+        }
+        
+        // Update service dropdown in appointment form
+        async function updateServiceDropdown() {
+            const { data: services, error } = await supabase
+                .from('services')
+                .select('*')
+                .eq('is_active', true)
+                .order('name');
+            
+            if (error || !services) return;
+            
+            const selectElement = document.getElementById('serviceSelect');
+            if (!selectElement) return;
+            
+            const currentValue = selectElement.value;
+            selectElement.innerHTML = '<option value="">Select Service</option>';
+            
+            services.forEach(service => {
+                selectElement.innerHTML += `<option value="${service.key}">${service.name}</option>`;
+            });
+            
+            selectElement.value = currentValue;
+        }
+        
+        // Load business hours settings
+        async function loadBusinessHours() {
+            const content = document.getElementById('settingsContent');
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            const location = user.location || 'Birmingham';
+            
+            // Load business hours for location
+            const { data: hours, error } = await supabase
+                .from('business_hours')
+                .select('*')
+                .eq('location', location)
+                .order('day_of_week');
+            
+            const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+            
+            let html = `
+                <div style="margin-bottom: 2rem;">
+                    <h3 style="margin-bottom: 1rem;">Business Hours - ${location}</h3>
+                    <p style="color: #657; margin-bottom: 1rem;">Set operating hours for each day of the week</p>
+                </div>
+                <div style="max-height: 400px; overflow-y: auto;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="background: #f5f5f5;">
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Day</th>
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Open Time</th>
+                                <th style="padding: 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0;">Close Time</th>
+                                <th style="padding: 0.75rem; text-align: center; border-bottom: 2px solid #e0e0e0;">Closed</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+            `;
+            
+            for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
+                const dayHours = hours?.find(h => h.day_of_week === dayOfWeek) || {
+                    open_time: '08:00',
+                    close_time: '18:00',
+                    is_closed: dayOfWeek === 0 // Sunday closed by default
+                };
+                
+                html += `
+                    <tr>
+                        <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0; font-weight: 600;">
+                            ${dayNames[dayOfWeek]}
+                        </td>
+                        <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0;">
+                            <input type="time" id="open_${dayOfWeek}" value="${dayHours.open_time}" 
+                                ${dayHours.is_closed ? 'disabled' : ''}
+                                style="padding: 0.25rem; border: 1px solid #e0e0e0; border-radius: 4px;">
+                        </td>
+                        <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0;">
+                            <input type="time" id="close_${dayOfWeek}" value="${dayHours.close_time}" 
+                                ${dayHours.is_closed ? 'disabled' : ''}
+                                style="padding: 0.25rem; border: 1px solid #e0e0e0; border-radius: 4px;">
+                        </td>
+                        <td style="padding: 0.75rem; border-bottom: 1px solid #e0e0e0; text-align: center;">
+                            <input type="checkbox" id="closed_${dayOfWeek}" 
+                                ${dayHours.is_closed ? 'checked' : ''}
+                                onchange="toggleDayClosed(${dayOfWeek})">
+                        </td>
+                    </tr>
+                `;
+            }
+            
+            html += `
+                        </tbody>
+                    </table>
+                </div>
+                <div style="margin-top: 1.5rem; text-align: right;">
+                    <button class="btn btn-primary" onclick="saveBusinessHours()">
+                        <i class="fas fa-save"></i> Save Business Hours
+                    </button>
+                </div>
+            `;
+            
+            content.innerHTML = html;
+        }
+        
+        // Toggle day closed
+        function toggleDayClosed(dayOfWeek) {
+            const isClosed = document.getElementById(`closed_${dayOfWeek}`).checked;
+            document.getElementById(`open_${dayOfWeek}`).disabled = isClosed;
+            document.getElementById(`close_${dayOfWeek}`).disabled = isClosed;
+        }
+        
+        // Save business hours
+        async function saveBusinessHours() {
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            const location = user.location || 'Birmingham';
+            
+            try {
+                for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
+                    const openTime = document.getElementById(`open_${dayOfWeek}`).value;
+                    const closeTime = document.getElementById(`close_${dayOfWeek}`).value;
+                    const isClosed = document.getElementById(`closed_${dayOfWeek}`).checked;
+                    
+                    const { error } = await supabase
+                        .from('business_hours')
+                        .upsert({
+                            location: location,
+                            day_of_week: dayOfWeek,
+                            open_time: openTime,
+                            close_time: closeTime,
+                            is_closed: isClosed
+                        }, {
+                            onConflict: 'location,day_of_week'
+                        });
+                    
+                    if (error) throw error;
+                }
+                
+                // Update the global business hours
+                const { data: hours } = await supabase
+                    .from('business_hours')
+                    .select('*')
+                    .eq('location', location)
+                    .eq('day_of_week', new Date().getDay())
+                    .single();
+                
+                if (hours && !hours.is_closed) {
+                    businessHours = { open: hours.open_time, close: hours.close_time };
+                }
+                
+                alert('Business hours saved successfully!');
+                renderCalendar(); // Re-render to update time slots
+                
+            } catch (error) {
+                console.error('Error saving business hours:', error);
+                alert('Failed to save business hours: ' + error.message);
+            }
+        }
+        
+        // Drag and Drop handlers
+        let draggedAppointment = null;
+        
+        function handleDragStart(e) {
+            draggedAppointment = e.target;
+            e.target.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/html', e.target.innerHTML);
+        }
+        
+        function handleDragEnd(e) {
+            e.target.classList.remove('dragging');
+            draggedAppointment = null;
+        }
+        
+        function handleDragOver(e) {
+            if (e.preventDefault) {
+                e.preventDefault();
+            }
+            e.dataTransfer.dropEffect = 'move';
+            
+            // Only allow drop on time slots, not on other appointments
+            if (e.target.classList.contains('time-slot-row')) {
+                e.target.classList.add('drag-over');
+            }
+            return false;
+        }
+        
+        function handleDragLeave(e) {
+            if (e.target.classList.contains('time-slot-row')) {
+                e.target.classList.remove('drag-over');
+            }
+        }
+        
+        async function handleDrop(e) {
+            if (e.stopPropagation) {
+                e.stopPropagation();
+            }
+            e.preventDefault();
+            
+            const targetSlot = e.target.closest('.time-slot-row');
+            if (!targetSlot || !draggedAppointment) return;
+            
+            targetSlot.classList.remove('drag-over');
+            
+            const appointmentId = draggedAppointment.dataset.appointmentId;
+            const newStaffId = targetSlot.dataset.staffId;
+            const newTime = targetSlot.dataset.time;
+            const duration = parseInt(draggedAppointment.dataset.duration);
+            
+            // Get the appointment data
+            const appointment = appointments.find(apt => apt.id === appointmentId);
+            if (!appointment) return;
+            
+            // Calculate new times
+            const startDate = new Date(appointment.start_time);
+            const newDate = currentView === 'day' ? currentDate : startDate;
+            const [hours, mins] = newTime.split(':').map(Number);
+            newDate.setHours(hours, mins, 0, 0);
+            
+            const newEndDate = new Date(newDate.getTime() + duration * 60000);
+            
+            // Find new staff member
+            const newStaff = staffMembers.find(s => s.id === newStaffId);
+            
+            try {
+                // Update appointment in database
+                const { error } = await supabase
+                    .from('appointments')
+                    .update({
+                        start_time: newDate.toISOString(),
+                        end_time: newEndDate.toISOString(),
+                        provider: newStaff?.name,
+                        meta: {
+                            ...appointment.meta,
+                            provider_id: newStaffId,
+                            staff_id: newStaffId
+                        }
+                    })
+                    .eq('id', appointmentId);
+                
+                if (error) throw error;
+                
+                // Reload appointments and re-render
+                await loadAppointments();
+                renderCalendar();
+                
+            } catch (error) {
+                console.error('Error moving appointment:', error);
+                alert('Failed to move appointment: ' + error.message);
+            }
+        }
+    </script>
+    
+    <!-- Patient Integration Scripts - Load after main functions -->
+    <script src="../js/patient-search-inline-fix.js"></script>
+    <script src="../js/calendar-url-handler.js"></script>
+    <script src="../js/appointment-status-manager.js"></script>
+</body>
+</html>

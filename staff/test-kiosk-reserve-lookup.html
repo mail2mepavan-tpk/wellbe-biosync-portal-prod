@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Kiosk Reserve Name Lookup</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        
+        .test-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-right: 1rem;
+        }
+        
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+        
+        .btn-primary { background: #667eea; color: white; }
+        .btn-secondary { background: white; color: #667eea; border: 2px solid #667eea; }
+        
+        input {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1rem;
+            margin-bottom: 1rem;
+        }
+        
+        .search-results {
+            max-height: 300px;
+            overflow-y: auto;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            background: #f9f9f9;
+            padding: 1rem;
+        }
+        
+        .patient-item {
+            padding: 10px;
+            margin-bottom: 5px;
+            background: white;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.2s;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .patient-item:hover {
+            background: #f0f0f0;
+        }
+        
+        .result {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            font-family: monospace;
+        }
+        
+        .result.success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #10b981;
+        }
+        
+        .result.error {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #ef4444;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test Kiosk Reserve Name Lookup</h1>
+    
+    <div class="test-card">
+        <h2>Name Search Test</h2>
+        <p>Test searching for patients by name to find their Reserve card</p>
+        
+        <input type="text" id="searchInput" placeholder="Enter first or last name (e.g., Silvio)">
+        <button class="btn btn-primary" onclick="searchPatients()">
+            <i class="fas fa-search"></i> Search Patients
+        </button>
+        
+        <div id="searchResults" class="search-results" style="display: none; margin-top: 1rem;">
+            <!-- Results will appear here -->
+        </div>
+        
+        <div id="result"></div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Manual Patient Check</h2>
+        <p>Check if a specific patient has a Reserve card</p>
+        
+        <input type="text" id="patientId" placeholder="Patient ID (e.g., 37d925e7-5e2d-471a-ab46-e4cde072ee20)" value="37d925e7-5e2d-471a-ab46-e4cde072ee20">
+        <button class="btn btn-primary" onclick="checkPatientCard()">
+            <i class="fas fa-id-card"></i> Check Reserve Card
+        </button>
+        
+        <div id="manualResult"></div>
+    </div>
+    
+    <div class="test-card">
+        <h2>Test Kiosk Flow</h2>
+        <p>Simulate the actual kiosk Reserve payment flow</p>
+        
+        <div id="kioskSimulation">
+            <!-- Toggle buttons -->
+            <div style="margin-bottom: 20px; display: flex; gap: 10px;">
+                <button id="cardBtn" class="btn btn-primary" onclick="showCardEntry()">
+                    <i class="fas fa-credit-card"></i> Card Number
+                </button>
+                <button id="nameBtn" class="btn btn-secondary" onclick="showNameLookup()">
+                    <i class="fas fa-user"></i> Name Lookup
+                </button>
+            </div>
+            
+            <!-- Card entry -->
+            <div id="cardEntry">
+                <input type="text" id="cardNumber" placeholder="Enter 16-digit card number" maxlength="19">
+            </div>
+            
+            <!-- Name lookup -->
+            <div id="nameLookup" style="display: none;">
+                <input type="text" id="nameSearch" placeholder="Enter patient name">
+                <button class="btn btn-primary" onclick="kioskSearch()">Search</button>
+                <div id="kioskSearchResults" style="margin-top: 1rem;"></div>
+            </div>
+            
+            <!-- PIN entry -->
+            <div style="margin-top: 1rem;">
+                <input type="password" id="pin" placeholder="Enter PIN" maxlength="6">
+                <button class="btn btn-primary" onclick="validateReserve()" style="margin-top: 1rem;">
+                    <i class="fas fa-check"></i> Validate Reserve Payment
+                </button>
+            </div>
+            
+            <div id="kioskResult" style="margin-top: 1rem;"></div>
+        </div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        async function searchPatients() {
+            const searchInput = document.getElementById('searchInput').value.trim();
+            const resultsDiv = document.getElementById('searchResults');
+            const resultDiv = document.getElementById('result');
+            
+            if (!searchInput) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Please enter a name to search';
+                return;
+            }
+            
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = '<p><i class="fas fa-spinner fa-spin"></i> Searching...</p>';
+            
+            try {
+                const { data: patients, error } = await supabase
+                    .from('patients')
+                    .select('id, first_name, last_name')
+                    .or(`first_name.ilike.%${searchInput}%,last_name.ilike.%${searchInput}%`)
+                    .order('last_name', { ascending: true })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                if (!patients || patients.length === 0) {
+                    resultsDiv.innerHTML = '<p>No patients found</p>';
+                    return;
+                }
+                
+                resultsDiv.innerHTML = '<h3>Search Results:</h3>';
+                patients.forEach(patient => {
+                    const div = document.createElement('div');
+                    div.className = 'patient-item';
+                    div.innerHTML = `
+                        <span><strong>${patient.first_name} ${patient.last_name}</strong></span>
+                        <button class="btn btn-primary" onclick="selectPatient('${patient.id}', '${patient.first_name}', '${patient.last_name}')">
+                            Select
+                        </button>
+                    `;
+                    resultsDiv.appendChild(div);
+                });
+                
+                resultDiv.className = 'result success';
+                resultDiv.textContent = `Found ${patients.length} patient(s)`;
+                
+            } catch (error) {
+                console.error('Error:', error);
+                resultsDiv.innerHTML = '<p style="color: red;">Error searching patients</p>';
+                resultDiv.className = 'result error';
+                resultDiv.textContent = error.message;
+            }
+        }
+        
+        async function selectPatient(patientId, firstName, lastName) {
+            const resultDiv = document.getElementById('result');
+            
+            try {
+                const { data: walletAccount, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('wallet_number, wallet_status')
+                    .eq('patient_id', patientId)
+                    .eq('wallet_status', 'active')
+                    .single();
+                
+                if (error || !walletAccount) {
+                    resultDiv.className = 'result error';
+                    resultDiv.textContent = `No active Reserve card found for ${firstName} ${lastName}`;
+                    return;
+                }
+                
+                resultDiv.className = 'result success';
+                resultDiv.innerHTML = `
+                    <strong>Found Reserve Card!</strong><br>
+                    Patient: ${firstName} ${lastName}<br>
+                    Card Number: ${walletAccount.wallet_number}<br>
+                    Status: ${walletAccount.wallet_status}
+                `;
+                
+                // Also fill in the card number in the kiosk simulation
+                document.getElementById('cardNumber').value = walletAccount.wallet_number;
+                
+            } catch (error) {
+                console.error('Error:', error);
+                resultDiv.className = 'result error';
+                resultDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        async function checkPatientCard() {
+            const patientId = document.getElementById('patientId').value.trim();
+            const resultDiv = document.getElementById('manualResult');
+            
+            if (!patientId) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Please enter a patient ID';
+                return;
+            }
+            
+            try {
+                // First get patient info
+                const { data: patient, error: patientError } = await supabase
+                    .from('patients')
+                    .select('first_name, last_name')
+                    .eq('id', patientId)
+                    .single();
+                
+                if (patientError) throw patientError;
+                
+                // Then get wallet info
+                const { data: walletAccount, error: walletError } = await supabase
+                    .from('wallet_accounts')
+                    .select('*')
+                    .eq('patient_id', patientId)
+                    .single();
+                
+                if (walletError || !walletAccount) {
+                    resultDiv.className = 'result error';
+                    resultDiv.textContent = `No Reserve card found for ${patient?.first_name || 'patient'} ${patient?.last_name || ''}`;
+                    return;
+                }
+                
+                resultDiv.className = 'result success';
+                resultDiv.innerHTML = `
+                    <strong>Reserve Card Details:</strong><br>
+                    Patient: ${patient.first_name} ${patient.last_name}<br>
+                    Card Number: ${walletAccount.wallet_number}<br>
+                    Status: ${walletAccount.wallet_status}<br>
+                    Has PIN: ${walletAccount.wallet_pin_hash ? 'Yes' : 'No'}<br>
+                    Created: ${new Date(walletAccount.created_at).toLocaleDateString()}
+                `;
+                
+            } catch (error) {
+                console.error('Error:', error);
+                resultDiv.className = 'result error';
+                resultDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        // Kiosk simulation functions
+        function showCardEntry() {
+            document.getElementById('cardEntry').style.display = 'block';
+            document.getElementById('nameLookup').style.display = 'none';
+            document.getElementById('cardBtn').className = 'btn btn-primary';
+            document.getElementById('nameBtn').className = 'btn btn-secondary';
+        }
+        
+        function showNameLookup() {
+            document.getElementById('cardEntry').style.display = 'none';
+            document.getElementById('nameLookup').style.display = 'block';
+            document.getElementById('nameBtn').className = 'btn btn-primary';
+            document.getElementById('cardBtn').className = 'btn btn-secondary';
+            document.getElementById('nameSearch').focus();
+        }
+        
+        async function kioskSearch() {
+            const searchInput = document.getElementById('nameSearch').value.trim();
+            const resultsDiv = document.getElementById('kioskSearchResults');
+            
+            if (!searchInput) {
+                resultsDiv.innerHTML = '<p style="color: red;">Please enter a name</p>';
+                return;
+            }
+            
+            resultsDiv.innerHTML = '<p><i class="fas fa-spinner fa-spin"></i> Searching...</p>';
+            
+            try {
+                const { data: patients, error } = await supabase
+                    .from('patients')
+                    .select('id, first_name, last_name')
+                    .or(`first_name.ilike.%${searchInput}%,last_name.ilike.%${searchInput}%`)
+                    .order('last_name', { ascending: true })
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                if (!patients || patients.length === 0) {
+                    resultsDiv.innerHTML = '<p>No patients found</p>';
+                    return;
+                }
+                
+                resultsDiv.innerHTML = patients.map(patient => `
+                    <div class="patient-item" onclick="selectForKiosk('${patient.id}', '${patient.first_name}', '${patient.last_name}')">
+                        <strong>${patient.first_name} ${patient.last_name}</strong>
+                    </div>
+                `).join('');
+                
+            } catch (error) {
+                console.error('Error:', error);
+                resultsDiv.innerHTML = '<p style="color: red;">Error searching</p>';
+            }
+        }
+        
+        async function selectForKiosk(patientId, firstName, lastName) {
+            const resultsDiv = document.getElementById('kioskSearchResults');
+            
+            try {
+                const { data: walletAccount, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('wallet_number, wallet_status')
+                    .eq('patient_id', patientId)
+                    .eq('wallet_status', 'active')
+                    .single();
+                
+                if (error || !walletAccount) {
+                    resultsDiv.innerHTML = `<p style="color: red;">No active Reserve card for ${firstName} ${lastName}</p>`;
+                    return;
+                }
+                
+                // Fill in card number and switch to card view
+                document.getElementById('cardNumber').value = walletAccount.wallet_number;
+                showCardEntry();
+                resultsDiv.innerHTML = `<p style="color: green;">Card found for ${firstName} ${lastName}</p>`;
+                document.getElementById('pin').focus();
+                
+            } catch (error) {
+                console.error('Error:', error);
+                resultsDiv.innerHTML = '<p style="color: red;">Error loading card</p>';
+            }
+        }
+        
+        function validateReserve() {
+            const cardNumber = document.getElementById('cardNumber').value.replace(/\s+/g, '');
+            const pin = document.getElementById('pin').value;
+            const resultDiv = document.getElementById('kioskResult');
+            
+            if (cardNumber.length !== 16) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Please enter a valid 16-digit card number';
+                return;
+            }
+            
+            if (pin.length < 4) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = 'Please enter a PIN (at least 4 digits)';
+                return;
+            }
+            
+            resultDiv.className = 'result success';
+            resultDiv.innerHTML = `
+                <strong>Ready to process payment!</strong><br>
+                Card: ${cardNumber.substring(0, 4)} **** **** ${cardNumber.substring(12)}<br>
+                PIN: ${'*'.repeat(pin.length)}
+            `;
+        }
+        
+        // Format card number as user types
+        document.getElementById('cardNumber').addEventListener('input', function(e) {
+            let value = e.target.value.replace(/\s+/g, '').replace(/[^0-9]/gi, '');
+            let formattedValue = value.match(/.{1,4}/g)?.join(' ') || value;
+            e.target.value = formattedValue;
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Week View - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        button:hover {
+            background: #5a3ab0;
+        }
+        .success {
+            color: #10b981;
+            padding: 10px;
+            background: #d1fae5;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+        .error {
+            color: #ef4444;
+            padding: 10px;
+            background: #fee2e2;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Debug Week View Issues</h1>
+        
+        <div class="section">
+            <h2>Check Calendar State</h2>
+            <button onclick="checkCalendarState()">Check State</button>
+            <button onclick="clearCalendarCache()">Clear Cache</button>
+            <div id="stateResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Test Business Hours</h2>
+            <button onclick="testBusinessHours()">Test Business Hours</button>
+            <div id="hoursResult"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Fix Options</h2>
+            <button onclick="resetToDefaults()">Reset to Default Hours</button>
+            <button onclick="window.location.href='/staff/patient-calendar.html'">Go to Calendar</button>
+        </div>
+        
+        <div id="result"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        function checkCalendarState() {
+            const stateDiv = document.getElementById('stateResult');
+            const calendarView = localStorage.getItem('calendar_view') || 'week';
+            const showAllStaff = localStorage.getItem('show_all_staff') || 'false';
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            
+            stateDiv.innerHTML = `
+                <h3>Current State:</h3>
+                <pre>
+Calendar View: ${calendarView}
+Show All Staff: ${showAllStaff}
+User Location: ${user.location || 'Birmingham'}
+User: ${JSON.stringify(user, null, 2)}
+                </pre>
+            `;
+        }
+        
+        async function testBusinessHours() {
+            const resultDiv = document.getElementById('hoursResult');
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            const location = user.location || 'Birmingham';
+            
+            try {
+                const { data: hours, error } = await supabase
+                    .from('business_hours')
+                    .select('*')
+                    .eq('location', location)
+                    .order('day_of_week');
+                
+                if (error) {
+                    resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+                } else {
+                    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+                    let html = '<h3>Business Hours:</h3><table style="width: 100%; border-collapse: collapse;">';
+                    html += '<tr><th>Day</th><th>Open</th><th>Close</th><th>Closed?</th></tr>';
+                    
+                    hours?.forEach(h => {
+                        html += `<tr>
+                            <td>${dayNames[h.day_of_week]}</td>
+                            <td>${h.open_time}</td>
+                            <td>${h.close_time}</td>
+                            <td>${h.is_closed ? 'Yes' : 'No'}</td>
+                        </tr>`;
+                    });
+                    
+                    html += '</table>';
+                    resultDiv.innerHTML = html;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        function clearCalendarCache() {
+            localStorage.removeItem('calendar_view');
+            localStorage.removeItem('show_all_staff');
+            document.getElementById('result').innerHTML = '<div class="success">Cache cleared! Reload the calendar.</div>';
+        }
+        
+        async function resetToDefaults() {
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            const location = user.location || 'Birmingham';
+            
+            try {
+                // Delete existing hours
+                await supabase
+                    .from('business_hours')
+                    .delete()
+                    .eq('location', location);
+                
+                // Insert default hours
+                const defaultHours = [];
+                for (let day = 0; day < 7; day++) {
+                    defaultHours.push({
+                        location: location,
+                        day_of_week: day,
+                        open_time: day === 0 ? '00:00' : '08:00',
+                        close_time: day === 0 ? '00:00' : '18:00',
+                        is_closed: day === 0 // Sunday closed
+                    });
+                }
+                
+                const { error } = await supabase
+                    .from('business_hours')
+                    .insert(defaultHours);
+                
+                if (error) throw error;
+                
+                document.getElementById('result').innerHTML = '<div class="success">Reset to default hours!</div>';
+                
+            } catch (error) {
+                document.getElementById('result').innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

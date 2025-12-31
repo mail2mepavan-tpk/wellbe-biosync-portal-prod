@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>View Real Patient Data - Be Well</title>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 20px; 
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 { color: #A47C5B; }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #8B654A; }
+        .warning {
+            background: #fff3cd;
+            border: 1px solid #ffd700;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .success {
+            background: #d4edda;
+            border: 1px solid #28a745;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        .data-table th {
+            background: #A47C5B;
+            color: white;
+            padding: 10px;
+            text-align: left;
+        }
+        .data-table td {
+            padding: 8px;
+            border-bottom: 1px solid #ddd;
+        }
+        .data-table tr:hover { background: #f5f5f5; }
+        .info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Real Patient Data Viewer</h1>
+        
+        <div class="warning">
+            <h3>⚠️ Important</h3>
+            <p>The data you're seeing (Alice Johnson, John Smith, etc.) appears to be test data that was manually entered.</p>
+            <p>To view your REAL patient data, we need to connect to the Supabase cloud database.</p>
+        </div>
+        
+        <h2>1. Clear Test Data</h2>
+        <button onclick="clearTestData()">Clear All Test Data</button>
+        <button onclick="clearSpecificTestData()">Clear Only Test Patients</button>
+        
+        <h2>2. View Current Data</h2>
+        <button onclick="viewCurrentData()">View localStorage Data</button>
+        <button onclick="checkSupabaseConnection()">Check Supabase Connection</button>
+        
+        <h2>3. Data Sources</h2>
+        <div class="info">
+            <p><strong>Current Data Sources:</strong></p>
+            <ul>
+                <li><strong>localStorage</strong>: Contains test data (Alice Johnson, etc.)</li>
+                <li><strong>Supabase Cloud</strong>: Should contain your real patient data</li>
+                <li><strong>Archive Keys</strong>: Historical data from daily operations</li>
+            </ul>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.1/dist/umd/supabase.min.js"></script>
+    <script>
+        // Supabase configuration - using the correct production key
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        let supabase;
+        try {
+            supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        } catch (e) {
+            console.error('Failed to initialize Supabase:', e);
+        }
+        
+        function clearTestData() {
+            if (confirm('This will clear ALL localStorage data. Are you sure?')) {
+                const keysToKeep = ['staff_users', 'sessionData', 'auth_token'];
+                const allKeys = Object.keys(localStorage);
+                
+                allKeys.forEach(key => {
+                    if (!keysToKeep.includes(key)) {
+                        localStorage.removeItem(key);
+                    }
+                });
+                
+                alert('All test data cleared! The system will now pull fresh data from the cloud.');
+                location.reload();
+            }
+        }
+        
+        function clearSpecificTestData() {
+            const testNames = ['Alice Johnson', 'John Smith', 'Jane Doe', 'Bob Johnson', 'Test Patient'];
+            let cleared = 0;
+            
+            // Clear from allCheckins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const filtered = allCheckins.filter(c => {
+                const isTest = testNames.some(name => c.name && c.name.includes(name));
+                if (isTest) cleared++;
+                return !isTest;
+            });
+            localStorage.setItem('allCheckins', JSON.stringify(filtered));
+            
+            // Clear from daily reports
+            Object.keys(localStorage).forEach(key => {
+                if (key.startsWith('daily_report_') || key.startsWith('archive_')) {
+                    const data = JSON.parse(localStorage.getItem(key) || '{}');
+                    if (data.checkins) {
+                        data.checkins = data.checkins.filter(c => {
+                            const isTest = testNames.some(name => c.name && c.name.includes(name));
+                            if (isTest) cleared++;
+                            return !isTest;
+                        });
+                        localStorage.setItem(key, JSON.stringify(data));
+                    }
+                }
+            });
+            
+            alert(`Cleared ${cleared} test patient records. Real patient data preserved.`);
+            viewCurrentData();
+        }
+        
+        function viewCurrentData() {
+            const results = document.getElementById('results');
+            let html = '<h2>Current localStorage Data</h2>';
+            
+            // Check allCheckins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            html += `<h3>All Check-ins (${allCheckins.length} total)</h3>`;
+            
+            if (allCheckins.length > 0) {
+                html += '<table class="data-table"><thead><tr><th>Date</th><th>Name</th><th>Service</th><th>Location</th><th>Status</th></tr></thead><tbody>';
+                allCheckins.slice(-10).forEach(c => {
+                    html += `<tr>
+                        <td>${c.dateIn || c.date_in || ''}</td>
+                        <td>${c.name || c.patient_name || ''}</td>
+                        <td>${c.service1 || c.reason || ''}</td>
+                        <td>${c.location || ''}</td>
+                        <td>${c.status || ''}</td>
+                    </tr>`;
+                });
+                html += '</tbody></table>';
+                if (allCheckins.length > 10) {
+                    html += `<p>Showing last 10 of ${allCheckins.length} records</p>`;
+                }
+            }
+            
+            // Check for accounting exports
+            const exports = [];
+            Object.keys(localStorage).forEach(key => {
+                if (key.startsWith('accounting_export_')) {
+                    exports.push(key);
+                }
+            });
+            
+            if (exports.length > 0) {
+                html += `<h3>Accounting Exports (${exports.length} days)</h3>`;
+                html += '<ul>';
+                exports.forEach(key => {
+                    const data = JSON.parse(localStorage.getItem(key) || '{}');
+                    const count = data.checkins ? data.checkins.length : 0;
+                    html += `<li>${key}: ${count} patients</li>`;
+                });
+                html += '</ul>';
+            }
+            
+            results.innerHTML = html;
+        }
+        
+        async function checkSupabaseConnection() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>Checking Supabase Connection...</h2>';
+            
+            if (!supabase) {
+                results.innerHTML += '<div class="warning">Supabase client not initialized. Check internet connection.</div>';
+                return;
+            }
+            
+            try {
+                // Try to fetch patient check-ins from Supabase
+                const today = new Date().toISOString().split('T')[0];
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .gte('created_at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+                
+                if (error) {
+                    results.innerHTML += `<div class="warning">Error connecting to Supabase: ${error.message}</div>`;
+                    return;
+                }
+                
+                if (data && data.length > 0) {
+                    results.innerHTML += '<div class="success">✅ Successfully connected to Supabase!</div>';
+                    results.innerHTML += `<h3>Recent Patient Check-ins from Cloud (${data.length} records)</h3>`;
+                    results.innerHTML += '<table class="data-table"><thead><tr><th>Date</th><th>Time</th><th>Name</th><th>Service</th><th>Location</th><th>Status</th></tr></thead><tbody>';
+                    
+                    data.forEach(patient => {
+                        const date = patient.date_in || patient.created_at.split('T')[0];
+                        results.innerHTML += `<tr>
+                            <td>${date}</td>
+                            <td>${patient.time_in || ''}</td>
+                            <td>${patient.name || patient.patient_name || ''}</td>
+                            <td>${patient.reason || ''}</td>
+                            <td>${patient.location || ''}</td>
+                            <td>${patient.status || ''}</td>
+                        </tr>`;
+                    });
+                    
+                    results.innerHTML += '</tbody></table>';
+                    results.innerHTML += '<button onclick="importFromSupabase()">Import This Data to Daily Report</button>';
+                } else {
+                    results.innerHTML += '<div class="warning">Connected to Supabase but no patient data found in the last 7 days.</div>';
+                }
+                
+            } catch (err) {
+                results.innerHTML += `<div class="warning">Failed to connect: ${err.message}</div>`;
+            }
+        }
+        
+        async function importFromSupabase() {
+            if (!confirm('This will import cloud data to your localStorage. Continue?')) return;
+            
+            try {
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    // Group by date
+                    const byDate = {};
+                    data.forEach(patient => {
+                        const date = patient.date_in || patient.created_at.split('T')[0];
+                        if (!byDate[date]) byDate[date] = [];
+                        byDate[date].push(patient);
+                    });
+                    
+                    // Save to localStorage
+                    Object.entries(byDate).forEach(([date, patients]) => {
+                        const formatted = patients.map(p => ({
+                            id: p.id,
+                            name: p.name || p.patient_name,
+                            phone: p.phone || '',
+                            dateIn: date,
+                            timeIn: p.time_in || '',
+                            firstVisit: p.first_visit || 'NO',
+                            reason: p.reason || '',
+                            service1: p.reason || '',
+                            service2: p.sub_reason || '-',
+                            status: p.status || 'completed',
+                            location: p.location || '',
+                            comment: p.comment || ''
+                        }));
+                        
+                        localStorage.setItem(`daily_report_${date}`, JSON.stringify({
+                            date: date,
+                            checkins: formatted,
+                            totalPatients: formatted.length
+                        }));
+                    });
+                    
+                    alert(`Imported ${data.length} patient records from cloud!`);
+                    window.location.href = '/accounting/daily-report.html';
+                }
+            } catch (err) {
+                alert('Import failed: ' + err.message);
+            }
+        }
+        
+        // Load data on page load
+        window.onload = viewCurrentData;
+    </script>
+</body>
+</html>

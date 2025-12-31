@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Form Viewer - Unified</title>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #3e5b3d 0%, #2c4a2c 100%);
+            color: white;
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.15);
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 2.8em;
+            margin-bottom: 10px;
+            font-weight: 300;
+            letter-spacing: 1px;
+        }
+
+        .submission-info {
+            color: rgba(255,255,255,0.9);
+            font-size: 1em;
+            margin-top: 10px;
+        }
+
+        .content-section {
+            background-color: white;
+            padding: 35px;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.08);
+            margin-bottom: 25px;
+        }
+
+        .field-row {
+            background: linear-gradient(to right, #f8f9fa, #ffffff);
+            padding: 18px;
+            border-radius: 10px;
+            border-left: 4px solid #3e5b3d;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: flex-start;
+        }
+
+        .field-name {
+            font-weight: 600;
+            color: #2c4a2c;
+            min-width: 250px;
+            width: 30%;
+            padding-right: 20px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-size: 0.95em;
+        }
+
+        .field-value {
+            color: #333;
+            flex-grow: 1;
+            width: 70%;
+        }
+
+        .error-message {
+            color: #dc3545;
+            font-weight: 600;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #6c757d;
+        }
+
+        .debug-info {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-family: monospace;
+            font-size: 0.9em;
+        }
+
+        .source-badge {
+            background: #6B46C1;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85em;
+            display: inline-block;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Patient Form Submission</h1>
+            <div class="submission-info" id="submissionInfo">
+                Loading form data...
+            </div>
+        </div>
+
+        <!-- Debug info removed for production use -->
+        <div id="formContent" class="content-section">
+            <div class="loading">
+                <i class="fas fa-spinner fa-spin fa-3x"></i>
+                <p>Loading form data...</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const { createClient } = supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+
+        // Log debug info (console only, no UI display)
+        function logDebug(message, data) {
+            console.log(message, data);
+            // Debug info hidden from UI - only in console for development
+        }
+
+        // Load form using dedicated patient-forms-view function
+        async function loadFormUnified() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const formId = urlParams.get('id');
+            
+            if (!formId) {
+                document.getElementById('formContent').innerHTML = 
+                    '<p class="error-message">No form ID provided</p>';
+                return;
+            }
+
+            logDebug('Loading form ID', formId);
+
+            try {
+                // Method 1: Try dedicated patient-forms-view function first
+                logDebug('Trying patient-forms-view function', formId);
+                const viewResponse = await fetch('/.netlify/functions/patient-forms-view', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ form_id: formId })
+                });
+
+                if (viewResponse.ok) {
+                    const viewData = await viewResponse.json();
+                    logDebug('patient-forms-view Response', viewData);
+                    
+                    if (viewData.success && viewData.form) {
+                        logDebug('Form found via patient-forms-view', viewData.form);
+                        displayForm(viewData.form, 'patient_forms_view');
+                        return;
+                    }
+                }
+
+                // Method 2: Check patient_forms table directly with full data
+                logDebug('Checking patient_forms table directly', formId);
+                const { data: patientForms, error: pfError } = await supabaseClient
+                    .from('patient_forms')
+                    .select('*')
+                    .eq('id', formId);
+                
+                if (!pfError && patientForms && patientForms.length > 0) {
+                    logDebug('Form found in patient_forms', patientForms[0]);
+                    displayForm(patientForms[0], 'patient_forms table');
+                    return;
+                }
+
+                // Method 3: Check biosync_reports
+                logDebug('Checking biosync_reports', formId);
+                const { data: biosyncReports, error: bError } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*')
+                    .or(`id.eq.${formId},form_submission_id.eq.${formId}`);
+                
+                if (!bError && biosyncReports && biosyncReports.length > 0) {
+                    logDebug('Form found in biosync_reports', biosyncReports[0]);
+                    displayForm(biosyncReports[0], 'biosync_reports table');
+                    return;
+                }
+
+                // Method 4: Check tt_intakes
+                logDebug('Checking tt_intakes', formId);
+                const { data: ttIntakes, error: tError } = await supabaseClient
+                    .from('tt_intakes')
+                    .select('*')
+                    .eq('id', formId);
+                
+                if (!tError && ttIntakes && ttIntakes.length > 0) {
+                    logDebug('Form found in tt_intakes', ttIntakes[0]);
+                    displayForm(ttIntakes[0], 'tt_intakes table');
+                    return;
+                }
+
+                throw new Error('Form not found in any table');
+
+            } catch (error) {
+                console.error('Error loading form:', error);
+                document.getElementById('formContent').innerHTML = `
+                    <div class="content-section">
+                        <p class="error-message">Error loading form: ${error.message}</p>
+                        <p>Please check the console for more details or contact IT support.</p>
+                    </div>
+                `;
+            }
+        }
+
+        // Display the form data
+        function displayForm(form, source) {
+            // Update header
+            const patientName = form.patient_name || 
+                `${form.first_name || ''} ${form.last_name || ''}`.trim() || 
+                'Unknown Patient';
+            
+            const submittedDate = form.submitted_at || form.created_at || 'Unknown date';
+            const formType = form.form_type || form.form_name || 'Unknown form type';
+
+            document.getElementById('submissionInfo').innerHTML = `
+                <div>Patient: ${patientName}</div>
+                <div>Form Type: ${formType}</div>
+                <div>Submitted: ${new Date(submittedDate).toLocaleString()}</div>
+            `;
+
+            // Extract form data - the actual form fields are in form.form_data
+            const formData = form.form_data || form;
+
+            // Build display HTML
+            let html = `<div class="source-badge">Source: ${source}</div>`;
+
+            // Group fields by category - comprehensive for chiropractic forms
+            const categories = {
+                'Personal Information': ['first_name', 'last_name', 'email', 'phone', 'mobile_phone', 
+                    'date_of_birth', 'sex', 'gender', 'address', 'address1', 'address_1', 'address2', 'city', 'state', 'zip', 'zip_code',
+                    'social_security_number', 'marital_status', 'number_of_children', 'children_ages'],
+                'Contact & Emergency': ['emergency_contact_name', 'emergency_contact_phone', 'emergency_name', 'emergency_relationship', 'emergency_phone'],
+                'Visit Information': ['preferred_location', 'preferred_clinic_location', 'first_visit', 'is_first_visit', 'referred_by', 'referral_source'],
+                'Current Symptoms & Complaints': ['primary_complaint', 'problem_start_date', 'problem_how_started', 
+                    'symptoms_progression', 'symptom_timing', 'activities_that_aggravate', 'pain_level', 'symptom_duration',
+                    'pain_areas', 'previous_treatment', 'previous_chiropractor', 'symptoms', 'legal_case'],
+                'Medical History': ['medications', 'blood_thinners', 'allergies', 'conditions', 'surgeries', 'family_history', 'primary_physician'],
+                'Women\'s Health': ['last_menstrual_period', 'birth_control', 'menopause_status', 'pregnancy_history', 'pregnant', 'menstrual_regular'],
+                'Lifestyle Factors': ['sleep_quality', 'hours_of_sleep', 'caffeine_intake', 'water_intake', 
+                    'exercise_frequency', 'diet_quality', 'computer_use_hours', 'cell_phone_hours', 'stress_level', 'hobbies'],
+                'Insurance Information': ['insurance_carrier', 'insurance_company', 'insurance_id', 'insurance_type', 'group_number', 
+                    'insurance_phone', 'primary_insured', 'primary_insured_dob', 'secondary_insurance', 'insured_first_name', 'insured_last_name', 'insured_relationship',
+                    'policy_number', 'member_id', 'subscriber_id', 'subscriber_name'],
+                'Consent & Signatures': ['treatment_consent_agree', 'legal_financial_agree', 'treatment_consent_signature', 
+                    'legal_financial_signature', 'consent_treatment', 'consent_privacy', 'electronic_signature', 'signature_date', 'consent_date', 'final_confirm',
+                    'marketing_consent', 'newsletter_consent', 'communication_consent', 'receive_marketing', 'email_consent']
+            };
+
+            // Add all fields that don't fit in categories
+            const allFields = new Set();
+            Object.keys(formData).forEach(key => {
+                if (typeof formData[key] !== 'object' || formData[key] === null) {
+                    allFields.add(key);
+                }
+            });
+
+            // Display categorized fields
+            Object.entries(categories).forEach(([category, fields]) => {
+                const relevantFields = fields.filter(f => formData[f] !== undefined && formData[f] !== '' && formData[f] !== null);
+                if (relevantFields.length > 0) {
+                    html += `<h3 style="margin-top: 30px; margin-bottom: 15px; color: #3e5b3d;">${category}</h3>`;
+                    relevantFields.forEach(field => {
+                        html += createFieldRow(field, formData[field]);
+                        allFields.delete(field);
+                    });
+                }
+            });
+
+            // Display remaining fields (exclude system fields and duplicates)
+            const remainingFields = Array.from(allFields).filter(f => 
+                !['id', 'created_at', 'updated_at', 'form_data', 'source_table', 'submitted_at', 'form_date'].includes(f)
+            );
+            
+            if (remainingFields.length > 0) {
+                html += `<h3 style="margin-top: 30px; margin-bottom: 15px; color: #3e5b3d;">Additional Information</h3>`;
+                remainingFields.forEach(field => {
+                    html += createFieldRow(field, formData[field]);
+                });
+            }
+
+            // Skip the duplicate form_data section since we're already processing it above
+
+            document.getElementById('formContent').innerHTML = html;
+        }
+
+        // Get full consent text for legal compliance
+        function getConsentText(fieldName, agreed) {
+            const consentTexts = {
+                'treatment_consent_agree': {
+                    title: 'Treatment Consent',
+                    text: `I voluntarily request and give my consent for treatment by the licensed chiropractor at Be Well LifeStyle Centers. I understand that no guarantee of success has been made. I understand that as with any healthcare treatment, results are not guaranteed and there is no promise to cure. I understand the treatment may consist of spinal manipulation/adjustment, soft tissue therapy, therapeutic exercises, physical therapy modalities, and nutritional counseling. I understand that I have the right to refuse any recommended treatment and that I may discontinue care at any time.
+
+I acknowledge that I have been informed of the risks, benefits, and alternatives to the proposed treatment. I understand that there are potential risks and side effects associated with chiropractic treatment including but not limited to: temporary discomfort, muscle soreness, aggravation of existing symptoms, and in rare cases, more serious injury including fracture, nerve injury, or stroke.
+
+I acknowledge that no guarantee of success has been made regarding the proposed treatment. I understand that each person responds differently to treatment and that the number of treatments needed varies with each individual case.`
+                },
+                'legal_financial_agree': {
+                    title: 'Legal & Financial Agreement',
+                    text: `I understand and agree to the following terms and conditions:
+
+FINANCIAL RESPONSIBILITY: I understand that payment is due at the time of service unless other arrangements have been made. I understand that I am financially responsible for all charges whether or not paid by insurance.
+
+INSURANCE: I understand that Be Well LifeStyle Centers will bill my insurance as a courtesy. I understand that I am responsible for any deductibles, co-payments, or non-covered services. I understand that insurance coverage is not a guarantee of payment.
+
+ASSIGNMENT OF BENEFITS: I hereby assign all insurance benefits to Be Well LifeStyle Centers. I understand that I am financially responsible for non-covered services.
+
+MINOR CONSENT: If patient is a minor, I certify that I am the parent or legal guardian and have the legal authority to consent to treatment.
+
+COMMUNICATIONS: I consent to receive communications regarding my treatment, appointments, and account via phone, email, or text message at the contact information provided.`
+                }
+            };
+
+            const consent = consentTexts[fieldName];
+            if (!consent) {
+                return agreed ? 'Yes - Agreement on file' : 'No - Not agreed';
+            }
+
+            const statusColor = agreed ? '#22c55e' : '#ef4444';
+            const statusText = agreed ? 'AGREED' : 'NOT AGREED';
+            
+            return `
+                <div style="border: 2px solid ${statusColor}; border-radius: 8px; padding: 15px; margin: 10px 0; background: ${agreed ? '#f0f9ff' : '#fef2f2'};">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <h4 style="margin: 0; color: #2c4a2c;">${consent.title}</h4>
+                        <span style="background: ${statusColor}; color: white; padding: 4px 12px; border-radius: 20px; font-size: 0.8em; font-weight: bold;">${statusText}</span>
+                    </div>
+                    <div style="background: white; padding: 12px; border-radius: 4px; border-left: 4px solid ${statusColor}; font-size: 0.9em; line-height: 1.4;">
+                        ${consent.text.replace(/\n\n/g, '</p><p>').replace(/\n/g, '<br>')}
+                    </div>
+                </div>
+            `;
+        }
+
+        // Create a field row
+        function createFieldRow(fieldName, fieldValue) {
+            // Only skip if truly empty - allow false values for consent fields
+            if (fieldValue === null || fieldValue === undefined || fieldValue === '') {
+                return '';
+            }
+
+            const displayName = fieldName
+                .replace(/_/g, ' ')
+                .replace(/\b\w/g, l => l.toUpperCase());
+
+            let displayValue = fieldValue;
+            
+            // Format array values (checkboxes)
+            if (Array.isArray(fieldValue)) {
+                displayValue = fieldValue.length > 0 ? fieldValue.join(', ') : 'None selected';
+            }
+            // Format consent agreement fields with full legal text (check BEFORE boolean)
+            else if (fieldName === 'treatment_consent_agree' || fieldName === 'legal_financial_agree') {
+                if (fieldValue === 'on' || fieldValue === 'true' || fieldValue === fieldName || fieldValue === true) {
+                    displayValue = getConsentText(fieldName, true);
+                } else if (fieldValue === 'off' || fieldValue === 'false' || fieldValue === false) {
+                    displayValue = getConsentText(fieldName, false);
+                }
+            }
+            // Format boolean values (for other fields)
+            else if (typeof fieldValue === 'boolean') {
+                displayValue = fieldValue ? 'Yes' : 'No';
+            }
+            // Format signature fields
+            else if (fieldName.includes('signature')) {
+                if (fieldValue) {
+                    displayValue = `<div style="font-family: cursive; font-size: 1.2em; color: #2c4a2c; padding: 10px; border: 2px solid #3e5b3d; border-radius: 5px; background: #f8f9fa;"><strong>Electronic Signature:</strong><br>${fieldValue}<br><small>Signed electronically</small></div>`;
+                }
+            }
+            // Format date values
+            else if (fieldName.includes('date') && fieldValue && !fieldValue.includes('Not')) {
+                try {
+                    // Handle different date formats
+                    if (fieldValue === 'Last week' || fieldValue === 'Invalid Date') {
+                        displayValue = fieldValue; // Keep as-is for relative dates
+                    } else {
+                        const date = new Date(fieldValue);
+                        if (!isNaN(date.getTime())) {
+                            displayValue = date.toLocaleDateString('en-US');
+                        }
+                    }
+                } catch (e) {
+                    // Keep original value if date parsing fails
+                }
+            }
+            // Format pain level
+            else if (fieldName === 'pain_level') {
+                displayValue = fieldValue + '/10';
+            }
+            // Handle multi-line text (medications, surgeries, etc.)
+            else if (typeof fieldValue === 'string' && fieldValue.includes('\n')) {
+                displayValue = fieldValue.replace(/\n/g, '<br>');
+            }
+            // Handle long text values
+            else if (typeof fieldValue === 'string' && fieldValue.length > 150) {
+                displayValue = `<div style="max-height: 100px; overflow-y: auto; padding: 5px; border: 1px solid #ddd; border-radius: 4px; background: #f9f9f9;">${fieldValue}</div>`;
+            }
+
+            return `
+                <div class="field-row">
+                    <div class="field-name">${displayName}:</div>
+                    <div class="field-value">${displayValue}</div>
+                </div>
+            `;
+        }
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', loadFormUnified);
+    </script>
+</body>
+</html>

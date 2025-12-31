@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payment Successful - Be Well Café</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background: #f5f5f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .success-container {
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 40px;
+            max-width: 500px;
+            text-align: center;
+        }
+        .success-icon {
+            font-size: 80px;
+            color: #10b981;
+            margin-bottom: 20px;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .order-number {
+            font-size: 24px;
+            font-weight: bold;
+            color: #2563eb;
+            margin: 20px 0;
+        }
+        .message {
+            color: #6b7280;
+            margin-bottom: 30px;
+            line-height: 1.6;
+        }
+        .button-group {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+            transition: background-color 0.3s;
+        }
+        .btn-primary {
+            background: #2563eb;
+            color: white;
+        }
+        .btn-primary:hover {
+            background: #1d4ed8;
+        }
+        .btn-secondary {
+            background: #e5e7eb;
+            color: #374151;
+        }
+        .btn-secondary:hover {
+            background: #d1d5db;
+        }
+        .loading {
+            color: #6b7280;
+            margin: 20px 0;
+        }
+        .error {
+            color: #ef4444;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="success-container">
+        <div class="success-icon">
+            <i class="fas fa-check-circle"></i>
+        </div>
+        <h1>Payment Successful!</h1>
+        <div id="orderDetails" class="loading">
+            <i class="fas fa-spinner fa-spin"></i> Loading order details...
+        </div>
+        <div class="button-group">
+            <a href="/staff/cafe-pos.html" class="btn btn-primary">Back to POS</a>
+            <a href="/" class="btn btn-secondary">Home</a>
+        </div>
+    </div>
+
+    <script>
+        // Get URL parameters
+        const urlParams = new URLSearchParams(window.location.search);
+        const orderId = urlParams.get('order_id');
+        const sessionId = urlParams.get('session_id');
+        
+        async function loadOrderDetails() {
+            const detailsDiv = document.getElementById('orderDetails');
+            
+            if (!orderId) {
+                detailsDiv.innerHTML = '<p class="error">No order ID provided</p>';
+                return;
+            }
+            
+            try {
+                // Update order status to completed
+                const response = await fetch('/.netlify/functions/cafe-pos-order-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        order_id: orderId,
+                        status: 'placed',
+                        payment_status: 'paid',
+                        stripe_session_id: sessionId
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success && result.order) {
+                    detailsDiv.innerHTML = `
+                        <div class="order-number">Order #${result.order.order_number}</div>
+                        <div class="message">
+                            <p>Thank you for your order!</p>
+                            <p>Total paid: <strong>$${(result.order.total_cents / 100).toFixed(2)}</strong></p>
+                            <p>Your order has been sent to the kitchen.</p>
+                        </div>
+                    `;
+                    
+                    // Play success sound if available
+                    const audio = new Audio('/sounds/success.mp3');
+                    audio.play().catch(() => {}); // Ignore if sound fails
+                    
+                } else {
+                    throw new Error(result.error || 'Failed to update order');
+                }
+                
+            } catch (error) {
+                console.error('Error loading order details:', error);
+                detailsDiv.innerHTML = `
+                    <p class="error">Error loading order details: ${error.message}</p>
+                    <p>Order ID: ${orderId}</p>
+                `;
+            }
+        }
+        
+        // Load order details when page loads
+        loadOrderDetails();
+        
+        // Redirect to POS after 10 seconds (for kiosk mode)
+        if (window.location.pathname.includes('kiosk')) {
+            setTimeout(() => {
+                window.location.href = '/customer/cafe-kiosk.html' + window.location.search.replace('order_id=' + orderId, '').replace('session_id=' + sessionId, '');
+            }, 10000);
+        }
+    </script>
+</body>
+</html>

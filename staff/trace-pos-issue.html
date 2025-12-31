@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trace POS Configuration Issue - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .critical { 
+            background: #f8d7da; 
+            border: 2px solid #dc3545;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+        .hypothesis {
+            background: #cce5ff;
+            border: 2px solid #004085;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 10px 0;
+        }
+        .success { color: #28a745; }
+        .error { color: #dc3545; font-weight: bold; }
+        .warning { color: #ffc107; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f8f9fa;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            overflow-x: auto;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .test-instruction {
+            background: #d4edda;
+            border: 2px solid #28a745;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Trace Birmingham POS Configuration Issue</h1>
+    
+    <div class="critical">
+        <h2 class="error">⚠️ POS Shows "Birmingham" But Orders Go To UWM</h2>
+        <p>This indicates a mismatch between what the POS displays and what it actually sends to the database.</p>
+    </div>
+    
+    <div class="section">
+        <h2>Possible Root Causes</h2>
+        
+        <div class="hypothesis">
+            <h3>Hypothesis 1: Frontend/Backend Mismatch</h3>
+            <p>The POS UI shows "Birmingham" but the backend is hardcoded to send "UWM"</p>
+            <button onclick="checkFrontendBackend()">Check This Theory</button>
+            <div id="frontend-backend"></div>
+        </div>
+        
+        <div class="hypothesis">
+            <h3>Hypothesis 2: Wrong API Endpoint</h3>
+            <p>Birmingham POS might be pointing to a UWM-specific API endpoint</p>
+            <button onclick="checkApiEndpoint()">Check API Configuration</button>
+            <div id="api-check"></div>
+        </div>
+        
+        <div class="hypothesis">
+            <h3>Hypothesis 3: Location Code vs Location Name Issue</h3>
+            <p>POS might be sending "Birmingham" (name) instead of "BIRMINGHAM" (code)</p>
+            <button onclick="checkLocationFormat()">Check Location Format</button>
+            <div id="location-format"></div>
+        </div>
+        
+        <div class="hypothesis">
+            <h3>Hypothesis 4: Cached Configuration</h3>
+            <p>POS might be using cached settings despite showing new selection</p>
+            <button onclick="checkCacheIssue()">Check for Cache Issues</button>
+            <div id="cache-check"></div>
+        </div>
+    </div>
+    
+    <div class="section test-instruction">
+        <h2>🧪 Create Test Order at Birmingham POS</h2>
+        <p>Please create a test order at Birmingham POS with these exact details:</p>
+        <ol>
+            <li>Customer Name: <strong>TEST BIRMINGHAM</strong></li>
+            <li>Add any single item</li>
+            <li>Complete the order</li>
+            <li>Note the order number</li>
+            <li>Then click: <button onclick="findTestOrder()">Find Test Order</button></li>
+        </ol>
+        <div id="test-order-results"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/config.js"></script>
+    <script>
+        let supabase;
+        
+        function initializeSupabase() {
+            if (window.SUPABASE_URL && window.SUPABASE_ANON_KEY) {
+                supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+            }
+        }
+        
+        async function checkFrontendBackend() {
+            const results = document.getElementById('frontend-backend');
+            results.innerHTML = '<p>Checking for frontend/backend mismatch...</p>';
+            
+            try {
+                // Look at recent orders
+                const { data: recentOrders } = await supabase
+                    .from('cafe_orders')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+                
+                let html = '<h4>Recent Order Analysis:</h4>';
+                
+                // Check if any orders have location mismatch indicators
+                const suspiciousOrders = recentOrders.filter(order => {
+                    // Check if notes or customer info might contain location info
+                    const orderStr = JSON.stringify(order).toLowerCase();
+                    return orderStr.includes('birmingham') || 
+                           (order.customer_phone && order.customer_phone.startsWith('248'));
+                });
+                
+                if (suspiciousOrders.length > 0) {
+                    html += '<p class="error">Found orders that might be from Birmingham:</p>';
+                    html += '<ul>';
+                    suspiciousOrders.forEach(order => {
+                        html += `<li>Order ${order.order_number} - Customer: ${order.customer_name}, Phone: ${order.customer_phone}</li>`;
+                    });
+                    html += '</ul>';
+                } else {
+                    html += '<p>No obvious Birmingham indicators found in recent orders.</p>';
+                }
+                
+                html += '<h4>What to check on the POS:</h4>';
+                html += '<ul>';
+                html += '<li>Look for a "Store ID" or "Location ID" setting (not just "Location Name")</li>';
+                html += '<li>Check if there\'s a config file with LOCATION_CODE or STORE_CODE</li>';
+                html += '<li>See if the POS has a "debug mode" to see what data it sends</li>';
+                html += '</ul>';
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkApiEndpoint() {
+            const results = document.getElementById('api-check');
+            results.innerHTML = '<p>Analyzing API configuration...</p>';
+            
+            let html = '<h4>POS API Configuration Check:</h4>';
+            html += '<p>The Birmingham POS might be configured with:</p>';
+            html += '<table>';
+            html += '<tr><th>Setting</th><th>Wrong Value</th><th>Correct Value</th></tr>';
+            html += '<tr><td>API Endpoint</td><td class="error">/api/uwm-orders</td><td class="success">/api/cafe-orders</td></tr>';
+            html += '<tr><td>Location Parameter</td><td class="error">location=UWM</td><td class="success">location=BIRMINGHAM</td></tr>';
+            html += '<tr><td>Store Code</td><td class="error">UWM</td><td class="success">BIRMINGHAM</td></tr>';
+            html += '</table>';
+            
+            html += '<h4>Check these files on the POS:</h4>';
+            html += '<ul>';
+            html += '<li><code>config.json</code> or <code>settings.json</code></li>';
+            html += '<li><code>.env</code> file with environment variables</li>';
+            html += '<li>Browser Developer Tools → Network tab when creating order</li>';
+            html += '</ul>';
+            
+            results.innerHTML = html;
+        }
+        
+        async function checkLocationFormat() {
+            const results = document.getElementById('location-format');
+            results.innerHTML = '<p>Checking location format issues...</p>';
+            
+            try {
+                // Check how backend expects location
+                const { data: locations } = await supabase
+                    .from('cafe_locations')
+                    .select('*');
+                
+                let html = '<h4>Location Format Requirements:</h4>';
+                html += '<table>';
+                html += '<tr><th>Field</th><th>Birmingham Value</th><th>Case Sensitive?</th></tr>';
+                html += '<tr><td>name</td><td>Birmingham</td><td>Possibly</td></tr>';
+                html += '<tr><td>code</td><td>BIRMINGHAM</td><td class="error">YES - Must be UPPERCASE</td></tr>';
+                html += '<tr><td>id</td><td><code>4cae0bf7-b846-4650-bbad-d63ce657c2ec</code></td><td>Yes</td></tr>';
+                html += '</table>';
+                
+                html += '<div class="critical">';
+                html += '<h4>Common Issue:</h4>';
+                html += '<p>If POS is sending <code>"Birmingham"</code> instead of <code>"BIRMINGHAM"</code>, orders will fail to match!</p>';
+                html += '<p>The API might be looking for the uppercase CODE, not the mixed-case name.</p>';
+                html += '</div>';
+                
+                // Show what API expects
+                html += '<h4>What the API expects:</h4>';
+                html += '<pre>';
+                html += '// POS should send one of these:\n';
+                html += '{ "location": "BIRMINGHAM" }  // Location code (UPPERCASE)\n';
+                html += '// OR\n';
+                html += '{ "location_id": "4cae0bf7-b846-4650-bbad-d63ce657c2ec" }  // Location UUID\n';
+                html += '// NOT\n';
+                html += '{ "location": "Birmingham" }  // Wrong case!\n';
+                html += '{ "location": "UWM" }  // Wrong location!';
+                html += '</pre>';
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function checkCacheIssue() {
+            const results = document.getElementById('cache-check');
+            results.innerHTML = '<p>Checking for cache issues...</p>';
+            
+            let html = '<h4>Cache-Related Issues to Check:</h4>';
+            
+            html += '<div class="test-instruction">';
+            html += '<h5>Test 1: Force Refresh</h5>';
+            html += '<ol>';
+            html += '<li>On the POS, do a hard refresh (Ctrl+F5 or Cmd+Shift+R)</li>';
+            html += '<li>Log out and log back in</li>';
+            html += '<li>Create a test order</li>';
+            html += '</ol>';
+            html += '</div>';
+            
+            html += '<div class="test-instruction">';
+            html += '<h5>Test 2: Check Browser Storage</h5>';
+            html += '<ol>';
+            html += '<li>Open Browser Developer Tools (F12)</li>';
+            html += '<li>Go to Application/Storage tab</li>';
+            html += '<li>Check Local Storage for any "location" or "store" values</li>';
+            html += '<li>Clear all site data and try again</li>';
+            html += '</ol>';
+            html += '</div>';
+            
+            html += '<div class="test-instruction">';
+            html += '<h5>Test 3: Network Inspection</h5>';
+            html += '<ol>';
+            html += '<li>Open Developer Tools → Network tab</li>';
+            html += '<li>Create an order</li>';
+            html += '<li>Find the API call (usually POST to /api/orders or similar)</li>';
+            html += '<li>Check the Request Payload to see what location is being sent</li>';
+            html += '</ol>';
+            html += '</div>';
+            
+            results.innerHTML = html;
+        }
+        
+        async function findTestOrder() {
+            const results = document.getElementById('test-order-results');
+            results.innerHTML = '<p>Searching for test order...</p>';
+            
+            try {
+                // Search for recent orders with "TEST" in customer name
+                const { data: testOrders } = await supabase
+                    .from('cafe_orders')
+                    .select(`
+                        *,
+                        cafe_locations(name, code)
+                    `)
+                    .ilike('customer_name', '%TEST%')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (testOrders && testOrders.length > 0) {
+                    let html = '<h3 class="success">Found Test Orders:</h3>';
+                    html += '<table>';
+                    html += '<tr><th>Order #</th><th>Customer</th><th>Location ID</th><th>Location Name</th><th>Time</th></tr>';
+                    
+                    testOrders.forEach(order => {
+                        const isBirmingham = order.location_id === '4cae0bf7-b846-4650-bbad-d63ce657c2ec';
+                        html += `<tr class="${isBirmingham ? 'success' : 'error'}">
+                            <td>${order.order_number}</td>
+                            <td>${order.customer_name}</td>
+                            <td><code>${order.location_id}</code></td>
+                            <td>${order.cafe_locations?.name || 'Unknown'}</td>
+                            <td>${new Date(order.created_at).toLocaleTimeString()}</td>
+                        </tr>`;
+                    });
+                    
+                    html += '</table>';
+                    
+                    // Analyze the test order
+                    const latestTest = testOrders[0];
+                    if (latestTest.location_id !== '4cae0bf7-b846-4650-bbad-d63ce657c2ec') {
+                        html += '<div class="critical">';
+                        html += '<h4>❌ Test Confirms Issue:</h4>';
+                        html += `<p>Order created at Birmingham POS but saved with location: <strong>${latestTest.cafe_locations?.name}</strong></p>`;
+                        html += `<p>This proves the POS is sending the wrong location despite showing "Birmingham" in the UI.</p>`;
+                        html += '</div>';
+                    } else {
+                        html += '<div class="success">';
+                        html += '<h4>✅ Test Order Correctly Saved to Birmingham!</h4>';
+                        html += '<p>The issue may have been fixed, or it\'s intermittent.</p>';
+                        html += '</div>';
+                    }
+                } else {
+                    results.innerHTML = '<p class="warning">No test orders found. Please create one at Birmingham POS.</p>';
+                }
+                
+                results.innerHTML = html;
+            } catch (error) {
+                results.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+            }
+        }
+        
+        window.addEventListener('DOMContentLoaded', () => {
+            initializeSupabase();
+        });
+    </script>
+</body>
+</html>

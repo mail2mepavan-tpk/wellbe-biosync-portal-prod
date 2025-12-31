@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Check Patient Linking Status</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .error { color: red; }
+        .success { color: green; }
+        .warning { color: orange; }
+        pre { background: #f5f5f5; padding: 10px; border-radius: 3px; overflow-x: auto; }
+        table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background-color: #f2f2f2; }
+    </style>
+</head>
+<body>
+    <h1>Patient Linking Status Check</h1>
+    <button onclick="checkLinking()">🔍 Check Patient Linking</button>
+    
+    <div id="results"></div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function checkLinking() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>🔍 Checking Patient Linking Status...</h2>';
+            
+            try {
+                // 1. Check appointments with patient_id
+                const { data: withPatientId, error: error1 } = await supabase
+                    .from('appointments')
+                    .select('id, patient_id, master_patient_id, first_name, last_name, patient_name')
+                    .not('patient_id', 'is', null);
+                
+                if (error1) throw error1;
+                
+                // 2. Check appointments with master_patient_id 
+                const { data: withMasterPatientId, error: error2 } = await supabase
+                    .from('appointments')
+                    .select('id, patient_id, master_patient_id, first_name, last_name, patient_name')
+                    .not('master_patient_id', 'is', null);
+                
+                if (error2) throw error2;
+                
+                // 3. Check appointments with no linking
+                const { data: unlinked, error: error3 } = await supabase
+                    .from('appointments')
+                    .select('id, patient_id, master_patient_id, first_name, last_name, patient_name')
+                    .is('patient_id', null)
+                    .is('master_patient_id', null);
+                
+                if (error3) throw error3;
+                
+                // 4. Get total count
+                const { count: totalCount } = await supabase
+                    .from('appointments')
+                    .select('*', { count: 'exact', head: true });
+                
+                results.innerHTML += `
+                    <div class="section">
+                        <h3>📊 Patient Linking Summary</h3>
+                        <p><strong>Total Appointments:</strong> ${totalCount}</p>
+                        <p class="success"><strong>✅ With patient_id:</strong> ${withPatientId?.length || 0}</p>
+                        <p class="warning"><strong>⚠️ With master_patient_id:</strong> ${withMasterPatientId?.length || 0}</p>
+                        <p class="error"><strong>❌ Unlinked:</strong> ${unlinked?.length || 0}</p>
+                    </div>
+                `;
+                
+                // Show appointments with patient_id
+                if (withPatientId?.length > 0) {
+                    results.innerHTML += `
+                        <div class="section">
+                            <h3>✅ Appointments with patient_id (CORRECT)</h3>
+                            <table>
+                                <tr><th>ID</th><th>patient_id</th><th>master_patient_id</th><th>first_name</th><th>last_name</th></tr>
+                                ${withPatientId.slice(0, 5).map(apt => `
+                                    <tr>
+                                        <td>${apt.id?.slice(0, 8)}...</td>
+                                        <td>${apt.patient_id?.slice(0, 8)}...</td>
+                                        <td>${apt.master_patient_id || 'NULL'}</td>
+                                        <td>${apt.first_name || 'NULL'}</td>
+                                        <td>${apt.last_name || 'NULL'}</td>
+                                    </tr>
+                                `).join('')}
+                            </table>
+                            ${withPatientId.length > 5 ? `<p>... and ${withPatientId.length - 5} more</p>` : ''}
+                        </div>
+                    `;
+                }
+                
+                // Show appointments with master_patient_id (needs fixing)
+                if (withMasterPatientId?.length > 0) {
+                    results.innerHTML += `
+                        <div class="section">
+                            <h3>⚠️ Appointments with master_patient_id (NEEDS STANDARDIZATION)</h3>
+                            <table>
+                                <tr><th>ID</th><th>patient_id</th><th>master_patient_id</th><th>first_name</th><th>last_name</th></tr>
+                                ${withMasterPatientId.slice(0, 5).map(apt => `
+                                    <tr>
+                                        <td>${apt.id?.slice(0, 8)}...</td>
+                                        <td>${apt.patient_id || 'NULL'}</td>
+                                        <td>${apt.master_patient_id?.slice(0, 8)}...</td>
+                                        <td>${apt.first_name || 'NULL'}</td>
+                                        <td>${apt.last_name || 'NULL'}</td>
+                                    </tr>
+                                `).join('')}
+                            </table>
+                            ${withMasterPatientId.length > 5 ? `<p>... and ${withMasterPatientId.length - 5} more</p>` : ''}
+                            <button onclick="standardizePatientIds()" style="background: orange; color: white; padding: 10px; border: none; border-radius: 5px; cursor: pointer;">
+                                🔧 Standardize to patient_id
+                            </button>
+                        </div>
+                    `;
+                }
+                
+                // Show unlinked appointments
+                if (unlinked?.length > 0) {
+                    results.innerHTML += `
+                        <div class="section">
+                            <h3>❌ Unlinked Appointments (NO PATIENT REFERENCE)</h3>
+                            <table>
+                                <tr><th>ID</th><th>first_name</th><th>last_name</th><th>patient_name</th></tr>
+                                ${unlinked.slice(0, 5).map(apt => `
+                                    <tr>
+                                        <td>${apt.id?.slice(0, 8)}...</td>
+                                        <td>${apt.first_name || 'NULL'}</td>
+                                        <td>${apt.last_name || 'NULL'}</td>
+                                        <td>${apt.patient_name || 'NULL'}</td>
+                                    </tr>
+                                `).join('')}
+                            </table>
+                            ${unlinked.length > 5 ? `<p>... and ${unlinked.length - 5} more</p>` : ''}
+                        </div>
+                    `;
+                }
+                
+                results.innerHTML += `
+                    <div class="section">
+                        <h3>📋 Recommendations</h3>
+                        <ul>
+                            <li><strong>Priority 1:</strong> Standardize ${withMasterPatientId?.length || 0} appointments to use patient_id instead of master_patient_id</li>
+                            <li><strong>Priority 2:</strong> Link ${unlinked?.length || 0} unlinked appointments to master_patients records</li>
+                            <li><strong>Status:</strong> ${withPatientId?.length || 0} appointments already properly linked!</li>
+                        </ul>
+                    </div>
+                `;
+                
+            } catch (error) {
+                results.innerHTML += `<div class="section error"><h3>❌ Error</h3><pre>${error.message}</pre></div>`;
+            }
+        }
+        
+        async function standardizePatientIds() {
+            const results = document.getElementById('results');
+            results.innerHTML += '<div class="section"><h3>🔧 Standardizing patient_id links...</h3><div id="standardize-progress">Starting...</div></div>';
+            
+            try {
+                // Get appointments with master_patient_id
+                const { data: appointments, error } = await supabase
+                    .from('appointments')
+                    .select('id, master_patient_id')
+                    .not('master_patient_id', 'is', null);
+                
+                if (error) throw error;
+                
+                let fixed = 0;
+                const progress = document.getElementById('standardize-progress');
+                
+                for (const appointment of appointments) {
+                    // Update to use patient_id instead of master_patient_id
+                    const { error: updateError } = await supabase
+                        .from('appointments')
+                        .update({
+                            patient_id: appointment.master_patient_id,
+                            master_patient_id: null
+                        })
+                        .eq('id', appointment.id);
+                    
+                    if (!updateError) {
+                        fixed++;
+                        progress.innerHTML = `Fixed ${fixed}/${appointments.length} appointments...`;
+                    }
+                }
+                
+                progress.innerHTML = `✅ Complete! Standardized ${fixed} appointments to use patient_id.`;
+                
+                // Refresh the check
+                setTimeout(() => {
+                    checkLinking();
+                }, 2000);
+                
+            } catch (error) {
+                document.getElementById('standardize-progress').innerHTML = `❌ Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>

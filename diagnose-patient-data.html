@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Patient Data - Be Well</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-left: 4px solid #A47C5B;
+            border-radius: 4px;
+        }
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 10px 0;
+        }
+        .data-table th, .data-table td {
+            padding: 8px;
+            text-align: left;
+            border: 1px solid #ddd;
+        }
+        .data-table th {
+            background: #A47C5B;
+            color: white;
+        }
+        .button {
+            padding: 10px 20px;
+            background: #A47C5B;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .button:hover {
+            background: #8a654a;
+        }
+        .warning {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        .success {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .code {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Patient Data Diagnostic Tool</h1>
+        
+        <div class="section">
+            <h2>Current Date & Location Info</h2>
+            <div id="locationInfo"></div>
+        </div>
+        
+        <div class="section">
+            <h2>All Checkins Data</h2>
+            <div id="allCheckinsData"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Today's Patients Analysis</h2>
+            <div id="todayAnalysis"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Data by Status</h2>
+            <div id="statusBreakdown"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Actions</h2>
+            <button class="button" onclick="fixWaitingPatients()">Fix Waiting Patients</button>
+            <button class="button" onclick="clearTodayOnly()">Clear Today's Data Only</button>
+            <button class="button" onclick="exportData()">Export Data to Console</button>
+            <button class="button" onclick="window.location.reload()">Refresh</button>
+        </div>
+        
+        <div class="section">
+            <h2>Raw Data</h2>
+            <div id="rawData" class="code"></div>
+        </div>
+    </div>
+    
+    <script>
+        function analyzeData() {
+            const today = new Date().toLocaleDateString('en-CA');
+            const location = localStorage.getItem('selectedLocationName') || 'Unknown';
+            const locationId = localStorage.getItem('selectedLocation') || 'Unknown';
+            
+            // Get all checkins
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const todayCheckins = allCheckins.filter(c => c.dateIn === today);
+            
+            // Location info
+            document.getElementById('locationInfo').innerHTML = `
+                <p><strong>Today's Date:</strong> ${today}</p>
+                <p><strong>Selected Location:</strong> ${location} (ID: ${locationId})</p>
+                <p><strong>Total Patients in System:</strong> ${allCheckins.length}</p>
+                <p><strong>Today's Patients:</strong> ${todayCheckins.length}</p>
+            `;
+            
+            // All checkins table
+            let checkinsHtml = '<h3>All Patients in localStorage</h3>';
+            checkinsHtml += '<table class="data-table"><tr><th>Name</th><th>Date</th><th>Time</th><th>Status</th><th>Location</th><th>Service</th></tr>';
+            allCheckins.forEach(c => {
+                const isToday = c.dateIn === today;
+                checkinsHtml += `<tr style="background: ${isToday ? '#fffacd' : 'white'}">
+                    <td>${c.name}</td>
+                    <td>${c.dateIn} ${isToday ? '<span class="success">(TODAY)</span>' : ''}</td>
+                    <td>${c.timeIn}</td>
+                    <td><span class="${c.status === 'waiting' ? 'warning' : ''}">${c.status}</span></td>
+                    <td>${c.location || 'N/A'}</td>
+                    <td>${c.service1 || c.reason || 'N/A'}</td>
+                </tr>`;
+            });
+            checkinsHtml += '</table>';
+            document.getElementById('allCheckinsData').innerHTML = checkinsHtml;
+            
+            // Today's analysis
+            const todayWaiting = todayCheckins.filter(c => c.status === 'waiting');
+            const todayActive = todayCheckins.filter(c => c.status === 'active');
+            const todayCompleted = todayCheckins.filter(c => c.status === 'completed');
+            
+            let analysisHtml = `
+                <p><strong>Today's Breakdown (${today}):</strong></p>
+                <ul>
+                    <li>Waiting: ${todayWaiting.length} patients</li>
+                    <li>Active: ${todayActive.length} patients</li>
+                    <li>Completed: ${todayCompleted.length} patients</li>
+                </ul>
+            `;
+            
+            if (todayWaiting.length > 0) {
+                analysisHtml += '<p class="warning">⚠️ Waiting Patients Found:</p><ul>';
+                todayWaiting.forEach(p => {
+                    analysisHtml += `<li>${p.name} - ${p.timeIn} - ${p.location || 'No location'}</li>`;
+                });
+                analysisHtml += '</ul>';
+            }
+            
+            document.getElementById('todayAnalysis').innerHTML = analysisHtml;
+            
+            // Status breakdown
+            const statusGroups = {};
+            allCheckins.forEach(c => {
+                const key = `${c.dateIn} - ${c.status}`;
+                if (!statusGroups[key]) statusGroups[key] = [];
+                statusGroups[key].push(c);
+            });
+            
+            let statusHtml = '<h3>Patients by Date & Status</h3>';
+            Object.keys(statusGroups).sort().forEach(key => {
+                statusHtml += `<p><strong>${key}:</strong> ${statusGroups[key].length} patients</p>`;
+            });
+            document.getElementById('statusBreakdown').innerHTML = statusHtml;
+            
+            // Raw data
+            document.getElementById('rawData').textContent = JSON.stringify(allCheckins, null, 2);
+        }
+        
+        function fixWaitingPatients() {
+            if (!confirm('This will mark all "waiting" patients from today as "completed". Continue?')) return;
+            
+            const today = new Date().toLocaleDateString('en-CA');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            
+            let fixed = 0;
+            allCheckins.forEach(c => {
+                if (c.dateIn === today && c.status === 'waiting') {
+                    c.status = 'completed';
+                    c.outTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+                    c.outBy = 'admin-fix';
+                    fixed++;
+                }
+            });
+            
+            localStorage.setItem('allCheckins', JSON.stringify(allCheckins));
+            alert(`Fixed ${fixed} waiting patients. Please refresh the front desk dashboard.`);
+            analyzeData();
+        }
+        
+        function clearTodayOnly() {
+            if (!confirm('This will remove ONLY today\'s patients. Continue?')) return;
+            
+            const today = new Date().toLocaleDateString('en-CA');
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const filteredCheckins = allCheckins.filter(c => c.dateIn !== today);
+            
+            const removed = allCheckins.length - filteredCheckins.length;
+            localStorage.setItem('allCheckins', JSON.stringify(filteredCheckins));
+            
+            alert(`Removed ${removed} patients from today (${today}).`);
+            analyzeData();
+        }
+        
+        function exportData() {
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            console.log('All Checkins Data:', allCheckins);
+            console.log('Total Count:', allCheckins.length);
+            console.log('Today\'s Date:', new Date().toLocaleDateString('en-CA'));
+            alert('Data exported to browser console. Press F12 to view.');
+        }
+        
+        // Run analysis on load
+        analyzeData();
+    </script>
+</body>
+</html>

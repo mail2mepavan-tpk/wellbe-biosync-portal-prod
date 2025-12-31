@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Dropbox Sync Status</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #222;
+            color: #fff;
+        }
+        .test-section {
+            background: #333;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+        }
+        .good { color: #4CAF50; }
+        .bad { color: #f44336; }
+        .warning { color: #ff9800; }
+        pre {
+            background: #111;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Dropbox-Style Sync Status Test</h1>
+    
+    <div class="test-section">
+        <h2>Loading dropbox-style-sync.js...</h2>
+        <div id="loadStatus"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>Sync Configuration</h2>
+        <div id="syncConfig"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>Live Activity Monitor</h2>
+        <div id="activityMonitor"></div>
+    </div>
+    
+    <!-- Load the actual sync script to test it -->
+    <script src="config.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="dropbox-style-sync.js?v=3.7.6"></script>
+    
+    <script>
+        // Test if sync is actually disabled
+        const loadStatus = document.getElementById('loadStatus');
+        const syncConfig = document.getElementById('syncConfig');
+        const activityMonitor = document.getElementById('activityMonitor');
+        
+        // Check if script loaded
+        if (window.DropboxStyleSync) {
+            loadStatus.innerHTML = '<p class="bad">❌ DropboxStyleSync class is loaded and available!</p>';
+            
+            // Check if DISABLE_CLOUD_SYNC flag works
+            localStorage.setItem('DISABLE_CLOUD_SYNC', 'true');
+            
+            // Try to create an instance
+            try {
+                const testSync = new DropboxStyleSync();
+                
+                // Check if it respects the flag
+                syncConfig.innerHTML = `
+                    <p>Attempting to initialize sync with Birmingham location...</p>
+                    <pre id="initLog"></pre>
+                `;
+                
+                const initLog = document.getElementById('initLog');
+                const originalLog = console.log;
+                const logs = [];
+                
+                // Intercept console logs
+                console.log = function(...args) {
+                    logs.push(args.join(' '));
+                    originalLog.apply(console, args);
+                };
+                
+                // Monitor network activity
+                let networkCalls = 0;
+                const originalFetch = window.fetch;
+                window.fetch = function(...args) {
+                    networkCalls++;
+                    activityMonitor.innerHTML += `<p class="bad">🔴 Network call detected: ${args[0]}</p>`;
+                    return originalFetch.apply(this, args);
+                };
+                
+                // Try to init
+                testSync.init('Birmingham').then(() => {
+                    console.log = originalLog;
+                    
+                    initLog.textContent = logs.join('\n');
+                    
+                    // Check if sync is actually running
+                    if (testSync.syncInterval) {
+                        syncConfig.innerHTML += '<p class="bad">❌ Sync interval is running!</p>';
+                        syncConfig.innerHTML += `<p>Interval ID: ${testSync.syncInterval}</p>`;
+                        
+                        // Kill it
+                        clearInterval(testSync.syncInterval);
+                        syncConfig.innerHTML += '<p class="warning">⚠️ Killed sync interval</p>';
+                    } else {
+                        syncConfig.innerHTML += '<p class="good">✅ No sync interval detected</p>';
+                    }
+                    
+                    // Check network calls
+                    if (networkCalls > 0) {
+                        activityMonitor.innerHTML += `<p class="bad">❌ ${networkCalls} network calls made during init!</p>`;
+                    } else {
+                        activityMonitor.innerHTML += '<p class="good">✅ No network calls detected</p>';
+                    }
+                    
+                }).catch(err => {
+                    console.log = originalLog;
+                    syncConfig.innerHTML += `<p class="good">✅ Init failed (good!): ${err.message}</p>`;
+                });
+                
+            } catch (err) {
+                syncConfig.innerHTML = `<p class="good">✅ Failed to create instance: ${err.message}</p>`;
+            }
+        } else {
+            loadStatus.innerHTML = '<p class="good">✅ DropboxStyleSync class NOT loaded</p>';
+        }
+        
+        // Check localStorage flags
+        const flags = [
+            'DISABLE_CLOUD_SYNC',
+            'LOCAL_ONLY_MODE',
+            'FORCE_LOCAL_MODE'
+        ];
+        
+        let flagStatus = '<h3>Sync Flags:</h3>';
+        flags.forEach(flag => {
+            const value = localStorage.getItem(flag);
+            flagStatus += `<p>${flag}: <span class="${value === 'true' ? 'good' : 'warning'}">${value || 'NOT SET'}</span></p>`;
+        });
+        
+        loadStatus.innerHTML += flagStatus;
+        
+        // Monitor for 10 seconds
+        setTimeout(() => {
+            activityMonitor.innerHTML += '<p class="warning">⏱️ Monitoring complete after 10 seconds</p>';
+        }, 10000);
+    </script>
+</body>
+</html>

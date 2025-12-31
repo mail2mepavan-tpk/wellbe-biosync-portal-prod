@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Test PDF Extraction - Amanda's Lab Work</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        body {
+            font-family: Arial;
+            padding: 40px;
+            max-width: 1400px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 10px 10px 0;
+        }
+        button:hover { background: #1d4ed8; }
+        button:disabled { background: #94a3b8; cursor: not-allowed; }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 6px;
+            background: #f1f5f9;
+        }
+        .success { background: #dcfce7; color: #166534; }
+        .error { background: #fee2e2; color: #991b1b; }
+        .info { background: #dbeafe; color: #1e40af; }
+        .preview {
+            display: flex;
+            gap: 20px;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+        .preview-item {
+            border: 1px solid #ddd;
+            padding: 10px;
+            border-radius: 8px;
+        }
+        .preview img {
+            max-width: 400px;
+            display: block;
+            margin-bottom: 10px;
+        }
+        pre {
+            background: #f9fafb;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .lab-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        .lab-table th, .lab-table td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        .lab-table th {
+            background: #f8fafc;
+            font-weight: bold;
+        }
+        .high { color: #dc2626; font-weight: bold; }
+        .low { color: #ea580c; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Test PDF Extraction - Amanda's Lab Work</h1>
+        
+        <p>Report ID: <code>1b19c0d1-785c-4c84-b92a-355f75fdddb3</code></p>
+        
+        <h2>Step 1: Get PDF URL</h2>
+        <button onclick="getPdfUrl()">Get PDF URL from Database</button>
+        
+        <h2>Step 2: Render PDF Pages</h2>
+        <button onclick="renderPdf()" id="renderBtn" disabled>Render PDF to Images</button>
+        <div id="preview" class="preview"></div>
+        
+        <h2>Step 3: Extract Lab Values</h2>
+        <button onclick="extractLabValues()" id="extractBtn" disabled>Extract Lab Values with AI</button>
+        
+        <h2>Results:</h2>
+        <div id="status" class="status">Ready</div>
+        <div id="results"></div>
+        <div id="raw-response"></div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        
+        const REPORT_ID = '1b19c0d1-785c-4c84-b92a-355f75fdddb3';
+        let pdfUrl = null;
+        let renderedImages = [];
+        
+        function setStatus(msg, type = 'info') {
+            const status = document.getElementById('status');
+            status.textContent = msg;
+            status.className = `status ${type}`;
+        }
+        
+        async function getPdfUrl() {
+            setStatus('Fetching PDF URL...');
+            try {
+                const resp = await fetch('/.netlify/functions/biosync-check-report?report_id=' + REPORT_ID);
+                const data = await resp.json();
+                
+                if (data.files && data.files.length > 0) {
+                    const pdf = data.files.find(f => f.file_name?.toLowerCase().includes('lab'));
+                    if (pdf) {
+                        // Try different URL fields
+                        pdfUrl = pdf.file_url || pdf.url || pdf.public_url || 
+                                (pdf.metadata && pdf.metadata.public_url) ||
+                                (pdf.bucket_name && pdf.file_path ? 
+                                 `https://atkfcwdmmwayzyixlpum.supabase.co/storage/v1/object/public/${pdf.bucket_name}/${pdf.file_path}` : null);
+                        
+                        setStatus(`Found PDF: ${pdf.file_name}`, 'success');
+                        document.getElementById('renderBtn').disabled = false;
+                        
+                        // Show file details
+                        document.getElementById('results').innerHTML = `
+                            <h3>PDF Details:</h3>
+                            <pre>${JSON.stringify(pdf, null, 2)}</pre>
+                            <p><strong>Resolved URL:</strong> <a href="${pdfUrl}" target="_blank">${pdfUrl}</a></p>
+                        `;
+                    } else {
+                        setStatus('No lab PDF found', 'error');
+                    }
+                }
+            } catch (err) {
+                setStatus('Error: ' + err.message, 'error');
+            }
+        }
+        
+        async function renderPdf() {
+            if (!pdfUrl) {
+                setStatus('No PDF URL available', 'error');
+                return;
+            }
+            
+            setStatus('Loading PDF...');
+            
+            try {
+                const loadingTask = pdfjsLib.getDocument({ url: pdfUrl, withCredentials: false });
+                const pdf = await loadingTask.promise;
+                
+                const MAX_PAGES = Math.min(pdf.numPages, 3);
+                const TARGET_WIDTH = 1400;
+                const JPEG_QUALITY = 0.7;
+                
+                renderedImages = [];
+                const preview = document.getElementById('preview');
+                preview.innerHTML = '';
+                
+                for (let pageNum = 1; pageNum <= MAX_PAGES; pageNum++) {
+                    setStatus(`Rendering page ${pageNum} of ${MAX_PAGES}...`);
+                    
+                    const page = await pdf.getPage(pageNum);
+                    const viewport = page.getViewport({ scale: 1.5 });
+                    
+                    const canvas = document.createElement("canvas");
+                    const context = canvas.getContext("2d");
+                    canvas.width = viewport.width;
+                    canvas.height = viewport.height;
+                    await page.render({ canvasContext: context, viewport }).promise;
+                    
+                    // Downscale
+                    const scale = TARGET_WIDTH / canvas.width;
+                    const dw = Math.round(canvas.width * scale);
+                    const dh = Math.round(canvas.height * scale);
+                    
+                    const off = document.createElement("canvas");
+                    off.width = dw;
+                    off.height = dh;
+                    const octx = off.getContext("2d");
+                    octx.drawImage(canvas, 0, 0, dw, dh);
+                    
+                    const dataUrl = off.toDataURL("image/jpeg", JPEG_QUALITY);
+                    const base64 = dataUrl.split(",")[1];
+                    
+                    renderedImages.push({ 
+                        page: pageNum,
+                        media_type: "image/jpeg", 
+                        data: base64 
+                    });
+                    
+                    // Show preview
+                    const div = document.createElement('div');
+                    div.className = 'preview-item';
+                    div.innerHTML = `
+                        <h4>Page ${pageNum}</h4>
+                        <img src="${dataUrl}" alt="Page ${pageNum}">
+                        <p>Size: ${Math.round(base64.length / 1024)} KB</p>
+                    `;
+                    preview.appendChild(div);
+                }
+                
+                setStatus(`Rendered ${renderedImages.length} pages successfully`, 'success');
+                document.getElementById('extractBtn').disabled = false;
+                
+            } catch (err) {
+                setStatus('Error rendering PDF: ' + err.message, 'error');
+                console.error(err);
+            }
+        }
+        
+        async function extractLabValues() {
+            if (renderedImages.length === 0) {
+                setStatus('No images rendered', 'error');
+                return;
+            }
+            
+            setStatus('Sending to AI Vision for extraction...');
+            
+            try {
+                const res = await fetch('/.netlify/functions/biosync-ai-vision', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        report_id: REPORT_ID,
+                        images: renderedImages.map(img => ({
+                            media_type: img.media_type,
+                            data: img.data
+                        }))
+                    })
+                });
+                
+                const data = await res.json();
+                
+                if (res.ok) {
+                    setStatus('✅ AI extraction complete!', 'success');
+                    
+                    // Now fetch the updated report to see what was saved
+                    const checkResp = await fetch('/.netlify/functions/biosync-check-report?report_id=' + REPORT_ID);
+                    const checkData = await checkResp.json();
+                    
+                    if (checkData.report && checkData.report.clinical_analysis) {
+                        document.getElementById('results').innerHTML = `
+                            <h3>Extracted Clinical Analysis:</h3>
+                            <div style="border: 1px solid #ddd; padding: 20px; border-radius: 8px; background: #fafafa;">
+                                ${checkData.report.clinical_analysis}
+                            </div>
+                        `;
+                    }
+                    
+                    document.getElementById('raw-response').innerHTML = `
+                        <h3>API Response:</h3>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                } else {
+                    setStatus('❌ AI extraction failed: ' + (data.error || 'Unknown error'), 'error');
+                    document.getElementById('raw-response').innerHTML = `
+                        <h3>Error Response:</h3>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (err) {
+                setStatus('Network error: ' + err.message, 'error');
+            }
+        }
+        
+        // Auto-start
+        window.addEventListener('DOMContentLoaded', getPdfUrl);
+    </script>
+</body>
+</html>

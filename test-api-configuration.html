@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test API Configuration</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .test-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 6px;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #5a67d8;
+        }
+        .results {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f0f0f0;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 14px;
+            display: none;
+        }
+        .success {
+            color: #059669;
+            font-weight: bold;
+        }
+        .error {
+            color: #dc2626;
+            font-weight: bold;
+        }
+        .warning {
+            color: #d97706;
+            font-weight: bold;
+        }
+        .info {
+            background: #e0f2fe;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+            border-left: 4px solid #0369a1;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>API Configuration Test</h1>
+        
+        <div class="info">
+            <strong>Important:</strong> This page tests if your Netlify environment variables are correctly configured.
+            <br>Deploy this file and the test function, then run the tests.
+        </div>
+
+        <div class="test-section">
+            <h2>1. Test Environment Variables</h2>
+            <p>This checks if API keys are set in Netlify environment variables.</p>
+            <button onclick="testEnvironment()">Run Environment Test</button>
+            <div id="env-results" class="results"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>2. Test Generate Report</h2>
+            <p>This tests the actual report generation with a sample submission.</p>
+            <button onclick="testGenerate()">Test Report Generation</button>
+            <div id="generate-results" class="results"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>3. Instructions to Fix</h2>
+            <div style="background: #fef3c7; padding: 15px; border-radius: 6px; margin-top: 10px;">
+                <h3 style="margin-top: 0;">If Tests Fail:</h3>
+                <ol>
+                    <li>Go to Netlify Dashboard → Site Settings → Environment Variables</li>
+                    <li>Add these variables:
+                        <ul>
+                            <li><code>ANTHROPIC_API_KEY</code> - Your Claude API key from console.anthropic.com</li>
+                            <li><code>SUPABASE_URL</code> - Your Supabase project URL</li>
+                            <li><code>SUPABASE_SERVICE_ROLE_KEY</code> - Your Supabase service role key</li>
+                        </ul>
+                    </li>
+                    <li>Trigger a redeploy for changes to take effect</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function testEnvironment() {
+            const resultsDiv = document.getElementById('env-results');
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = 'Testing environment configuration...';
+            
+            try {
+                const response = await fetch('/.netlify/functions/test-api-keys', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ test: true })
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const data = await response.json();
+                
+                let output = '=== ENVIRONMENT VARIABLE CHECK ===\n\n';
+                
+                // Check environment variables
+                for (const [key, exists] of Object.entries(data.environment_variables)) {
+                    if (exists) {
+                        output += `✅ ${key}: <span class="success">SET</span>\n`;
+                    } else {
+                        output += `❌ ${key}: <span class="error">NOT SET</span>\n`;
+                    }
+                }
+                
+                // Check API tests
+                output += '\n=== API CONNECTION TESTS ===\n\n';
+                
+                if (data.anthropic_test.status === 'working') {
+                    output += `✅ Anthropic API: <span class="success">WORKING</span>\n`;
+                } else if (data.anthropic_test.status === 'not tested') {
+                    output += `⚠️ Anthropic API: <span class="warning">NOT TESTED (no API key)</span>\n`;
+                } else {
+                    output += `❌ Anthropic API: <span class="error">FAILED</span>\n`;
+                    if (data.anthropic_test.error) {
+                        output += `   Error: ${data.anthropic_test.error}\n`;
+                    }
+                }
+                
+                if (data.supabase_test.status === 'working') {
+                    output += `✅ Supabase: <span class="success">WORKING</span>\n`;
+                } else if (data.supabase_test.status === 'not tested') {
+                    output += `⚠️ Supabase: <span class="warning">NOT TESTED (missing credentials)</span>\n`;
+                } else {
+                    output += `❌ Supabase: <span class="error">FAILED</span>\n`;
+                    if (data.supabase_test.error) {
+                        output += `   Error: ${JSON.stringify(data.supabase_test.error)}\n`;
+                    }
+                }
+                
+                resultsDiv.innerHTML = output;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<span class="error">ERROR: ${error.message}</span>\n\nThis might mean the test function hasn't been deployed yet.`;
+            }
+        }
+        
+        async function testGenerate() {
+            const resultsDiv = document.getElementById('generate-results');
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = 'Testing report generation...';
+            
+            const testData = {
+                submission_id: 'test-' + Date.now()
+            };
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-generate-report-manual', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(testData)
+                });
+                
+                const responseText = await response.text();
+                let responseData;
+                
+                try {
+                    responseData = JSON.parse(responseText);
+                } catch {
+                    responseData = responseText;
+                }
+                
+                if (response.ok) {
+                    resultsDiv.innerHTML = `<span class="success">✅ SUCCESS!</span>\n\nReport generation is working!\n\nResponse:\n${JSON.stringify(responseData, null, 2)}`;
+                } else {
+                    resultsDiv.innerHTML = `<span class="error">❌ FAILED</span>\n\nStatus: ${response.status}\n\nResponse:\n${typeof responseData === 'object' ? JSON.stringify(responseData, null, 2) : responseData}`;
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<span class="error">ERROR: ${error.message}</span>`;
+            }
+        }
+    </script>
+</body>
+</html>

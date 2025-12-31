@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Staff Practitioners</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 2rem;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 2rem;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        .staff-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+        }
+        .staff-table th, .staff-table td {
+            padding: 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        .staff-table th {
+            background: #3E5B3D;
+            color: white;
+        }
+        .practitioner-yes {
+            background: #e8f5e9;
+            color: #2e7d32;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .practitioner-no {
+            background: #ffebee;
+            color: #c62828;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+        }
+        .btn {
+            background: #3E5B3D;
+            color: white;
+            padding: 0.5rem 1rem;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 1rem;
+        }
+        .btn:hover {
+            background: #2d4228;
+        }
+        .update-btn {
+            background: #ff9800;
+            color: white;
+            padding: 0.25rem 0.5rem;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 0.8rem;
+        }
+        .loading {
+            color: #666;
+            font-style: italic;
+        }
+        .error {
+            color: #c62828;
+            background: #ffebee;
+            padding: 1rem;
+            border-radius: 5px;
+            margin: 1rem 0;
+        }
+        .success {
+            color: #2e7d32;
+            background: #e8f5e9;
+            padding: 1rem;
+            border-radius: 5px;
+            margin: 1rem 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Staff Practitioners Debug Tool</h1>
+        <p>This tool shows all staff members and their practitioner status for debugging booking system issues.</p>
+        
+        <div class="controls">
+            <button class="btn" onclick="loadStaff()">🔄 Reload Staff Data</button>
+            <button class="btn" onclick="makePractitioner('silvio')">👨‍⚕️ Make Silvio Practitioner</button>
+            <button class="btn" onclick="makePractitioner('rachel')">👩‍⚕️ Make Rachel Practitioner</button>
+        </div>
+        
+        <div id="result"></div>
+        
+        <h2>Staff Database Contents:</h2>
+        <div id="staffList">
+            <p class="loading">Click "Reload Staff Data" to see current staff...</p>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const { createClient } = supabase;
+        const supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function loadStaff() {
+            const resultDiv = document.getElementById('result');
+            const staffDiv = document.getElementById('staffList');
+            
+            resultDiv.innerHTML = '<p class="loading">Loading staff data...</p>';
+            
+            try {
+                // Try to load from staff_unified table first
+                const { data: unifiedStaff, error: unifiedError } = await supabaseClient
+                    .from('staff_unified')
+                    .select('*')
+                    .order('first_name');
+                
+                if (!unifiedError && unifiedStaff) {
+                    displayStaff(unifiedStaff, 'staff_unified');
+                    resultDiv.innerHTML = `<p class="success">✅ Loaded ${unifiedStaff.length} staff members from staff_unified table</p>`;
+                    return;
+                }
+                
+                // If unified table doesn't exist, try regular staff table
+                const { data: regularStaff, error: regularError } = await supabaseClient
+                    .from('staff')
+                    .select('*')
+                    .order('first_name');
+                
+                if (!regularError && regularStaff) {
+                    displayStaff(regularStaff, 'staff');
+                    resultDiv.innerHTML = `<p class="success">✅ Loaded ${regularStaff.length} staff members from staff table</p>`;
+                    return;
+                }
+                
+                throw new Error('No staff tables found');
+                
+            } catch (error) {
+                console.error('Error loading staff:', error);
+                resultDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+                staffDiv.innerHTML = '<p class="error">Could not load staff data</p>';
+            }
+        }
+
+        function displayStaff(staff, tableName) {
+            const staffDiv = document.getElementById('staffList');
+            
+            if (!staff || staff.length === 0) {
+                staffDiv.innerHTML = '<p>No staff members found</p>';
+                return;
+            }
+            
+            let html = `<h3>Table: ${tableName}</h3>`;
+            html += '<table class="staff-table">';
+            html += '<thead><tr>';
+            html += '<th>Name</th>';
+            html += '<th>Username/Email</th>';
+            html += '<th>Is Practitioner</th>';
+            html += '<th>Specialization</th>';
+            html += '<th>Is Active</th>';
+            html += '<th>Actions</th>';
+            html += '</tr></thead><tbody>';
+            
+            staff.forEach(member => {
+                const name = `${member.first_name || ''} ${member.last_name || ''}`.trim() || 'No name';
+                const username = member.username || member.email || 'No username';
+                const isPractitioner = member.is_practitioner;
+                const specialization = member.specialization || 'None';
+                const isActive = member.is_active;
+                
+                html += '<tr>';
+                html += `<td>${name}</td>`;
+                html += `<td>${username}</td>`;
+                html += `<td><span class="${isPractitioner ? 'practitioner-yes' : 'practitioner-no'}">${isPractitioner ? 'YES' : 'NO'}</span></td>`;
+                html += `<td>${specialization}</td>`;
+                html += `<td>${isActive ? '✅' : '❌'}</td>`;
+                html += `<td><button class="update-btn" onclick="togglePractitioner('${member.id}', ${!isPractitioner})">Make ${isPractitioner ? 'Non-' : ''}Practitioner</button></td>`;
+                html += '</tr>';
+            });
+            
+            html += '</tbody></table>';
+            staffDiv.innerHTML = html;
+        }
+
+        async function makePractitioner(username) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = `<p class="loading">Making ${username} a practitioner...</p>`;
+            
+            try {
+                // Try staff_unified first
+                let { data, error } = await supabaseClient
+                    .from('staff_unified')
+                    .update({ 
+                        is_practitioner: true,
+                        updated_at: new Date().toISOString()
+                    })
+                    .or(`username.eq.${username},email.ilike.%${username}%`)
+                    .select();
+                
+                if (error && error.code === '42P01') {
+                    // If unified table doesn't exist, try regular staff table
+                    ({ data, error } = await supabaseClient
+                        .from('staff')
+                        .update({ 
+                            is_practitioner: true,
+                            updated_at: new Date().toISOString()
+                        })
+                        .or(`username.eq.${username},email.ilike.%${username}%`)
+                        .select());
+                }
+                
+                if (error) throw error;
+                
+                if (data && data.length > 0) {
+                    resultDiv.innerHTML = `<p class="success">✅ Successfully made ${username} a practitioner!</p>`;
+                    loadStaff(); // Reload to show changes
+                } else {
+                    resultDiv.innerHTML = `<p class="error">❌ No staff member found with username/email containing "${username}"</p>`;
+                }
+                
+            } catch (error) {
+                console.error('Error updating practitioner status:', error);
+                resultDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+
+        async function togglePractitioner(staffId, newStatus) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = `<p class="loading">Updating practitioner status...</p>`;
+            
+            try {
+                // Try staff_unified first
+                let { data, error } = await supabaseClient
+                    .from('staff_unified')
+                    .update({ 
+                        is_practitioner: newStatus,
+                        updated_at: new Date().toISOString()
+                    })
+                    .eq('id', staffId)
+                    .select();
+                
+                if (error && error.code === '42P01') {
+                    // If unified table doesn't exist, try regular staff table
+                    ({ data, error } = await supabaseClient
+                        .from('staff')
+                        .update({ 
+                            is_practitioner: newStatus,
+                            updated_at: new Date().toISOString()
+                        })
+                        .eq('id', staffId)
+                        .select());
+                }
+                
+                if (error) throw error;
+                
+                resultDiv.innerHTML = `<p class="success">✅ Successfully updated practitioner status!</p>`;
+                loadStaff(); // Reload to show changes
+                
+            } catch (error) {
+                console.error('Error updating practitioner status:', error);
+                resultDiv.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+
+        // Load staff data on page load
+        loadStaff();
+    </script>
+</body>
+</html>

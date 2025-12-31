@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Be Well Credits - Test Page</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 40px 20px;
+            background: #f5f5f5;
+        }
+
+        .test-section {
+            background: white;
+            padding: 24px;
+            margin-bottom: 24px;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        h1, h2 {
+            color: #1a1a1a;
+        }
+
+        .test-controls {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .test-controls input,
+        .test-controls select {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+
+        .test-controls button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 500;
+        }
+
+        .test-controls button:hover {
+            background: #45a049;
+        }
+
+        .test-output {
+            background: #f5f5f5;
+            padding: 16px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 14px;
+            white-space: pre-wrap;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+
+        .status-indicator.success {
+            background: #4CAF50;
+        }
+
+        .status-indicator.error {
+            background: #f44336;
+        }
+
+        .status-indicator.pending {
+            background: #ff9800;
+        }
+    </style>
+</head>
+<body>
+    <h1>Be Well Credits System - Test Page</h1>
+
+    <div class="test-section">
+        <h2>System Status</h2>
+        <div id="systemStatus">
+            <p><span class="status-indicator pending"></span>Checking system...</p>
+        </div>
+    </div>
+
+    <div class="test-section">
+        <h2>Test Authentication</h2>
+        <div class="test-controls">
+            <input type="email" id="testEmail" placeholder="Email" value="test@bewelllifestylecenters.com">
+            <input type="password" id="testPassword" placeholder="Password" value="testpass123">
+            <button onclick="testAuth()">Login</button>
+            <button onclick="testLogout()">Logout</button>
+        </div>
+        <div id="authOutput" class="test-output">Not logged in</div>
+    </div>
+
+    <div class="test-section">
+        <h2>Test API Endpoints</h2>
+        
+        <h3>1. Get Credits</h3>
+        <div class="test-controls">
+            <input type="text" id="getUserId" placeholder="User ID (optional)">
+            <button onclick="testGetCredits()">Get Credits</button>
+        </div>
+        <div id="getCreditsOutput" class="test-output">Click button to test</div>
+
+        <h3>2. Charge Credits</h3>
+        <div class="test-controls">
+            <input type="number" id="chargeAmount" placeholder="Amount ($)" value="10">
+            <input type="text" id="chargeDesc" placeholder="Description" value="Test charge">
+            <button onclick="testCharge()">Charge</button>
+        </div>
+        <div id="chargeOutput" class="test-output">Click button to test</div>
+
+        <h3>3. Admin Adjust (Admin Only)</h3>
+        <div class="test-controls">
+            <input type="text" id="adjustUserId" placeholder="User ID">
+            <select id="adjustType">
+                <option value="mint">Add Credits</option>
+                <option value="mint_bonus">Add Bonus</option>
+                <option value="adjust">Adjust</option>
+            </select>
+            <input type="number" id="adjustAmount" placeholder="Amount ($)" value="50">
+            <button onclick="testAdjust()">Adjust</button>
+        </div>
+        <div id="adjustOutput" class="test-output">Click button to test</div>
+    </div>
+
+    <div class="test-section">
+        <h2>Widget Test</h2>
+        <div id="widget-test"></div>
+    </div>
+
+    <!-- Supabase Client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Credits Widget -->
+    <script src="credits-widget.js"></script>
+    
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://gkoysgoqtjmsoywpquwi.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdrb3lzZ29xdGptc295d3BxdXdpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTMzNjM5ODAsImV4cCI6MjAyODkzOTk4MH0.I_AFA5Dh3aXF3IbXDdPa7fIJ4szUmR4wqN6gOmzaqDk';
+        const { createClient } = supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+
+        let currentUser = null;
+
+        // Check system status
+        async function checkSystem() {
+            const statusDiv = document.getElementById('systemStatus');
+            let status = '<h3>System Check Results:</h3>';
+            
+            try {
+                // Check Supabase connection
+                const { data, error } = await supabaseClient.from('profiles').select('count', { count: 'exact', head: true });
+                if (error) throw error;
+                status += '<p><span class="status-indicator success"></span>Supabase: Connected</p>';
+            } catch (e) {
+                status += '<p><span class="status-indicator error"></span>Supabase: ' + e.message + '</p>';
+            }
+
+            // Check auth status
+            const { data: { session } } = await supabaseClient.auth.getSession();
+            if (session) {
+                currentUser = session.user;
+                status += '<p><span class="status-indicator success"></span>Auth: Logged in as ' + session.user.email + '</p>';
+            } else {
+                status += '<p><span class="status-indicator pending"></span>Auth: Not logged in</p>';
+            }
+
+            statusDiv.innerHTML = status;
+        }
+
+        // Test authentication
+        async function testAuth() {
+            const email = document.getElementById('testEmail').value;
+            const password = document.getElementById('testPassword').value;
+            const output = document.getElementById('authOutput');
+            
+            try {
+                output.textContent = 'Logging in...';
+                const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+                
+                if (error) throw error;
+                
+                currentUser = data.user;
+                output.textContent = JSON.stringify({
+                    success: true,
+                    user: {
+                        id: data.user.id,
+                        email: data.user.email,
+                        role: data.user.user_metadata?.role
+                    }
+                }, null, 2);
+                
+                // Refresh system status
+                checkSystem();
+                
+                // Initialize widget
+                BeWellCredits.init({
+                    supabaseUrl,
+                    supabaseAnonKey,
+                    stripePublishableKey: 'pk_test_YOUR_KEY' // Replace with actual key
+                });
+                
+                BeWellCredits.createWidget('widget-test', {
+                    style: 'full',
+                    showTransactions: true,
+                    showPurchase: false
+                });
+                
+            } catch (error) {
+                output.textContent = JSON.stringify({ error: error.message }, null, 2);
+            }
+        }
+
+        async function testLogout() {
+            await supabaseClient.auth.signOut();
+            document.getElementById('authOutput').textContent = 'Logged out';
+            checkSystem();
+        }
+
+        // Test get credits
+        async function testGetCredits() {
+            const userId = document.getElementById('getUserId').value;
+            const output = document.getElementById('getCreditsOutput');
+            
+            if (!currentUser) {
+                output.textContent = 'Error: Not logged in';
+                return;
+            }
+            
+            try {
+                output.textContent = 'Fetching...';
+                const url = userId ? 
+                    `/.netlify/functions/credits-get?user_id=${userId}` : 
+                    '/.netlify/functions/credits-get';
+                    
+                const response = await fetch(url, {
+                    headers: {
+                        'Authorization': `Bearer ${currentUser.access_token}`
+                    }
+                });
+                
+                const data = await response.json();
+                output.textContent = JSON.stringify(data, null, 2);
+            } catch (error) {
+                output.textContent = 'Error: ' + error.message;
+            }
+        }
+
+        // Test charge
+        async function testCharge() {
+            const amount = document.getElementById('chargeAmount').value;
+            const description = document.getElementById('chargeDesc').value;
+            const output = document.getElementById('chargeOutput');
+            
+            if (!currentUser) {
+                output.textContent = 'Error: Not logged in';
+                return;
+            }
+            
+            try {
+                output.textContent = 'Processing...';
+                const response = await fetch('/.netlify/functions/credits-charge', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${currentUser.access_token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        amount_cents: Math.round(parseFloat(amount) * 100),
+                        description
+                    })
+                });
+                
+                const data = await response.json();
+                output.textContent = JSON.stringify(data, null, 2);
+                
+                // Refresh widget
+                BeWellCredits.refreshWidgets();
+            } catch (error) {
+                output.textContent = 'Error: ' + error.message;
+            }
+        }
+
+        // Test admin adjust
+        async function testAdjust() {
+            const userId = document.getElementById('adjustUserId').value;
+            const type = document.getElementById('adjustType').value;
+            const amount = document.getElementById('adjustAmount').value;
+            const output = document.getElementById('adjustOutput');
+            
+            if (!currentUser) {
+                output.textContent = 'Error: Not logged in';
+                return;
+            }
+            
+            if (!userId) {
+                output.textContent = 'Error: User ID required';
+                return;
+            }
+            
+            try {
+                output.textContent = 'Processing...';
+                const response = await fetch('/.netlify/functions/credits-adjust', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${currentUser.access_token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        user_id: userId,
+                        amount_cents: Math.round(parseFloat(amount) * 100),
+                        description: `Test ${type} via test page`,
+                        type,
+                        source_type: type === 'mint_bonus' ? 'promo' : 'purchased'
+                    })
+                });
+                
+                const data = await response.json();
+                output.textContent = JSON.stringify(data, null, 2);
+            } catch (error) {
+                output.textContent = 'Error: ' + error.message;
+            }
+        }
+
+        // Initialize on load
+        checkSystem();
+    </script>
+</body>
+</html>

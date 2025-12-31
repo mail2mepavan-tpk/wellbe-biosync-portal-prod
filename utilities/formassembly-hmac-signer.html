@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex,nofollow">
+    <title>FormAssembly HMAC Signer - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f5f7fa;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            color: #333;
+        }
+        input, textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+            font-family: 'Consolas', 'Monaco', monospace;
+        }
+        textarea {
+            min-height: 200px;
+            resize: vertical;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #926a4a;
+        }
+        .output {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 20px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            word-break: break-all;
+        }
+        .success {
+            color: #28a745;
+            margin-top: 10px;
+        }
+        .error {
+            color: #dc3545;
+            margin-top: 10px;
+        }
+        .info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            color: #1976d2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>FormAssembly HMAC Signer</h1>
+        <p class="subtitle">Generate HMAC-SHA256 signatures for Total Transformation webhooks</p>
+        
+        <div class="info">
+            <strong>Instructions:</strong>
+            <ol style="margin: 10px 0 0 20px;">
+                <li>Enter your webhook secret (must match TT_WEBHOOK_SECRET in Netlify)</li>
+                <li>Paste the exact JSON body that FormAssembly will send</li>
+                <li>Click "Generate Signature" to get the X-FA-Signature header value</li>
+                <li>Use this signature to test webhook endpoints</li>
+            </ol>
+        </div>
+        
+        <div class="form-group">
+            <label for="secret">Webhook Secret:</label>
+            <input type="password" id="secret" placeholder="your-webhook-secret" value="your-webhook-secret">
+        </div>
+        
+        <div class="form-group">
+            <label for="payload">JSON Payload:</label>
+            <textarea id="payload" placeholder='{"first_name":"John","last_name":"Doe","email":"john@example.com"}'>{
+  "first_name": "Test",
+  "last_name": "Patient",
+  "email": "test@example.com",
+  "phone": "248-555-0100",
+  "dob": "1985-01-15",
+  "height_inches": 70,
+  "weight_lbs": 180,
+  "body_fat_percentage": 22,
+  "primary_goals": ["Weight Loss", "More Energy"],
+  "medical_conditions": ["None"],
+  "medications": [],
+  "preferred_location": "Birmingham"
+}</textarea>
+        </div>
+        
+        <button onclick="generateSignature()">Generate Signature</button>
+        <button onclick="copySignature()">Copy Signature</button>
+        <button onclick="testWebhook()">Test Webhook</button>
+        
+        <div id="output" class="output" style="display: none;">
+            <strong>X-FA-Signature Header Value:</strong><br>
+            <span id="signature"></span>
+        </div>
+        
+        <div id="message"></div>
+    </div>
+    
+    <script>
+        async function generateSignature() {
+            const secret = document.getElementById('secret').value;
+            const payload = document.getElementById('payload').value;
+            
+            if (!secret || !payload) {
+                showMessage('Please enter both secret and payload', 'error');
+                return;
+            }
+            
+            try {
+                // Validate JSON
+                JSON.parse(payload);
+                
+                // Create HMAC-SHA256
+                const encoder = new TextEncoder();
+                const keyData = encoder.encode(secret);
+                const msgData = encoder.encode(payload);
+                
+                const key = await crypto.subtle.importKey(
+                    'raw',
+                    keyData,
+                    { name: 'HMAC', hash: 'SHA-256' },
+                    false,
+                    ['sign']
+                );
+                
+                const signature = await crypto.subtle.sign('HMAC', key, msgData);
+                const base64Signature = btoa(String.fromCharCode(...new Uint8Array(signature)));
+                
+                document.getElementById('signature').textContent = base64Signature;
+                document.getElementById('output').style.display = 'block';
+                showMessage('Signature generated successfully!', 'success');
+                
+            } catch (error) {
+                showMessage('Error: ' + error.message, 'error');
+            }
+        }
+        
+        function copySignature() {
+            const signature = document.getElementById('signature').textContent;
+            if (signature) {
+                navigator.clipboard.writeText(signature).then(() => {
+                    showMessage('Signature copied to clipboard!', 'success');
+                }).catch(() => {
+                    showMessage('Failed to copy', 'error');
+                });
+            }
+        }
+        
+        async function testWebhook() {
+            const signature = document.getElementById('signature').textContent;
+            const payload = document.getElementById('payload').value;
+            
+            if (!signature) {
+                showMessage('Generate signature first', 'error');
+                return;
+            }
+            
+            const endpoint = prompt('Enter webhook endpoint URL:', 'http://localhost:8888/.netlify/functions/tt-intake-handler-secure');
+            if (!endpoint) return;
+            
+            try {
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-FA-Signature': signature
+                    },
+                    body: payload
+                });
+                
+                const result = await response.json();
+                showMessage(`Response (${response.status}): ${JSON.stringify(result, null, 2)}`, response.ok ? 'success' : 'error');
+                
+            } catch (error) {
+                showMessage('Request failed: ' + error.message, 'error');
+            }
+        }
+        
+        function showMessage(msg, type) {
+            const messageEl = document.getElementById('message');
+            messageEl.className = type;
+            messageEl.textContent = msg;
+            setTimeout(() => {
+                messageEl.textContent = '';
+                messageEl.className = '';
+            }, 5000);
+        }
+        
+        // Pretty format JSON on blur
+        document.getElementById('payload').addEventListener('blur', function() {
+            try {
+                const json = JSON.parse(this.value);
+                this.value = JSON.stringify(json, null, 2);
+            } catch (e) {
+                // Invalid JSON, leave as is
+            }
+        });
+    </script>
+</body>
+</html>

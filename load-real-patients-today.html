@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Load Real Patients - Today</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        button { padding: 10px 20px; background: #0066cc; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        button:hover { background: #0052a3; }
+        #results { margin-top: 20px; padding: 15px; border: 1px solid #ddd; border-radius: 5px; background: #f9f9f9; }
+        .patient { padding: 5px; border-bottom: 1px solid #eee; }
+        .error { color: red; }
+        .success { color: green; }
+    </style>
+</head>
+<body>
+    <h1>Load Real Patients for Today (October 20, 2025)</h1>
+    
+    <button onclick="loadRealPatients()">🔄 Load Real Patients from Supabase</button>
+    <button onclick="clearFakeData()" style="background: #dc3545;">🗑️ Clear Fake Test Data</button>
+    
+    <div id="results">Click "Load Real Patients" to fetch today's actual check-ins...</div>
+
+    <script>
+    // Initialize Supabase with correct credentials
+    const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+    const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+    
+    const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+    
+    async function loadRealPatients() {
+        const results = document.getElementById('results');
+        results.innerHTML = '<div>🔄 Connecting to Supabase...</div>';
+        
+        try {
+            const today = '2025-10-20'; // Today's date
+            
+            results.innerHTML += '<div>📅 Searching for patients on ' + today + '...</div>';
+            
+            // Try multiple possible table names and date fields
+            const queries = [
+                { table: 'patient_check_ins', dateField: 'created_at' },
+                { table: 'patient_check_ins', dateField: 'date_in' },
+                { table: 'patient_check_ins', dateField: 'dateIn' },
+                { table: 'checkins', dateField: 'created_at' },
+                { table: 'check_ins', dateField: 'created_at' },
+                { table: 'appointments', dateField: 'created_at' }
+            ];
+            
+            let foundPatients = null;
+            let workingQuery = null;
+            
+            for (const query of queries) {
+                try {
+                    results.innerHTML += `<div>🔍 Trying table: ${query.table} with ${query.dateField}...</div>`;
+                    
+                    const { data, error } = await supabase
+                        .from(query.table)
+                        .select('*')
+                        .gte(query.dateField, today)
+                        .lt(query.dateField, '2025-10-21')
+                        .order('created_at', { ascending: false });
+                    
+                    if (!error && data && data.length > 0) {
+                        foundPatients = data;
+                        workingQuery = query;
+                        results.innerHTML += `<div class="success">✅ Found ${data.length} patients in ${query.table}!</div>`;
+                        break;
+                    } else if (error) {
+                        results.innerHTML += `<div class="error">❌ ${query.table}: ${error.message}</div>`;
+                    } else {
+                        results.innerHTML += `<div>⚪ ${query.table}: No data found</div>`;
+                    }
+                } catch (e) {
+                    results.innerHTML += `<div class="error">❌ ${query.table}: ${e.message}</div>`;
+                }
+            }
+            
+            if (!foundPatients || foundPatients.length === 0) {
+                results.innerHTML += '<div class="error">❌ No patients found in any table for today</div>';
+                
+                // Try to list available tables
+                try {
+                    results.innerHTML += '<div>🔍 Trying to list available tables...</div>';
+                    const { data: tables } = await supabase.rpc('get_tables');
+                    if (tables) {
+                        results.innerHTML += '<div>Available tables: ' + tables.join(', ') + '</div>';
+                    }
+                } catch (e) {
+                    results.innerHTML += '<div>Cannot list tables: ' + e.message + '</div>';
+                }
+                return;
+            }
+            
+            // Display found patients
+            results.innerHTML += `<div class="success"><strong>Found ${foundPatients.length} real patients for today:</strong></div>`;
+            
+            foundPatients.forEach((patient, index) => {
+                const name = patient.patient_name || patient.name || patient.full_name || `Patient ${index + 1}`;
+                const phone = patient.phone || patient.mobile_phone || 'No phone';
+                const location = patient.location || patient.clinic_location || 'Unknown';
+                const time = patient.time_in || patient.timeIn || new Date(patient.created_at).toLocaleTimeString() || 'Unknown';
+                const services = patient.services ? (Array.isArray(patient.services) ? patient.services.join(', ') : patient.services) : 'No services';
+                
+                results.innerHTML += `
+                    <div class="patient">
+                        ${index + 1}. <strong>${name}</strong> - ${phone} - ${time} - ${location} - ${services}
+                    </div>
+                `;
+            });
+            
+            // Remove duplicates and convert to format expected by front desk dashboard
+            const uniquePatients = [];
+            const seen = new Set();
+            
+            foundPatients.forEach((p, index) => {
+                const name = p.patient_name || p.name || p.full_name;
+                const phone = p.phone || p.mobile_phone || '';
+                const key = `${name}-${phone}`;
+                
+                // Skip duplicates and entries without real names
+                if (!seen.has(key) && name && name !== 'No phone' && phone !== 'No phone') {
+                    seen.add(key);
+                    
+                    uniquePatients.push({
+                        id: p.id || uniquePatients.length.toString(),
+                        name: name,
+                        patient_name: name,
+                        phone: phone,
+                        dateIn: new Date().toLocaleDateString('en-CA'), // Dashboard expects this exact format
+                        timeIn: new Date(p.created_at).toLocaleTimeString('en-US', { 
+                            hour12: true,
+                            hour: 'numeric',
+                            minute: '2-digit'
+                        }),
+                        location: 'Birmingham',
+                        status: 'checked-in',
+                        services: Array.isArray(p.services) ? p.services : (p.services ? [p.services] : []),
+                        firstVisit: p.first_visit || p.firstVisit || 'NO',
+                        created_at: p.created_at
+                    });
+                }
+            });
+            
+            const convertedPatients = uniquePatients;
+            
+            // Save to localStorage
+            localStorage.setItem('allCheckins', JSON.stringify(convertedPatients));
+            results.innerHTML += `<div class="success">✅ Saved ${convertedPatients.length} real patients to localStorage</div>`;
+            results.innerHTML += '<div><strong>Now refresh the front desk dashboard to see the real patients!</strong></div>';
+            
+        } catch (error) {
+            results.innerHTML += `<div class="error">❌ Error: ${error.message}</div>`;
+            console.error('Full error:', error);
+        }
+    }
+    
+    function clearFakeData() {
+        localStorage.removeItem('allCheckins');
+        localStorage.removeItem('checkIns');
+        localStorage.removeItem('patient_check_ins');
+        document.getElementById('results').innerHTML = '<div class="success">✅ Cleared all fake test data from localStorage</div>';
+    }
+    </script>
+</body>
+</html>

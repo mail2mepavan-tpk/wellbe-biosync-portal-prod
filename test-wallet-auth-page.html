@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wallet Authentication Test Suite</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .header {
+            background: #333;
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .test-container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .test-case {
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .test-case.success {
+            background: #e8f5e9;
+            border-color: #4caf50;
+        }
+        .test-case.fail {
+            background: #ffebee;
+            border-color: #f44336;
+        }
+        .test-case.pending {
+            background: #fff3e0;
+            border-color: #ff9800;
+        }
+        button {
+            background: #2196f3;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #1976d2;
+        }
+        .result {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f5f5f5;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        .status {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .warning {
+            background: #ff9800;
+            color: white;
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🔐 Wallet Authentication Test Suite</h1>
+        <p>STAGING ENVIRONMENT ONLY - Test wallet security features</p>
+    </div>
+
+    <div class="warning">
+        ⚠️ This is for STAGING testing only. Do not use production wallet numbers!
+    </div>
+
+    <div class="test-container">
+        <h2>Test Controls</h2>
+        <button onclick="runAllTests()">Run All Tests</button>
+        <button onclick="clearResults()">Clear Results</button>
+        <button onclick="checkAuthAttempts()">Check Auth Attempts Log</button>
+    </div>
+
+    <div id="test-results"></div>
+
+    <script>
+        const test_cases = [
+            {
+                id: 'test1',
+                name: 'Test 1: Valid PIN',
+                wallet: '7034100000000001',
+                pin: '1234',
+                expected_status: 200,
+                expected_success: true,
+                description: 'Should authenticate successfully'
+            },
+            {
+                id: 'test2',
+                name: 'Test 2: Invalid PIN',
+                wallet: '7034100000000002',
+                pin: '0000',
+                expected_status: 401,
+                expected_success: false,
+                description: 'Should fail with generic error'
+            },
+            {
+                id: 'test3',
+                name: 'Test 3: Near-lock wallet (4 attempts)',
+                wallet: '7034100000000003',
+                pin: '0000',
+                expected_status: 401,
+                expected_success: false,
+                description: 'Should lock after this 5th attempt'
+            },
+            {
+                id: 'test4',
+                name: 'Test 4: Already locked wallet',
+                wallet: '7034100000000004',
+                pin: '6666',
+                expected_status: 423,
+                expected_success: false,
+                description: 'Should show temporarily locked message'
+            },
+            {
+                id: 'test5',
+                name: 'Test 5: Blocked wallet',
+                wallet: '7034100000000006',
+                pin: '1234',
+                expected_status: 403,
+                expected_success: false,
+                description: 'Should show not active message'
+            },
+            {
+                id: 'test6',
+                name: 'Test 6: No PIN set',
+                wallet: '7034100000000005',
+                pin: '1234',
+                expected_status: 401,
+                expected_success: false,
+                description: 'Should fail with generic error'
+            },
+            {
+                id: 'test7',
+                name: 'Test 7: Replaced wallet',
+                wallet: '7034100000000007',
+                pin: '1234',
+                expected_status: 403,
+                expected_success: false,
+                description: 'Should show not active message'
+            }
+        ];
+
+        function createTestElement(test) {
+            return `
+                <div class="test-case pending" id="${test.id}">
+                    <h3>${test.name}</h3>
+                    <p><strong>Wallet:</strong> ${test.wallet}</p>
+                    <p><strong>PIN:</strong> ${test.pin}</p>
+                    <p><strong>Expected:</strong> ${test.description}</p>
+                    <div class="result" id="${test.id}-result" style="display:none;">
+                    </div>
+                    <button onclick="runSingleTest('${test.id}')">Run This Test</button>
+                </div>
+            `;
+        }
+
+        function initializeTests() {
+            const container = document.getElementById('test-results');
+            container.innerHTML = '<div class="test-container"><h2>Test Cases</h2>' + 
+                test_cases.map(test => createTestElement(test)).join('') + 
+                '</div>';
+        }
+
+        async function runSingleTest(testId) {
+            const test = test_cases.find(t => t.id === testId);
+            const testElement = document.getElementById(testId);
+            const resultElement = document.getElementById(testId + '-result');
+            
+            testElement.className = 'test-case pending';
+            resultElement.style.display = 'block';
+            resultElement.innerHTML = '<div class="status">⏳ Running test...</div>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/wallet-auth', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        wallet_number: test.wallet,
+                        pin: test.pin
+                    })
+                });
+                
+                const data = await response.json();
+                
+                const passed = response.status === test.expected_status && 
+                             data.success === test.expected_success;
+                
+                testElement.className = 'test-case ' + (passed ? 'success' : 'fail');
+                
+                resultElement.innerHTML = `
+                    <div class="status">${passed ? '✅ PASSED' : '❌ FAILED'}</div>
+                    <strong>Response Status:</strong> ${response.status} (expected ${test.expected_status})<br>
+                    <strong>Success:</strong> ${data.success} (expected ${test.expected_success})<br>
+                    ${data.error ? `<strong>Error:</strong> ${data.error}<br>` : ''}
+                    ${data.wallet_id ? `<strong>Wallet ID:</strong> ${data.wallet_id}<br>` : ''}
+                    ${data.locked ? `<strong>Locked:</strong> ${data.locked}<br>` : ''}
+                    <details>
+                        <summary>Full Response</summary>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    </details>
+                `;
+            } catch (error) {
+                testElement.className = 'test-case fail';
+                resultElement.innerHTML = `
+                    <div class="status">❌ ERROR</div>
+                    <strong>Error:</strong> ${error.message}
+                `;
+            }
+        }
+
+        async function runAllTests() {
+            for (const test of test_cases) {
+                await runSingleTest(test.id);
+                // Wait 500ms between tests to avoid rate limiting
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
+        }
+
+        function clearResults() {
+            initializeTests();
+        }
+
+        async function checkAuthAttempts() {
+            alert('Auth attempts logging will be checked via Supabase dashboard.\n\nLook for the wallet_auth_attempts table.');
+        }
+
+        // Initialize on page load
+        window.onload = initializeTests;
+    </script>
+</body>
+</html>

@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clear UWM Storage</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px 5px;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #8a654a;
+        }
+        .danger {
+            background: #ef4444;
+        }
+        .danger:hover {
+            background: #dc2626;
+        }
+        .status {
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 UWM Storage Cleanup</h1>
+        
+        <div id="status" class="status info">
+            Checking storage usage...
+        </div>
+        
+        <h2>Quick Actions</h2>
+        <button onclick="clearOldCheckins()">Clear Check-ins Older Than 7 Days</button>
+        <button onclick="clearDuplicates()">Remove Duplicate Check-ins</button>
+        <button onclick="clearSyncQueue()">Clear Sync Queue</button>
+        <button onclick="clearAllCheckins()" class="danger">Clear ALL Check-ins</button>
+        
+        <h2>Storage Information</h2>
+        <div id="storageInfo"></div>
+        
+        <h2>Results</h2>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        function checkStorage() {
+            let totalSize = 0;
+            let itemBreakdown = {};
+            
+            for (let key in localStorage) {
+                if (localStorage.hasOwnProperty(key)) {
+                    const value = localStorage.getItem(key);
+                    const size = new Blob([value + key]).size;
+                    totalSize += size;
+                    
+                    if (size > 100000) { // Show items larger than 100KB
+                        itemBreakdown[key] = (size / 1024).toFixed(2) + ' KB';
+                    }
+                }
+            }
+            
+            const totalMB = (totalSize / (1024 * 1024)).toFixed(2);
+            
+            let html = `<p><strong>Total Storage Used:</strong> ${totalMB} MB</p>`;
+            html += '<h3>Large Items:</h3><ul>';
+            
+            for (const [key, size] of Object.entries(itemBreakdown)) {
+                html += `<li>${key}: ${size}</li>`;
+            }
+            html += '</ul>';
+            
+            document.getElementById('storageInfo').innerHTML = html;
+            
+            // Update status
+            const statusEl = document.getElementById('status');
+            if (totalSize > 4 * 1024 * 1024) {
+                statusEl.className = 'status warning';
+                statusEl.textContent = `Storage usage is high: ${totalMB} MB. Cleanup recommended.`;
+            } else {
+                statusEl.className = 'status success';
+                statusEl.textContent = `Storage usage is normal: ${totalMB} MB`;
+            }
+        }
+        
+        function clearOldCheckins() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status info">Clearing old check-ins...</div>';
+            
+            try {
+                const cutoffDate = new Date();
+                cutoffDate.setDate(cutoffDate.getDate() - 7);
+                const cutoffStr = cutoffDate.toISOString().split('T')[0];
+                
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const before = allCheckins.length;
+                
+                const filtered = allCheckins.filter(checkin => {
+                    const checkinDate = checkin.dateIn || checkin.date_in;
+                    return checkinDate >= cutoffStr;
+                });
+                
+                localStorage.setItem('allCheckins', JSON.stringify(filtered));
+                
+                const removed = before - filtered.length;
+                results.innerHTML = `<div class="status success">Removed ${removed} old check-ins. ${filtered.length} remain.</div>`;
+                
+                checkStorage();
+            } catch (e) {
+                results.innerHTML = `<div class="status error">Error: ${e.message}</div>`;
+            }
+        }
+        
+        function clearDuplicates() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status info">Removing duplicates...</div>';
+            
+            try {
+                const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const before = allCheckins.length;
+                
+                const seen = new Set();
+                const unique = [];
+                
+                allCheckins.forEach(checkin => {
+                    const id = String(checkin.id);
+                    if (!seen.has(id)) {
+                        seen.add(id);
+                        unique.push(checkin);
+                    }
+                });
+                
+                localStorage.setItem('allCheckins', JSON.stringify(unique));
+                
+                const removed = before - unique.length;
+                results.innerHTML = `<div class="status success">Removed ${removed} duplicates. ${unique.length} unique check-ins remain.</div>`;
+                
+                checkStorage();
+            } catch (e) {
+                results.innerHTML = `<div class="status error">Error: ${e.message}</div>`;
+            }
+        }
+        
+        function clearSyncQueue() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status info">Clearing sync queue...</div>';
+            
+            try {
+                localStorage.removeItem('syncQueue');
+                localStorage.removeItem('lastSyncTime');
+                
+                // Clear any broadcast messages
+                const keysToRemove = [];
+                for (let key in localStorage) {
+                    if (key.startsWith('broadcast_') || key.startsWith('checkin_')) {
+                        keysToRemove.push(key);
+                    }
+                }
+                
+                keysToRemove.forEach(key => localStorage.removeItem(key));
+                
+                results.innerHTML = `<div class="status success">Cleared sync queue and ${keysToRemove.length} temporary items.</div>`;
+                
+                checkStorage();
+            } catch (e) {
+                results.innerHTML = `<div class="status error">Error: ${e.message}</div>`;
+            }
+        }
+        
+        function clearAllCheckins() {
+            if (!confirm('Are you sure you want to clear ALL check-ins? This cannot be undone!')) {
+                return;
+            }
+            
+            const results = document.getElementById('results');
+            results.innerHTML = '<div class="status info">Clearing all check-ins...</div>';
+            
+            try {
+                localStorage.removeItem('allCheckins');
+                localStorage.removeItem('patientCheckins');
+                localStorage.removeItem('deletedToday');
+                
+                // Clear individual checkin keys
+                const keysToRemove = [];
+                for (let key in localStorage) {
+                    if (key.startsWith('checkin_')) {
+                        keysToRemove.push(key);
+                    }
+                }
+                
+                keysToRemove.forEach(key => localStorage.removeItem(key));
+                
+                results.innerHTML = `<div class="status success">Cleared all check-ins and ${keysToRemove.length} related items.</div>`;
+                
+                checkStorage();
+            } catch (e) {
+                results.innerHTML = `<div class="status error">Error: ${e.message}</div>`;
+            }
+        }
+        
+        // Check storage on load
+        window.addEventListener('load', checkStorage);
+    </script>
+</body>
+</html>

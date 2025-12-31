@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Smoothie Modifiers - Database Analysis</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1, h2, h3 {
+            color: #333;
+        }
+        .section {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #e9ecef;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #007bff;
+            color: white;
+        }
+        tr:hover {
+            background: #f5f5f5;
+        }
+        .price {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .free {
+            color: #dc3545;
+        }
+        .group-name {
+            background: #e7f3ff;
+            padding: 10px;
+            margin: 20px 0 10px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+        pre {
+            background: #e9ecef;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        .loading {
+            text-align: center;
+            color: #666;
+            font-style: italic;
+        }
+        .error {
+            color: #dc3545;
+            background: #f8d7da;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .info {
+            background: #d1ecf1;
+            border: 1px solid #bee5eb;
+            color: #0c5460;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 0;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🥤 Smoothie Modifiers Database Analysis</h1>
+        <p>This tool checks the database structure for smoothie modifiers and their pricing.</p>
+        
+        <button onclick="runAnalysis()">🔍 Run Complete Analysis</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        async function runAnalysis() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="loading">Analyzing database...</div>';
+            
+            try {
+                let html = '';
+                
+                // 1. Check modifier groups
+                html += '<div class="section">';
+                html += '<h2>1. Modifier Groups in Database</h2>';
+                
+                const { data: groups, error: groupsError } = await supabase
+                    .from('cafe_modifier_groups')
+                    .select('*')
+                    .order('name');
+                
+                if (groupsError) {
+                    html += `<div class="error">Error loading groups: ${groupsError.message}</div>`;
+                } else {
+                    html += `<p>Found ${groups.length} modifier groups</p>`;
+                    
+                    // Look specifically for smoothie groups
+                    const smoothieGroups = groups.filter(g => 
+                        g.name.toLowerCase().includes('smoothie') || 
+                        g.name.toLowerCase().includes('add on')
+                    );
+                    
+                    html += '<h3>Smoothie-related Groups:</h3>';
+                    if (smoothieGroups.length > 0) {
+                        html += '<table>';
+                        html += '<tr><th>Group Name</th><th>Description</th><th>Required</th><th>Max Selections</th><th>Active</th></tr>';
+                        smoothieGroups.forEach(group => {
+                            html += `<tr>
+                                <td>${group.name}</td>
+                                <td>${group.description || 'N/A'}</td>
+                                <td>${group.is_required ? 'Yes' : 'No'}</td>
+                                <td>${group.max_selections || 1}</td>
+                                <td>${group.is_active ? '✓' : '✗'}</td>
+                            </tr>`;
+                        });
+                        html += '</table>';
+                    } else {
+                        html += '<p>No smoothie-related groups found</p>';
+                    }
+                }
+                html += '</div>';
+                
+                // 2. Check modifiers
+                html += '<div class="section">';
+                html += '<h2>2. Modifiers in cafe_modifiers Table</h2>';
+                
+                const { data: modifiers, error: modifiersError } = await supabase
+                    .from('cafe_modifiers')
+                    .select('*')
+                    .order('group_name, name');
+                
+                if (modifiersError) {
+                    html += `<div class="error">Error loading modifiers: ${modifiersError.message}</div>`;
+                } else {
+                    html += `<p>Found ${modifiers.length} total modifiers</p>`;
+                    
+                    // Group by group_name
+                    const modifiersByGroup = {};
+                    modifiers.forEach(mod => {
+                        if (!modifiersByGroup[mod.group_name]) {
+                            modifiersByGroup[mod.group_name] = [];
+                        }
+                        modifiersByGroup[mod.group_name].push(mod);
+                    });
+                    
+                    // Show smoothie-related modifiers
+                    Object.keys(modifiersByGroup).forEach(groupName => {
+                        if (groupName.toLowerCase().includes('smoothie') || 
+                            groupName.toLowerCase().includes('add on')) {
+                            
+                            html += `<div class="group-name">Group: ${groupName}</div>`;
+                            html += '<table>';
+                            html += '<tr><th>Modifier Name</th><th>Price (cents)</th><th>Price ($)</th><th>Active</th><th>Notes</th></tr>';
+                            
+                            modifiersByGroup[groupName].forEach(mod => {
+                                const priceClass = mod.price_delta_cents === 0 ? 'free' : 'price';
+                                html += `<tr>
+                                    <td>${mod.name}</td>
+                                    <td>${mod.price_delta_cents}</td>
+                                    <td class="${priceClass}">
+                                        ${mod.price_delta_cents === 0 ? 'FREE' : '$' + (mod.price_delta_cents / 100).toFixed(2)}
+                                    </td>
+                                    <td>${mod.is_active ? '✓' : '✗'}</td>
+                                    <td>${mod.price_delta_cents === 0 ? '⚠️ Shows as FREE' : '✓ Has price'}</td>
+                                </tr>`;
+                            });
+                            
+                            html += '</table>';
+                        }
+                    });
+                }
+                html += '</div>';
+                
+                // 3. Check item_modifiers table
+                html += '<div class="section">';
+                html += '<h2>3. Item Modifiers (cafe_item_modifiers)</h2>';
+                
+                const { data: itemModifiers, error: itemModsError } = await supabase
+                    .from('cafe_item_modifiers')
+                    .select('*')
+                    .limit(100);
+                
+                if (itemModsError) {
+                    html += `<div class="error">Error: ${itemModsError.message}</div>`;
+                } else {
+                    html += `<p>Sample of cafe_item_modifiers (first 100):</p>`;
+                    if (itemModifiers.length > 0) {
+                        html += '<pre>' + JSON.stringify(itemModifiers.slice(0, 5), null, 2) + '</pre>';
+                    } else {
+                        html += '<p>No records found in cafe_item_modifiers</p>';
+                    }
+                }
+                html += '</div>';
+                
+                // 4. Check item_modifier_groups
+                html += '<div class="section">';
+                html += '<h2>4. Item-to-Modifier Group Assignments</h2>';
+                
+                const { data: itemGroups, error: itemGroupsError } = await supabase
+                    .from('cafe_item_modifier_groups')
+                    .select('*')
+                    .limit(100);
+                
+                if (itemGroupsError) {
+                    html += `<div class="error">Error: ${itemGroupsError.message}</div>`;
+                } else {
+                    // Find smoothie items
+                    const smoothieAssignments = itemGroups.filter(ig => 
+                        ig.modifier_group_name?.toLowerCase().includes('smoothie') ||
+                        ig.modifier_group_name?.toLowerCase().includes('add on')
+                    );
+                    
+                    html += `<p>Found ${smoothieAssignments.length} smoothie modifier assignments</p>`;
+                    if (smoothieAssignments.length > 0) {
+                        html += '<table>';
+                        html += '<tr><th>Item ID</th><th>Modifier Group</th></tr>';
+                        smoothieAssignments.slice(0, 10).forEach(assignment => {
+                            html += `<tr>
+                                <td>${assignment.item_id}</td>
+                                <td>${assignment.modifier_group_name}</td>
+                            </tr>`;
+                        });
+                        html += '</table>';
+                    }
+                }
+                html += '</div>';
+                
+                // 5. Check actual smoothie items
+                html += '<div class="section">';
+                html += '<h2>5. Smoothie Items in Menu</h2>';
+                
+                const { data: items, error: itemsError } = await supabase
+                    .from('cafe_items')
+                    .select('*')
+                    .ilike('name', '%smoothie%')
+                    .limit(20);
+                
+                if (itemsError) {
+                    html += `<div class="error">Error: ${itemsError.message}</div>`;
+                } else {
+                    html += `<p>Found ${items.length} smoothie items</p>`;
+                    if (items.length > 0) {
+                        html += '<table>';
+                        html += '<tr><th>Name</th><th>ID</th><th>Base Price</th><th>Active</th></tr>';
+                        items.forEach(item => {
+                            html += `<tr>
+                                <td>${item.name}</td>
+                                <td>${item.id}</td>
+                                <td>$${(item.base_price_cents / 100).toFixed(2)}</td>
+                                <td>${item.is_active ? '✓' : '✗'}</td>
+                            </tr>`;
+                        });
+                        html += '</table>';
+                    }
+                }
+                html += '</div>';
+                
+                // 6. Summary and recommendations
+                html += '<div class="section">';
+                html += '<h2>📊 Summary & Analysis</h2>';
+                html += '<div class="info">';
+                html += '<h3>Key Findings:</h3>';
+                html += '<ul>';
+                html += '<li>The system uses two separate tables: cafe_modifiers (for individual modifiers) and cafe_modifier_groups (for grouping)</li>';
+                html += '<li>Modifiers store their price in the "price_delta_cents" field</li>';
+                html += '<li>Items are linked to modifier groups via cafe_item_modifier_groups table</li>';
+                html += '<li>If modifiers show as "Free" when they should have prices, check the price_delta_cents field</li>';
+                html += '</ul>';
+                html += '</div>';
+                html += '</div>';
+                
+                resultsDiv.innerHTML = html;
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="error">Error during analysis: ${error.message}</div>`;
+            }
+        }
+        
+        // Run analysis on load
+        window.addEventListener('load', () => {
+            setTimeout(runAnalysis, 500);
+        });
+    </script>
+</body>
+</html>

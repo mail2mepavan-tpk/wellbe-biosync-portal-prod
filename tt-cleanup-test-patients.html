@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TT Test Patient Cleanup</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 20px;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        .stat-card {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        .stat-number {
+            font-size: 2em;
+            font-weight: bold;
+            color: #A47C5B;
+        }
+        .patient-list {
+            margin-top: 20px;
+        }
+        .patient-row {
+            display: grid;
+            grid-template-columns: 150px 1fr 1fr 150px 150px 100px;
+            gap: 10px;
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            align-items: center;
+        }
+        .patient-row:hover {
+            background: #f8f9fa;
+        }
+        .header-row {
+            font-weight: bold;
+            background: #f8f9fa;
+            border-radius: 6px;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9em;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+        .danger {
+            background: #dc3545;
+        }
+        .danger:hover {
+            background: #c82333;
+        }
+        .success {
+            background: #28a745;
+        }
+        .warning {
+            background: #ffc107;
+            color: black;
+        }
+        .info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+        .filters {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        .filter-input {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            flex: 1;
+            min-width: 200px;
+        }
+        .tt-status {
+            font-size: 0.85em;
+            padding: 3px 8px;
+            border-radius: 3px;
+            background: #e3f2fd;
+        }
+        .active {
+            background: #c8e6c9;
+            color: #2e7d32;
+        }
+        .prospective {
+            background: #fff3cd;
+            color: #856404;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>TT Test Patient Cleanup</h1>
+        
+        <div class="info">
+            <strong>Purpose:</strong> Find and clean up test patients to allow fresh intake submissions.
+            <br>This tool shows all patients and their TT enrollment status.
+        </div>
+
+        <div class="stats" id="stats">
+            <div class="stat-card">
+                <div class="stat-number" id="totalPatients">0</div>
+                <div>Total Patients</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="ttEnrolled">0</div>
+                <div>TT Enrolled</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number" id="testPatients">0</div>
+                <div>Test Patients</div>
+            </div>
+        </div>
+
+        <div class="filters">
+            <input type="text" class="filter-input" id="searchInput" placeholder="Search by email or name...">
+            <button onclick="loadPatients()">Refresh</button>
+            <button class="warning" onclick="showTestPatientsOnly()">Show Test Patients Only</button>
+            <button class="danger" onclick="deleteAllTestPatients()">Delete All Test Patients</button>
+        </div>
+
+        <div class="patient-list">
+            <div class="patient-row header-row">
+                <div>Patient ID</div>
+                <div>Name</div>
+                <div>Email</div>
+                <div>Type</div>
+                <div>TT Status</div>
+                <div>Actions</div>
+            </div>
+            <div id="patientList"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        let allPatients = [];
+
+        async function loadPatients() {
+            try {
+                const { data: patients, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                allPatients = patients || [];
+                displayPatients(allPatients);
+                updateStats();
+                
+            } catch (error) {
+                console.error('Error loading patients:', error);
+                alert('Error loading patients: ' + error.message);
+            }
+        }
+
+        function updateStats() {
+            const total = allPatients.length;
+            const ttEnrolled = allPatients.filter(p => p.tt_enrollment_status === 'active').length;
+            const testPatients = allPatients.filter(p => isTestPatient(p)).length;
+            
+            document.getElementById('totalPatients').textContent = total;
+            document.getElementById('ttEnrolled').textContent = ttEnrolled;
+            document.getElementById('testPatients').textContent = testPatients;
+        }
+
+        function isTestPatient(patient) {
+            const email = patient.email?.toLowerCase() || '';
+            return email.includes('test') || 
+                   email.includes('demo') || 
+                   email.includes('bewelltest') ||
+                   email.includes('infinitymgtsys') ||
+                   email.includes('example.com');
+        }
+
+        function displayPatients(patients) {
+            const listDiv = document.getElementById('patientList');
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+            
+            const filtered = patients.filter(p => {
+                const searchStr = `${p.email} ${p.first_name} ${p.last_name} ${p.patient_id}`.toLowerCase();
+                return searchStr.includes(searchTerm);
+            });
+            
+            listDiv.innerHTML = filtered.map(patient => `
+                <div class="patient-row">
+                    <div>${patient.patient_id}</div>
+                    <div>${patient.first_name} ${patient.last_name}</div>
+                    <div>${patient.email}</div>
+                    <div class="${patient.patient_type === 'active' ? 'active' : 'prospective'} tt-status">
+                        ${patient.patient_type}
+                    </div>
+                    <div class="${patient.tt_enrollment_status === 'active' ? 'active' : ''} tt-status">
+                        ${patient.tt_enrollment_status || 'Not Enrolled'}
+                    </div>
+                    <div>
+                        ${patient.tt_enrollment_status ? `
+                            <button class="warning" onclick="clearTTEnrollment('${patient.id}')">Clear TT</button>
+                        ` : ''}
+                        ${isTestPatient(patient) ? `
+                            <button class="danger" onclick="deletePatient('${patient.id}')">Delete</button>
+                        ` : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function clearTTEnrollment(patientId) {
+            if (!confirm('Clear TT enrollment for this patient?')) return;
+            
+            try {
+                const { error } = await supabase
+                    .from('master_patients')
+                    .update({
+                        tt_enrollment_status: null,
+                        tt_program_id: null,
+                        tt_current_week: null,
+                        tt_start_date: null
+                    })
+                    .eq('id', patientId);
+                
+                if (error) throw error;
+                
+                alert('TT enrollment cleared!');
+                loadPatients();
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+
+        async function deletePatient(patientId) {
+            if (!confirm('Delete this test patient? This cannot be undone.')) return;
+            
+            try {
+                // First delete related records
+                await supabase.from('tt_intakes').delete().eq('patient_id', patientId);
+                await supabase.from('tt_weekly_plans').delete().eq('patient_id', patientId);
+                
+                // Then delete the patient
+                const { error } = await supabase
+                    .from('master_patients')
+                    .delete()
+                    .eq('id', patientId);
+                
+                if (error) throw error;
+                
+                loadPatients();
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+
+        function showTestPatientsOnly() {
+            const testPatients = allPatients.filter(isTestPatient);
+            displayPatients(testPatients);
+        }
+
+        async function deleteAllTestPatients() {
+            const testPatients = allPatients.filter(isTestPatient);
+            if (!testPatients.length) {
+                alert('No test patients found');
+                return;
+            }
+            
+            if (!confirm(`Delete ${testPatients.length} test patients? This cannot be undone.`)) return;
+            
+            for (const patient of testPatients) {
+                await deletePatient(patient.id);
+            }
+            
+            alert(`Deleted ${testPatients.length} test patients`);
+            loadPatients();
+        }
+
+        // Search on input
+        document.getElementById('searchInput').addEventListener('input', () => {
+            displayPatients(allPatients);
+        });
+
+        // Load on page load
+        window.onload = loadPatients;
+    </script>
+</body>
+</html>

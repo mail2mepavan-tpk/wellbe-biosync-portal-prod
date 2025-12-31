@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Content Diagnostic Tool</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .report-item {
+            background: #f8f9fa;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        .report-item.has-ai {
+            border-left-color: #48bb78;
+        }
+        .report-item.no-ai {
+            border-left-color: #f56565;
+        }
+        .report-item.has-insertion {
+            border-left-color: #ed8936;
+        }
+        .report-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .status-badge {
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .status-badge.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status-badge.warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+        .status-badge.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .debug-info {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 10px;
+            font-family: monospace;
+            font-size: 12px;
+            overflow-x: auto;
+        }
+        .action-buttons {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            text-decoration: none;
+            display: inline-block;
+        }
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+        .btn-primary:hover {
+            background: #5a67d8;
+        }
+        .btn-secondary {
+            background: #e2e8f0;
+            color: #4a5568;
+        }
+        .btn-secondary:hover {
+            background: #cbd5e0;
+        }
+        .btn-danger {
+            background: #f56565;
+            color: white;
+        }
+        .btn-danger:hover {
+            background: #e53e3e;
+        }
+        .summary {
+            background: #e6f4ff;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+            border: 1px solid #4299e1;
+        }
+        .ai-preview {
+            background: white;
+            border: 1px solid #e2e8f0;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 10px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        .spinner {
+            border: 3px solid #e2e8f0;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>AI Content Diagnostic Tool</h1>
+        
+        <div class="summary" id="summary">
+            <h3>Summary</h3>
+            <p>Loading reports...</p>
+        </div>
+        
+        <div id="loading" class="loading">
+            <div class="spinner"></div>
+            <p>Analyzing reports...</p>
+        </div>
+        
+        <div id="reports" style="display: none;">
+            <!-- Reports will be populated here -->
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        async function analyzeReports() {
+            try {
+                // Fetch recent reports
+                const { data: reports, error } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+                
+                if (error) throw error;
+                
+                // Analyze each report
+                const analysis = reports.map(report => {
+                    const hasAI = report.clinical_analysis && report.clinical_analysis.length > 100;
+                    const hasInsertionPoint = report.report_html && report.report_html.includes('<!-- AI_INSERTION_POINT -->');
+                    const hasAIInHTML = report.report_html && (
+                        report.report_html.includes('ai-clinical-section') ||
+                        report.report_html.includes('AI Clinical Analysis') ||
+                        report.report_html.includes('PATIENT SUMMARY') ||
+                        report.report_html.includes('CLINICAL OVERVIEW')
+                    );
+                    
+                    return {
+                        ...report,
+                        analysis: {
+                            hasAI,
+                            hasInsertionPoint,
+                            hasAIInHTML,
+                            aiLength: report.clinical_analysis ? report.clinical_analysis.length : 0,
+                            htmlLength: report.report_html ? report.report_html.length : 0,
+                            status: hasAI ? (hasAIInHTML ? 'success' : 'warning') : 'error'
+                        }
+                    };
+                });
+                
+                // Update summary
+                const totalReports = analysis.length;
+                const withAI = analysis.filter(r => r.analysis.hasAI).length;
+                const withInsertionPoint = analysis.filter(r => r.analysis.hasInsertionPoint).length;
+                const withAIInHTML = analysis.filter(r => r.analysis.hasAIInHTML).length;
+                const fullyWorking = analysis.filter(r => r.analysis.status === 'success').length;
+                
+                document.getElementById('summary').innerHTML = `
+                    <h3>Summary of ${totalReports} Recent Reports</h3>
+                    <ul>
+                        <li><strong>${withAI}</strong> reports have AI content in clinical_analysis field</li>
+                        <li><strong>${withInsertionPoint}</strong> reports have the AI_INSERTION_POINT marker</li>
+                        <li><strong>${withAIInHTML}</strong> reports have AI content in the HTML</li>
+                        <li><strong>${fullyWorking}</strong> reports are fully working (AI visible)</li>
+                    </ul>
+                    <p><strong>Diagnosis:</strong> ${withAI > withAIInHTML ? 
+                        'AI content is being generated but not inserted into HTML properly' : 
+                        withAI === 0 ? 'AI content is not being generated at all' :
+                        'AI system appears to be working correctly'}</p>
+                `;
+                
+                // Display reports
+                document.getElementById('reports').innerHTML = analysis.map(report => {
+                    const statusClass = report.analysis.hasAI ? 
+                        (report.analysis.hasAIInHTML ? 'has-ai' : 'has-insertion') : 
+                        'no-ai';
+                    
+                    return `
+                        <div class="report-item ${statusClass}">
+                            <div class="report-header">
+                                <div>
+                                    <strong>${report.patient_name || 'Unknown Patient'}</strong>
+                                    <br>
+                                    <small>ID: ${report.submission_id} | Created: ${new Date(report.created_at).toLocaleString()}</small>
+                                </div>
+                                <span class="status-badge ${report.analysis.status}">
+                                    ${report.analysis.status === 'success' ? '✓ AI Working' :
+                                      report.analysis.status === 'warning' ? '⚠ AI Not Displayed' :
+                                      '✗ No AI Content'}
+                                </span>
+                            </div>
+                            
+                            <div class="debug-info">
+                                <strong>Analysis:</strong><br>
+                                - Clinical Analysis Length: ${report.analysis.aiLength} chars<br>
+                                - HTML Length: ${report.analysis.htmlLength} chars<br>
+                                - Has AI Content: ${report.analysis.hasAI ? 'YES' : 'NO'}<br>
+                                - Has Insertion Point: ${report.analysis.hasInsertionPoint ? 'YES' : 'NO'}<br>
+                                - AI in HTML: ${report.analysis.hasAIInHTML ? 'YES' : 'NO'}<br>
+                                - Generated At: ${report.clinical_analysis_generated_at || 'Never'}
+                            </div>
+                            
+                            ${report.analysis.hasAI ? `
+                                <div class="ai-preview">
+                                    <strong>AI Content Preview:</strong><br>
+                                    ${report.clinical_analysis.substring(0, 500)}...
+                                </div>
+                            ` : ''}
+                            
+                            <div class="action-buttons">
+                                <a href="/staff/view-biosync-report.html?id=${report.submission_id}" 
+                                   class="btn btn-primary" target="_blank" rel="noopener noreferrer">View Report</a>
+                                <a href="/staff/biosync-report-editor-v2.html?id=${report.submission_id}" 
+                                   class="btn btn-secondary" target="_blank" rel="noopener noreferrer">Edit Report</a>
+                                ${!report.analysis.hasAI ? `
+                                    <button class="btn btn-primary" onclick="generateAI('${report.id}', '${report.submission_id}')">
+                                        Generate AI
+                                    </button>
+                                ` : ''}
+                                ${report.analysis.hasAI && !report.analysis.hasAIInHTML ? `
+                                    <button class="btn btn-danger" onclick="fixAIDisplay('${report.id}', '${report.submission_id}')">
+                                        Fix AI Display
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+                
+                // Hide loading, show reports
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('reports').style.display = 'block';
+                
+            } catch (error) {
+                console.error('Error:', error);
+                document.getElementById('summary').innerHTML = `
+                    <h3>Error</h3>
+                    <p style="color: #f56565;">Failed to load reports: ${error.message}</p>
+                `;
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+        
+        async function generateAI(reportId, submissionId) {
+            if (!confirm('Generate AI analysis for this report?')) return;
+            
+            try {
+                const response = await fetch('/.netlify/functions/biosync-generate-comprehensive-analysis', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        reportId: reportId,
+                        practitioner_name: 'Diagnostic Tool'
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error('Failed to generate AI analysis');
+                }
+                
+                alert('AI analysis generated successfully!');
+                location.reload();
+                
+            } catch (error) {
+                alert('Error generating AI: ' + error.message);
+            }
+        }
+        
+        async function fixAIDisplay(reportId, submissionId) {
+            if (!confirm('This will rebuild the report HTML with the AI content. Continue?')) return;
+            
+            try {
+                // Get the report data
+                const { data: report, error } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('*')
+                    .eq('id', reportId)
+                    .single();
+                
+                if (error) throw error;
+                
+                // If the HTML has an insertion point, insert the AI content
+                if (report.report_html && report.clinical_analysis) {
+                    let updatedHTML = report.report_html;
+                    
+                    if (updatedHTML.includes('<!-- AI_INSERTION_POINT -->')) {
+                        // Insert at the marker
+                        updatedHTML = updatedHTML.replace(
+                            '<!-- AI_INSERTION_POINT -->',
+                            `<div class="ai-clinical-section">\n${report.clinical_analysis}\n</div>`
+                        );
+                    } else {
+                        // Find a good place to insert (before practitioner notes or confidential notice)
+                        const insertBefore = [
+                            '<div class="confidential-notice">',
+                            '<h2>PRACTITIONER NOTES</h2>',
+                            '</body>'
+                        ];
+                        
+                        let inserted = false;
+                        for (const marker of insertBefore) {
+                            if (updatedHTML.includes(marker)) {
+                                updatedHTML = updatedHTML.replace(
+                                    marker,
+                                    `<div class="ai-clinical-section">\n${report.clinical_analysis}\n</div>\n${marker}`
+                                );
+                                inserted = true;
+                                break;
+                            }
+                        }
+                        
+                        if (!inserted) {
+                            alert('Could not find a suitable place to insert AI content');
+                            return;
+                        }
+                    }
+                    
+                    // Update the report
+                    const { error: updateError } = await supabaseClient
+                        .from('biosync_reports')
+                        .update({ report_html: updatedHTML })
+                        .eq('id', reportId);
+                    
+                    if (updateError) throw updateError;
+                    
+                    alert('Report HTML updated with AI content!');
+                    location.reload();
+                }
+                
+            } catch (error) {
+                alert('Error fixing AI display: ' + error.message);
+            }
+        }
+        
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', analyzeReports);
+    </script>
+</body>
+</html>

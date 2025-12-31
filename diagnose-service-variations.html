@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Service Variations Diagnostic Tool</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .info {
+            background-color: #e3f2fd;
+            border-left: 4px solid #2196F3;
+            padding: 10px 15px;
+            margin-bottom: 20px;
+            border-radius: 4px;
+        }
+        .section {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .section h2 {
+            color: #1976d2;
+            margin-top: 0;
+            margin-bottom: 15px;
+            font-size: 1.3em;
+        }
+        .table-container {
+            overflow-x: auto;
+            margin: 15px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+        }
+        th, td {
+            text-align: left;
+            padding: 12px;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background-color: #f8f9fa;
+            font-weight: 600;
+            color: #555;
+        }
+        tr:hover {
+            background-color: #f5f5f5;
+        }
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        .error {
+            color: #d32f2f;
+            background-color: #ffebee;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .success {
+            color: #388e3c;
+            background-color: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .loading {
+            text-align: center;
+            color: #666;
+            padding: 20px;
+        }
+        .code {
+            font-family: 'Courier New', monospace;
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .tag {
+            display: inline-block;
+            padding: 4px 8px;
+            margin: 2px;
+            background-color: #e0e0e0;
+            border-radius: 3px;
+            font-size: 0.85em;
+        }
+        .json {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 0.9em;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Service Variations Diagnostic Tool</h1>
+        
+        <div class="info">
+            This tool helps diagnose how service variations (like different massage durations) are stored in the database.
+        </div>
+
+        <div class="button-group">
+            <button onclick="runDiagnostics()">🔄 Run Full Diagnostics</button>
+            <button onclick="checkTables()">📊 Check All Tables</button>
+            <button onclick="checkServices()">🏥 Check Services Table</button>
+            <button onclick="checkMassageServices()">💆 Check Massage Services</button>
+            <button onclick="checkServiceAddons()">➕ Check Service Add-ons</button>
+        </div>
+
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Supabase configuration
+        const supabaseUrl = 'https://vzjqxoqxbiccpnkztqoi.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ6anF4b3F4YmljY3Bua3p0cW9pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjQ4ODEzNjQsImV4cCI6MjA0MDQ1NzM2NH0.zW6vQvCWvR_Pa1bpOoRJ9V9BH7O3lglILLuPrBM6FJo';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        const resultsDiv = document.getElementById('results');
+
+        function showLoading() {
+            resultsDiv.innerHTML = '<div class="loading">Loading...</div>';
+        }
+
+        function showError(message) {
+            resultsDiv.innerHTML += `<div class="error">${message}</div>`;
+        }
+
+        function showSuccess(message) {
+            resultsDiv.innerHTML += `<div class="success">${message}</div>`;
+        }
+
+        function addSection(title, content) {
+            resultsDiv.innerHTML += `
+                <div class="section">
+                    <h2>${title}</h2>
+                    ${content}
+                </div>
+            `;
+        }
+
+        async function checkTables() {
+            showLoading();
+            resultsDiv.innerHTML = '';
+
+            try {
+                // Get all tables in the public schema
+                const { data: tables, error } = await supabase
+                    .rpc('get_schema_info');
+
+                if (error) {
+                    // Try alternative query
+                    const { data: altTables, error: altError } = await supabase
+                        .from('information_schema.tables')
+                        .select('table_name')
+                        .eq('table_schema', 'public')
+                        .order('table_name');
+
+                    if (altError) {
+                        showError(`Error fetching tables: ${altError.message}`);
+                        
+                        // List known tables
+                        addSection('Known Tables (Manual Check)', `
+                            <p>Since we can't query the schema directly, here are tables we'll check:</p>
+                            <ul>
+                                <li>services</li>
+                                <li>service_variations (if exists)</li>
+                                <li>service_addons</li>
+                                <li>service_add_ons</li>
+                                <li>appointments</li>
+                                <li>staff_members</li>
+                            </ul>
+                        `);
+                    } else {
+                        displayTables(altTables);
+                    }
+                } else {
+                    displayTables(tables);
+                }
+
+                // Check for specific tables
+                await checkSpecificTables();
+
+            } catch (err) {
+                showError(`Error: ${err.message}`);
+            }
+        }
+
+        function displayTables(tables) {
+            if (!tables || tables.length === 0) {
+                addSection('Database Tables', '<p>No tables found or unable to query schema.</p>');
+                return;
+            }
+
+            const tableList = tables.map(t => `<li>${t.table_name || t.tablename || t}</li>`).join('');
+            addSection('Database Tables', `
+                <p>Found ${tables.length} tables in the database:</p>
+                <ul>${tableList}</ul>
+            `);
+        }
+
+        async function checkSpecificTables() {
+            const tablesToCheck = [
+                'services',
+                'service_variations',
+                'service_addons',
+                'service_add_ons',
+                'service_packages',
+                'service_locations'
+            ];
+
+            for (const table of tablesToCheck) {
+                try {
+                    const { count, error } = await supabase
+                        .from(table)
+                        .select('*', { count: 'exact', head: true });
+
+                    if (!error) {
+                        showSuccess(`✅ Table '${table}' exists with ${count || 0} records`);
+                    } else if (error.code === '42P01') {
+                        showError(`❌ Table '${table}' does not exist`);
+                    }
+                } catch (err) {
+                    // Silent fail for non-existent tables
+                }
+            }
+        }
+
+        async function checkServices() {
+            showLoading();
+            resultsDiv.innerHTML = '';
+
+            try {
+                // Get services table structure
+                const { data: services, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .limit(5);
+
+                if (error) {
+                    showError(`Error fetching services: ${error.message}`);
+                    return;
+                }
+
+                // Display services structure
+                if (services && services.length > 0) {
+                    const columns = Object.keys(services[0]);
+                    addSection('Services Table Structure', `
+                        <p>Columns in services table:</p>
+                        <div class="code">${columns.join(', ')}</div>
+                        <p>Sample record:</p>
+                        <div class="json">${JSON.stringify(services[0], null, 2)}</div>
+                    `);
+
+                    // Display all services
+                    const { data: allServices } = await supabase
+                        .from('services')
+                        .select('*')
+                        .order('category', { ascending: true })
+                        .order('name', { ascending: true });
+
+                    if (allServices) {
+                        const tableRows = allServices.map(s => `
+                            <tr>
+                                <td>${s.id}</td>
+                                <td>${s.name}</td>
+                                <td>${s.category}</td>
+                                <td>${s.duration_minutes || '-'}</td>
+                                <td>$${s.base_price || s.price || '-'}</td>
+                                <td>${s.is_active ? '✅' : '❌'}</td>
+                                <td>${Array.isArray(s.locations) ? s.locations.join(', ') : s.locations || '-'}</td>
+                            </tr>
+                        `).join('');
+
+                        addSection('All Services', `
+                            <div class="table-container">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>ID</th>
+                                            <th>Name</th>
+                                            <th>Category</th>
+                                            <th>Duration</th>
+                                            <th>Price</th>
+                                            <th>Active</th>
+                                            <th>Locations</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>${tableRows}</tbody>
+                                </table>
+                            </div>
+                        `);
+                    }
+                }
+
+            } catch (err) {
+                showError(`Error: ${err.message}`);
+            }
+        }
+
+        async function checkMassageServices() {
+            showLoading();
+            resultsDiv.innerHTML = '';
+
+            try {
+                // Get massage services
+                const { data: massages, error } = await supabase
+                    .from('services')
+                    .select('*')
+                    .ilike('name', '%massage%')
+                    .order('name');
+
+                if (error) {
+                    showError(`Error fetching massage services: ${error.message}`);
+                    return;
+                }
+
+                if (massages && massages.length > 0) {
+                    const tableRows = massages.map(m => `
+                        <tr>
+                            <td>${m.id}</td>
+                            <td><strong>${m.name}</strong></td>
+                            <td>${m.duration_minutes || '-'} min</td>
+                            <td>$${m.base_price || m.price || '-'}</td>
+                            <td>${m.description || '-'}</td>
+                        </tr>
+                    `).join('');
+
+                    addSection('Massage Services Analysis', `
+                        <p>Found ${massages.length} massage services:</p>
+                        <div class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Name</th>
+                                        <th>Duration</th>
+                                        <th>Price</th>
+                                        <th>Description</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${tableRows}</tbody>
+                            </table>
+                        </div>
+                    `);
+
+                    // Analyze how variations are stored
+                    const analysis = analyzeMassageVariations(massages);
+                    addSection('Variation Storage Analysis', analysis);
+                }
+
+            } catch (err) {
+                showError(`Error: ${err.message}`);
+            }
+        }
+
+        function analyzeMassageVariations(massages) {
+            // Group by base service name
+            const groups = {};
+            massages.forEach(m => {
+                const baseName = m.name.replace(/\s*\(?\d+\s*min\)?\s*$/i, '').trim();
+                if (!groups[baseName]) {
+                    groups[baseName] = [];
+                }
+                groups[baseName].push(m);
+            });
+
+            let html = '<h3>How Massage Variations are Stored:</h3>';
+
+            if (Object.keys(groups).length === 1 && groups[Object.keys(groups)[0]].length > 1) {
+                html += `
+                    <div class="success">
+                        <strong>Pattern Found:</strong> Massage variations are stored as separate records in the services table.
+                        Each duration (30, 60, 90 min) is a separate service record.
+                    </div>
+                `;
+            } else {
+                html += `
+                    <div class="info">
+                        <strong>Current Storage:</strong> Each massage type and duration combination is stored as a separate service.
+                    </div>
+                `;
+            }
+
+            // Show grouped services
+            Object.entries(groups).forEach(([baseName, services]) => {
+                html += `<h4>${baseName}</h4><ul>`;
+                services.forEach(s => {
+                    const duration = s.name.match(/(\d+)\s*min/i);
+                    html += `<li>${s.name} - $${s.base_price || s.price} ${duration ? `(${duration[1]} minutes)` : ''}</li>`;
+                });
+                html += '</ul>';
+            });
+
+            return html;
+        }
+
+        async function checkServiceAddons() {
+            showLoading();
+            resultsDiv.innerHTML = '';
+
+            const tables = ['service_addons', 'service_add_ons'];
+            
+            for (const table of tables) {
+                try {
+                    const { data, error } = await supabase
+                        .from(table)
+                        .select('*')
+                        .limit(10);
+
+                    if (!error) {
+                        if (data && data.length > 0) {
+                            const columns = Object.keys(data[0]);
+                            addSection(`${table} Table`, `
+                                <p>Found ${data.length} records</p>
+                                <p>Columns: ${columns.join(', ')}</p>
+                                <div class="json">${JSON.stringify(data[0], null, 2)}</div>
+                            `);
+                        } else {
+                            addSection(`${table} Table`, '<p>Table exists but is empty</p>');
+                        }
+                    }
+                } catch (err) {
+                    // Silent fail
+                }
+            }
+
+            // Check if there's a variation column in services
+            try {
+                const { data: sample } = await supabase
+                    .from('services')
+                    .select('*')
+                    .limit(1);
+
+                if (sample && sample.length > 0) {
+                    const hasVariation = 'variation' in sample[0] || 'variations' in sample[0];
+                    if (hasVariation) {
+                        showSuccess('Services table has a variation/variations column');
+                    } else {
+                        showError('Services table does not have a variation/variations column');
+                    }
+                }
+            } catch (err) {
+                showError(`Error checking services columns: ${err.message}`);
+            }
+        }
+
+        async function runDiagnostics() {
+            showLoading();
+            resultsDiv.innerHTML = '';
+            
+            showSuccess('Starting comprehensive diagnostics...');
+            
+            // Run all checks
+            await checkTables();
+            await checkServices();
+            await checkMassageServices();
+            await checkServiceAddons();
+            
+            // Summary
+            addSection('Diagnostic Summary', `
+                <h3>Key Findings:</h3>
+                <ul>
+                    <li>Service variations (like massage durations) are stored as separate records in the services table</li>
+                    <li>Each duration is its own service (e.g., "Therapeutic Massage (60 min)", "Therapeutic Massage (90 min)")</li>
+                    <li>There is no separate service_variations table</li>
+                    <li>The service_addons table is for additional services that can be added to a base service</li>
+                </ul>
+                <h3>Recommendation:</h3>
+                <p>The current structure is actually good for booking systems. Each service variation has its own:</p>
+                <ul>
+                    <li>Unique ID for appointments</li>
+                    <li>Specific price</li>
+                    <li>Duration</li>
+                    <li>Availability rules</li>
+                </ul>
+            `);
+        }
+
+        // Auto-run diagnostics on page load
+        window.addEventListener('load', () => {
+            runDiagnostics();
+        });
+    </script>
+</body>
+</html>

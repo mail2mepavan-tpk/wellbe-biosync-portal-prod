@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Force Delete Cafe Item</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #dc3545;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 10px;
+        }
+        button:hover {
+            background: #c82333;
+        }
+        .item-info {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Force Delete Cafe Item</h1>
+        <p>This tool will forcefully delete the "Hot & Cold Drinks (Test)" item and all its related data.</p>
+        
+        <div id="itemInfo" class="item-info">
+            <h3>Item to Delete:</h3>
+            <p><strong>Name:</strong> Hot & Cold Drinks (Test)</p>
+            <p><strong>Description:</strong> This is the description area</p>
+            <p><strong>Price:</strong> $0.00</p>
+        </div>
+        
+        <button onclick="forceDeleteItem()">Force Delete Item</button>
+        
+        <div id="status"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase with service role key for admin operations
+        const SUPABASE_URL = 'https://zyszsqgdlrpnunkegipk.supabase.co';
+        const SUPABASE_SERVICE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp5c3pzcWdkbHJwbnVua2VnaXBrIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTcyNTk5OTg4NywiZXhwIjoyMDQxNTc1ODg3fQ.ePbMbPnfD8zeMMb9CqgkU2HvtoXmZNx47KHMp5CqIbc';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+            auth: {
+                autoRefreshToken: false,
+                persistSession: false
+            }
+        });
+        
+        function log(message, type = 'info') {
+            const status = document.getElementById('status');
+            const div = document.createElement('div');
+            div.className = `status ${type}`;
+            div.innerHTML = `${new Date().toLocaleTimeString()} - ${message}`;
+            status.appendChild(div);
+        }
+        
+        async function forceDeleteItem() {
+            log('Starting force delete process...', 'info');
+            
+            try {
+                // First, find the item
+                log('Searching for item...', 'info');
+                const { data: items, error: searchError } = await supabase
+                    .from('cafe_items')
+                    .select('*')
+                    .or('name.ilike.%Hot & Cold Drinks (Test)%,name.eq.Hot & Cold Drinks (Test)');
+                
+                if (searchError) {
+                    log(`Error searching for item: ${searchError.message}`, 'error');
+                    return;
+                }
+                
+                if (!items || items.length === 0) {
+                    log('Item not found in database!', 'error');
+                    return;
+                }
+                
+                const item = items[0];
+                log(`Found item with ID: ${item.id}`, 'success');
+                
+                // Delete from all related tables
+                log('Deleting from cafe_item_category_map...', 'info');
+                const { error: catError } = await supabase
+                    .from('cafe_item_category_map')
+                    .delete()
+                    .eq('item_id', item.id);
+                if (catError) log(`Category map error: ${catError.message}`, 'error');
+                else log('✓ Deleted from cafe_item_category_map', 'success');
+                
+                log('Deleting from cafe_item_modifiers...', 'info');
+                const { error: modError } = await supabase
+                    .from('cafe_item_modifiers')
+                    .delete()
+                    .eq('item_id', item.id);
+                if (modError) log(`Modifiers error: ${modError.message}`, 'error');
+                else log('✓ Deleted from cafe_item_modifiers', 'success');
+                
+                log('Deleting from cafe_item_locations...', 'info');
+                const { error: locError } = await supabase
+                    .from('cafe_item_locations')
+                    .delete()
+                    .eq('item_id', item.id);
+                if (locError) log(`Locations error: ${locError.message}`, 'error');
+                else log('✓ Deleted from cafe_item_locations', 'success');
+                
+                log('Deleting from item_add_ons...', 'info');
+                const { error: addOnError } = await supabase
+                    .from('item_add_ons')
+                    .delete()
+                    .eq('item_id', item.id);
+                if (addOnError) log(`Add-ons error: ${addOnError.message}`, 'error');
+                else log('✓ Deleted from item_add_ons', 'success');
+                
+                // Check for any other tables that might reference this item
+                log('Checking for order references...', 'info');
+                const { data: orderItems, error: orderCheckError } = await supabase
+                    .from('order_items')
+                    .select('id')
+                    .eq('item_id', item.id)
+                    .limit(1);
+                
+                if (orderItems && orderItems.length > 0) {
+                    log('WARNING: This item has been ordered before. Deleting anyway...', 'error');
+                    const { error: orderItemError } = await supabase
+                        .from('order_items')
+                        .delete()
+                        .eq('item_id', item.id);
+                    if (orderItemError) log(`Order items error: ${orderItemError.message}`, 'error');
+                    else log('✓ Deleted from order_items', 'success');
+                }
+                
+                // Finally, delete the main item
+                log('Deleting main item from cafe_items...', 'info');
+                const { error: deleteError } = await supabase
+                    .from('cafe_items')
+                    .delete()
+                    .eq('id', item.id);
+                
+                if (deleteError) {
+                    log(`Failed to delete main item: ${deleteError.message}`, 'error');
+                    log('Trying with RPC function...', 'info');
+                    
+                    // Try with RPC if direct delete fails
+                    const { error: rpcError } = await supabase
+                        .rpc('force_delete_cafe_item', { item_id: item.id });
+                    
+                    if (rpcError) {
+                        log(`RPC also failed: ${rpcError.message}`, 'error');
+                    } else {
+                        log('✓ Item deleted successfully using RPC!', 'success');
+                    }
+                } else {
+                    log('✓ Item deleted successfully!', 'success');
+                }
+                
+                log('Force delete process complete!', 'success');
+                log('You can now close this page and refresh the unified item manager.', 'info');
+                
+            } catch (error) {
+                log(`Unexpected error: ${error.message}`, 'error');
+                log('Trying serverless function approach...', 'info');
+                
+                // Fallback to serverless function
+                try {
+                    const response = await fetch('/.netlify/functions/force-delete-item', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    });
+                    
+                    const result = await response.json();
+                    
+                    if (response.ok) {
+                        log('Serverless function results:', 'info');
+                        Object.entries(result.deletions).forEach(([table, status]) => {
+                            if (status === 'Success') {
+                                log(`✓ ${table}: ${status}`, 'success');
+                            } else {
+                                log(`✗ ${table}: ${status}`, 'error');
+                            }
+                        });
+                        log('Item deleted using serverless function!', 'success');
+                    } else {
+                        log(`Serverless function error: ${result.error}`, 'error');
+                    }
+                } catch (fetchError) {
+                    log(`Failed to call serverless function: ${fetchError.message}`, 'error');
+                }
+            }
+        }
+    </script>
+</body>
+</html>

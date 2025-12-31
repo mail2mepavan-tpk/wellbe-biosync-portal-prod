@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fix Duplicate Modifiers - Be Well</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        h2 {
+            color: #555;
+            margin: 30px 0 20px;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+        }
+        
+        .section {
+            margin-bottom: 40px;
+            background: #f9f9f9;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        
+        .duplicate-item {
+            background: white;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 8px;
+            border: 2px solid #e0e0e0;
+        }
+        
+        .duplicate-item.selected {
+            border-color: #667eea;
+            background: #f0f4ff;
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.3s ease;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #5a67d8;
+        }
+        
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #c82333;
+        }
+        
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        
+        .btn-success:hover {
+            background: #218838;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 50px;
+            color: #666;
+        }
+        
+        .error {
+            background: #fee;
+            color: #c00;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        
+        .success {
+            background: #efe;
+            color: #060;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        
+        .warning {
+            background: #ffeaa7;
+            color: #856404;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        
+        th {
+            background: #667eea;
+            color: white;
+            font-weight: 600;
+        }
+        
+        .checkbox {
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
+        }
+        
+        .actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        .log {
+            background: #333;
+            color: #fff;
+            padding: 20px;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            max-height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>
+            🛠️ Fix Duplicate Modifiers
+        </h1>
+        
+        <div class="warning">
+            <strong>⚠️ Important:</strong> This tool will help you identify and remove duplicate modifier groups and modifiers. 
+            Always backup your data before making changes!
+        </div>
+        
+        <div id="loadingMessage" class="loading">
+            Loading modifier data...
+        </div>
+        
+        <div id="results" style="display: none;">
+            <!-- Duplicate Groups Section -->
+            <div class="section">
+                <h2>📁 Duplicate Modifier Groups</h2>
+                <div id="duplicateGroupsSection"></div>
+            </div>
+            
+            <!-- Duplicate Modifiers Section -->
+            <div class="section">
+                <h2>📋 Duplicate Modifiers</h2>
+                <div id="duplicateModifiersSection"></div>
+            </div>
+            
+            <!-- Action Log -->
+            <div class="section">
+                <h2>📜 Action Log</h2>
+                <div class="log" id="actionLog">Ready to process duplicates...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let duplicateGroups = [];
+        let duplicateModifiers = [];
+        let selectedGroupsToDelete = new Set();
+        let selectedModifiersToDelete = new Set();
+
+        function log(message, type = 'info') {
+            const logElement = document.getElementById('actionLog');
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = type === 'error' ? '❌' : type === 'success' ? '✅' : '📝';
+            logElement.textContent += `\n[${timestamp}] ${prefix} ${message}`;
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        async function loadDuplicates() {
+            try {
+                // Load modifier groups
+                const { data: groups, error: groupsError } = await supabase
+                    .from('cafe_modifier_groups')
+                    .select('*')
+                    .order('name');
+                
+                if (groupsError) throw groupsError;
+
+                // Load modifiers
+                const { data: modifiers, error: modifiersError } = await supabase
+                    .from('cafe_modifiers')
+                    .select('*')
+                    .order('name');
+                
+                if (modifiersError) throw modifiersError;
+
+                // Find duplicate groups
+                const groupsByName = {};
+                groups.forEach(group => {
+                    const key = group.name.toLowerCase().trim();
+                    if (!groupsByName[key]) {
+                        groupsByName[key] = [];
+                    }
+                    groupsByName[key].push(group);
+                });
+
+                duplicateGroups = [];
+                Object.entries(groupsByName).forEach(([name, groupList]) => {
+                    if (groupList.length > 1) {
+                        // Sort by created_at to keep the oldest
+                        groupList.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+                        duplicateGroups.push({
+                            name: groupList[0].name,
+                            instances: groupList
+                        });
+                    }
+                });
+
+                // Find duplicate modifiers
+                const modifiersByNameAndGroup = {};
+                modifiers.forEach(modifier => {
+                    const key = `${modifier.group_name || 'none'}_${modifier.name.toLowerCase().trim()}`;
+                    if (!modifiersByNameAndGroup[key]) {
+                        modifiersByNameAndGroup[key] = [];
+                    }
+                    modifiersByNameAndGroup[key].push(modifier);
+                });
+
+                duplicateModifiers = [];
+                Object.entries(modifiersByNameAndGroup).forEach(([key, modifierList]) => {
+                    if (modifierList.length > 1) {
+                        // Sort by created_at to keep the oldest
+                        modifierList.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+                        duplicateModifiers.push({
+                            name: modifierList[0].name,
+                            group: modifierList[0].group_name || 'None',
+                            instances: modifierList
+                        });
+                    }
+                });
+
+                displayDuplicates();
+                log(`Found ${duplicateGroups.length} duplicate groups and ${duplicateModifiers.length} duplicate modifiers`);
+
+            } catch (error) {
+                console.error('Error loading duplicates:', error);
+                log(`Error: ${error.message}`, 'error');
+            }
+        }
+
+        function displayDuplicates() {
+            document.getElementById('loadingMessage').style.display = 'none';
+            document.getElementById('results').style.display = 'block';
+
+            // Display duplicate groups
+            if (duplicateGroups.length > 0) {
+                let groupsHTML = `
+                    <p>Found ${duplicateGroups.length} groups with duplicates. The oldest instance (first created) will be kept by default.</p>
+                    <div class="actions">
+                        <button class="btn btn-danger" onclick="deleteSelectedGroups()">
+                            <i class="fas fa-trash"></i> Delete Selected Groups
+                        </button>
+                        <button class="btn btn-success" onclick="autoSelectGroupDuplicates()">
+                            <i class="fas fa-magic"></i> Auto-Select Duplicates
+                        </button>
+                    </div>
+                `;
+
+                duplicateGroups.forEach((dupGroup, groupIndex) => {
+                    groupsHTML += `<div style="margin: 20px 0; padding: 20px; background: #f0f0f0; border-radius: 8px;">`;
+                    groupsHTML += `<h4 style="margin-bottom: 15px;">Group: "${dupGroup.name}" (${dupGroup.instances.length} instances)</h4>`;
+                    
+                    dupGroup.instances.forEach((group, index) => {
+                        const isOldest = index === 0;
+                        groupsHTML += `
+                            <div class="duplicate-item ${selectedGroupsToDelete.has(group.id) ? 'selected' : ''}">
+                                <input type="checkbox" class="checkbox" 
+                                       id="group_${group.id}"
+                                       ${selectedGroupsToDelete.has(group.id) ? 'checked' : ''}
+                                       ${isOldest ? 'disabled' : ''}
+                                       onchange="toggleGroupSelection('${group.id}')">
+                                <label for="group_${group.id}" style="cursor: pointer; flex: 1;">
+                                    <strong>${isOldest ? '✅ KEEP (Oldest):' : '❌ DELETE:'}</strong> 
+                                    ${group.name}<br>
+                                    <small>
+                                        ID: ${group.id}<br>
+                                        Created: ${new Date(group.created_at).toLocaleString()}<br>
+                                        Max Selections: ${group.max_selections || 'N/A'}<br>
+                                        Required: ${group.is_required ? 'Yes' : 'No'}
+                                    </small>
+                                </label>
+                            </div>
+                        `;
+                    });
+                    groupsHTML += `</div>`;
+                });
+
+                document.getElementById('duplicateGroupsSection').innerHTML = groupsHTML;
+            } else {
+                document.getElementById('duplicateGroupsSection').innerHTML = 
+                    '<div class="success">✅ No duplicate groups found!</div>';
+            }
+
+            // Display duplicate modifiers
+            if (duplicateModifiers.length > 0) {
+                let modifiersHTML = `
+                    <p>Found ${duplicateModifiers.length} modifiers with duplicates. The oldest instance (first created) will be kept by default.</p>
+                    <div class="actions">
+                        <button class="btn btn-danger" onclick="deleteSelectedModifiers()">
+                            <i class="fas fa-trash"></i> Delete Selected Modifiers
+                        </button>
+                        <button class="btn btn-success" onclick="autoSelectModifierDuplicates()">
+                            <i class="fas fa-magic"></i> Auto-Select Duplicates
+                        </button>
+                    </div>
+                `;
+
+                duplicateModifiers.forEach((dupModifier, modIndex) => {
+                    modifiersHTML += `<div style="margin: 20px 0; padding: 20px; background: #f0f0f0; border-radius: 8px;">`;
+                    modifiersHTML += `<h4 style="margin-bottom: 15px;">Modifier: "${dupModifier.name}" in group "${dupModifier.group}" (${dupModifier.instances.length} instances)</h4>`;
+                    
+                    dupModifier.instances.forEach((modifier, index) => {
+                        const isOldest = index === 0;
+                        modifiersHTML += `
+                            <div class="duplicate-item ${selectedModifiersToDelete.has(modifier.id) ? 'selected' : ''}">
+                                <input type="checkbox" class="checkbox" 
+                                       id="modifier_${modifier.id}"
+                                       ${selectedModifiersToDelete.has(modifier.id) ? 'checked' : ''}
+                                       ${isOldest ? 'disabled' : ''}
+                                       onchange="toggleModifierSelection('${modifier.id}')">
+                                <label for="modifier_${modifier.id}" style="cursor: pointer; flex: 1;">
+                                    <strong>${isOldest ? '✅ KEEP (Oldest):' : '❌ DELETE:'}</strong> 
+                                    ${modifier.name}<br>
+                                    <small>
+                                        ID: ${modifier.id}<br>
+                                        Created: ${new Date(modifier.created_at).toLocaleString()}<br>
+                                        Group: ${modifier.group_name || 'None'}<br>
+                                        Price: $${((modifier.price_delta_cents || 0) / 100).toFixed(2)}
+                                    </small>
+                                </label>
+                            </div>
+                        `;
+                    });
+                    modifiersHTML += `</div>`;
+                });
+
+                document.getElementById('duplicateModifiersSection').innerHTML = modifiersHTML;
+            } else {
+                document.getElementById('duplicateModifiersSection').innerHTML = 
+                    '<div class="success">✅ No duplicate modifiers found!</div>';
+            }
+        }
+
+        function toggleGroupSelection(groupId) {
+            const checkbox = document.getElementById(`group_${groupId}`);
+            const item = checkbox.closest('.duplicate-item');
+            
+            if (checkbox.checked) {
+                selectedGroupsToDelete.add(groupId);
+                item.classList.add('selected');
+            } else {
+                selectedGroupsToDelete.delete(groupId);
+                item.classList.remove('selected');
+            }
+        }
+
+        function toggleModifierSelection(modifierId) {
+            const checkbox = document.getElementById(`modifier_${modifierId}`);
+            const item = checkbox.closest('.duplicate-item');
+            
+            if (checkbox.checked) {
+                selectedModifiersToDelete.add(modifierId);
+                item.classList.add('selected');
+            } else {
+                selectedModifiersToDelete.delete(modifierId);
+                item.classList.remove('selected');
+            }
+        }
+
+        function autoSelectGroupDuplicates() {
+            selectedGroupsToDelete.clear();
+            
+            duplicateGroups.forEach(dupGroup => {
+                // Skip the first (oldest) instance, select all others
+                for (let i = 1; i < dupGroup.instances.length; i++) {
+                    const group = dupGroup.instances[i];
+                    selectedGroupsToDelete.add(group.id);
+                    const checkbox = document.getElementById(`group_${group.id}`);
+                    if (checkbox) {
+                        checkbox.checked = true;
+                        checkbox.closest('.duplicate-item').classList.add('selected');
+                    }
+                }
+            });
+            
+            log(`Auto-selected ${selectedGroupsToDelete.size} duplicate groups for deletion`);
+        }
+
+        function autoSelectModifierDuplicates() {
+            selectedModifiersToDelete.clear();
+            
+            duplicateModifiers.forEach(dupModifier => {
+                // Skip the first (oldest) instance, select all others
+                for (let i = 1; i < dupModifier.instances.length; i++) {
+                    const modifier = dupModifier.instances[i];
+                    selectedModifiersToDelete.add(modifier.id);
+                    const checkbox = document.getElementById(`modifier_${modifier.id}`);
+                    if (checkbox) {
+                        checkbox.checked = true;
+                        checkbox.closest('.duplicate-item').classList.add('selected');
+                    }
+                }
+            });
+            
+            log(`Auto-selected ${selectedModifiersToDelete.size} duplicate modifiers for deletion`);
+        }
+
+        async function deleteSelectedGroups() {
+            if (selectedGroupsToDelete.size === 0) {
+                alert('No groups selected for deletion');
+                return;
+            }
+            
+            if (!confirm(`Are you sure you want to delete ${selectedGroupsToDelete.size} duplicate groups? This cannot be undone!`)) {
+                return;
+            }
+            
+            log(`Starting deletion of ${selectedGroupsToDelete.size} groups...`);
+            
+            let successCount = 0;
+            let errorCount = 0;
+            
+            for (const groupId of selectedGroupsToDelete) {
+                try {
+                    // First delete any modifiers in this group
+                    const { error: modDeleteError } = await supabase
+                        .from('cafe_modifiers')
+                        .delete()
+                        .eq('group_id', groupId);
+                    
+                    if (modDeleteError) {
+                        log(`Warning: Could not delete modifiers for group ${groupId}: ${modDeleteError.message}`, 'error');
+                    }
+                    
+                    // Then delete the group
+                    const { error } = await supabase
+                        .from('cafe_modifier_groups')
+                        .delete()
+                        .eq('id', groupId);
+                    
+                    if (error) throw error;
+                    
+                    successCount++;
+                    log(`Deleted group ${groupId}`, 'success');
+                } catch (error) {
+                    errorCount++;
+                    log(`Failed to delete group ${groupId}: ${error.message}`, 'error');
+                }
+            }
+            
+            log(`Deletion complete: ${successCount} groups deleted, ${errorCount} errors`, 'success');
+            selectedGroupsToDelete.clear();
+            
+            // Reload the data
+            setTimeout(() => loadDuplicates(), 1000);
+        }
+
+        async function deleteSelectedModifiers() {
+            if (selectedModifiersToDelete.size === 0) {
+                alert('No modifiers selected for deletion');
+                return;
+            }
+            
+            if (!confirm(`Are you sure you want to delete ${selectedModifiersToDelete.size} duplicate modifiers? This cannot be undone!`)) {
+                return;
+            }
+            
+            log(`Starting deletion of ${selectedModifiersToDelete.size} modifiers...`);
+            
+            let successCount = 0;
+            let errorCount = 0;
+            
+            for (const modifierId of selectedModifiersToDelete) {
+                try {
+                    const { error } = await supabase
+                        .from('cafe_modifiers')
+                        .delete()
+                        .eq('id', modifierId);
+                    
+                    if (error) throw error;
+                    
+                    successCount++;
+                    log(`Deleted modifier ${modifierId}`, 'success');
+                } catch (error) {
+                    errorCount++;
+                    log(`Failed to delete modifier ${modifierId}: ${error.message}`, 'error');
+                }
+            }
+            
+            log(`Deletion complete: ${successCount} modifiers deleted, ${errorCount} errors`, 'success');
+            selectedModifiersToDelete.clear();
+            
+            // Reload the data
+            setTimeout(() => loadDuplicates(), 1000);
+        }
+
+        // Load duplicates on page load
+        window.addEventListener('DOMContentLoaded', loadDuplicates);
+    </script>
+</body>
+</html>

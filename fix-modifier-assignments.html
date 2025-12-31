@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Fix Modifier Assignments</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Fix Modifier Assignments</h1>
+    
+    <button onclick="checkAssignments()">1. Check Current Assignments</button>
+    <button onclick="fixAssignments()">2. Fix Assignments (Set Active)</button>
+    <button onclick="verifyFix()">3. Verify Fix</button>
+    
+    <div id="output"></div>
+
+    <script>
+        const supabaseUrl = 'https://rkoqgdveaztoozpuchep.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJrb3FnZHZlYXp0b296cHVjaGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzE4OTcxODMsImV4cCI6MjA0NzQ3MzE4M30.0TW-mj5t-dMLinFxx5mjL6O9_d5BU3lNVJyOHhtv52o5Q';
+        const { createClient } = window.supabase;
+        const supabaseClient = createClient(supabaseUrl, supabaseKey);
+
+        const output = document.getElementById('output');
+        
+        function addStatus(message, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `status ${type}`;
+            div.innerHTML = message;
+            output.appendChild(div);
+        }
+
+        async function checkAssignments() {
+            output.innerHTML = '';
+            addStatus('Checking current assignments...');
+
+            // Get Acai Bowl
+            const { data: acaiItem } = await supabaseClient
+                .from('cafe_items')
+                .select('id, name')
+                .like('name', '%Acai%')
+                .single();
+
+            if (!acaiItem) {
+                addStatus('Acai Bowl not found!', 'error');
+                return;
+            }
+
+            // Get ALL assignments (no is_active filter)
+            const { data: assignments, error } = await supabaseClient
+                .from('cafe_item_modifier_groups')
+                .select(`
+                    *,
+                    cafe_modifier_groups(name)
+                `)
+                .eq('item_id', acaiItem.id);
+
+            if (error) {
+                addStatus(`Error: ${error.message}`, 'error');
+                return;
+            }
+
+            if (!assignments || assignments.length === 0) {
+                addStatus('No assignments found for Acai Bowl', 'error');
+                return;
+            }
+
+            addStatus(`Found ${assignments.length} assignments for ${acaiItem.name}:`, 'success');
+            
+            assignments.forEach(a => {
+                const groupName = a.cafe_modifier_groups?.name || 'Unknown';
+                const status = a.is_active ? '✅ ACTIVE' : '❌ INACTIVE';
+                addStatus(`- ${groupName}: ${status} (sort: ${a.sort_order || 0})`);
+            });
+
+            // Check with is_active filter
+            const { data: activeOnly } = await supabaseClient
+                .from('cafe_item_modifier_groups')
+                .select('*')
+                .eq('item_id', acaiItem.id)
+                .eq('is_active', true);
+
+            addStatus(`<br><strong>Active assignments: ${activeOnly?.length || 0}</strong>`, 
+                      activeOnly?.length > 0 ? 'success' : 'error');
+        }
+
+        async function fixAssignments() {
+            output.innerHTML = '';
+            addStatus('Fixing assignments...');
+
+            // Get Acai Bowl
+            const { data: acaiItem } = await supabaseClient
+                .from('cafe_items')
+                .select('id, name')
+                .like('name', '%Acai%')
+                .single();
+
+            if (!acaiItem) {
+                addStatus('Acai Bowl not found!', 'error');
+                return;
+            }
+
+            // Update ALL assignments to be active
+            const { data, error } = await supabaseClient
+                .from('cafe_item_modifier_groups')
+                .update({ is_active: true })
+                .eq('item_id', acaiItem.id)
+                .select();
+
+            if (error) {
+                addStatus(`Error updating: ${error.message}`, 'error');
+                return;
+            }
+
+            addStatus(`✅ Updated ${data.length} assignments to active!`, 'success');
+            
+            // Also update any that might exist for all items
+            const { data: allUpdated, error: allError } = await supabaseClient
+                .from('cafe_item_modifier_groups')
+                .update({ is_active: true })
+                .is('is_active', false)
+                .select();
+
+            if (!allError && allUpdated && allUpdated.length > 0) {
+                addStatus(`✅ Also activated ${allUpdated.length} other inactive assignments`, 'success');
+            }
+        }
+
+        async function verifyFix() {
+            output.innerHTML = '';
+            addStatus('Verifying fix...');
+
+            // Test the API
+            const response = await fetch('/.netlify/functions/cafe-catalog?location=Birmingham');
+            const catalogData = await response.json();
+            
+            const acaiItem = catalogData.all_items?.find(item => 
+                item.name.toLowerCase().includes('acai')
+            );
+
+            if (!acaiItem) {
+                addStatus('Acai Bowl not found in API response!', 'error');
+                return;
+            }
+
+            const groupCount = Object.keys(acaiItem.modifier_groups || {}).length;
+            const groupNames = Object.keys(acaiItem.modifier_groups || {});
+
+            addStatus(`API Response for ${acaiItem.name}:`, 'info');
+            addStatus(`Modifier Groups: ${groupCount}`, groupCount === 3 ? 'success' : 'error');
+            addStatus(`Groups: ${groupNames.join(', ')}`);
+
+            if (groupCount === 3 && 
+                groupNames.includes('Add-On Bowl Topper') &&
+                groupNames.includes('Bowl Base Add-Ins') &&
+                groupNames.includes('Superfood Add-In')) {
+                addStatus('<br><strong>✅ SUCCESS! Modifiers are now properly filtered!</strong>', 'success');
+            } else {
+                addStatus('<br><strong>❌ Still showing too many groups. Expected 3, got ' + groupCount + '</strong>', 'error');
+                
+                // Show what we got
+                addStatus('<br>Full modifier groups data:', 'info');
+                addStatus(`<pre>${JSON.stringify(acaiItem.modifier_groups, null, 2)}</pre>`);
+            }
+        }
+    </script>
+</body>
+</html>

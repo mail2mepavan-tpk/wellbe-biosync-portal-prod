@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Archive Payment View</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .mode-section {
+            border: 2px solid #007bff;
+            margin: 10px 0;
+            padding: 15px;
+            border-radius: 4px;
+        }
+        .weekly { border-color: #28a745; }
+        .daily { border-color: #dc3545; }
+        .monthly { border-color: #ffc107; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+    </style>
+</head>
+<body>
+    <h1>Debug Archive Payment View - July 24, 2025</h1>
+    
+    <div class="section">
+        <h2>Compare View Modes</h2>
+        <button onclick="debugAllViews()">Debug All View Modes</button>
+        <button onclick="checkDataStructure()">Check Data Structure</button>
+    </div>
+    
+    <div id="results" class="section">
+        <p>Click a button to debug...</p>
+    </div>
+
+    <script>
+        function getDateRange(viewMode, selectedDate) {
+            const dates = [];
+            
+            if (viewMode === 'daily') {
+                dates.push(selectedDate);
+            } else if (viewMode === 'weekly') {
+                const date = new Date(selectedDate + 'T00:00:00');
+                const dayOfWeek = date.getDay();
+                const startOfWeek = new Date(date);
+                startOfWeek.setDate(date.getDate() - dayOfWeek);
+                
+                for (let i = 0; i < 7; i++) {
+                    const weekDate = new Date(startOfWeek);
+                    weekDate.setDate(startOfWeek.getDate() + i);
+                    dates.push(weekDate.toISOString().split('T')[0]);
+                }
+            } else if (viewMode === 'monthly') {
+                const date = new Date(selectedDate + 'T00:00:00');
+                const year = date.getFullYear();
+                const month = date.getMonth();
+                const daysInMonth = new Date(year, month + 1, 0).getDate();
+                
+                for (let day = 1; day <= daysInMonth; day++) {
+                    const monthDate = new Date(year, month, day);
+                    dates.push(monthDate.toISOString().split('T')[0]);
+                }
+            }
+            
+            return dates;
+        }
+        
+        function debugAllViews() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>Debugging All View Modes for July 24, 2025</h2>';
+            
+            const modes = ['daily', 'weekly', 'monthly'];
+            const targetDate = '2025-07-24';
+            
+            modes.forEach(mode => {
+                const dates = getDateRange(mode, targetDate);
+                results.innerHTML += `<div class="mode-section ${mode}">
+                    <h3>${mode.toUpperCase()} View</h3>
+                    <p>Date range: ${dates.join(', ')}</p>
+                `;
+                
+                // Simulate loading data
+                let allData = [];
+                let paymentStats = {};
+                let totalRevenue = 0;
+                let totalTips = 0;
+                
+                dates.forEach(dateKey => {
+                    const accountingArchiveKey = `accounting_archive_${dateKey}`;
+                    const data = localStorage.getItem(accountingArchiveKey);
+                    
+                    if (data) {
+                        try {
+                            const parsed = JSON.parse(data);
+                            if (parsed.checkins) {
+                                parsed.checkins.forEach(patient => {
+                                    // Add to all data
+                                    allData.push({
+                                        date: dateKey,
+                                        name: patient.name || patient.patient_name,
+                                        service_amounts: patient.service_amounts || {},
+                                        service_tips: patient.service_tips || {},
+                                        service_payments: patient.service_payments || {}
+                                    });
+                                    
+                                    // Calculate payment stats
+                                    if (patient.service_payments && patient.service_amounts) {
+                                        Object.entries(patient.service_payments).forEach(([service, paymentMethod]) => {
+                                            const amount = parseFloat(patient.service_amounts[service]) || 0;
+                                            const tip = patient.service_tips && patient.service_tips[service] ? parseFloat(patient.service_tips[service]) : 0;
+                                            const total = amount + tip;
+                                            
+                                            if (!paymentStats[paymentMethod]) {
+                                                paymentStats[paymentMethod] = 0;
+                                            }
+                                            paymentStats[paymentMethod] += total;
+                                            
+                                            totalRevenue += amount;
+                                            totalTips += tip;
+                                        });
+                                    }
+                                });
+                            }
+                        } catch (e) {
+                            console.error(`Error parsing ${dateKey}:`, e);
+                        }
+                    }
+                });
+                
+                // Display results
+                results.innerHTML += `
+                    <p>Found ${allData.length} patients</p>
+                    <p>Total Revenue: $${totalRevenue.toFixed(2)} | Total Tips: $${totalTips.toFixed(2)}</p>
+                    <h4>Payment Methods:</h4>
+                    <table>
+                        <tr>
+                            <th>Method</th>
+                            <th>Amount</th>
+                        </tr>
+                        ${Object.entries(paymentStats).map(([method, amount]) => `
+                            <tr>
+                                <td>${method}</td>
+                                <td>$${amount.toFixed(2)}</td>
+                            </tr>
+                        `).join('')}
+                    </table>
+                    <details>
+                        <summary>View Patient Data</summary>
+                        <pre>${JSON.stringify(allData.slice(0, 3), null, 2)}...</pre>
+                    </details>
+                </div>`;
+            });
+        }
+        
+        function checkDataStructure() {
+            const results = document.getElementById('results');
+            results.innerHTML = '<h2>Checking Data Structure</h2>';
+            
+            // Check July 24 data specifically
+            const key = 'accounting_archive_2025-07-24';
+            const data = localStorage.getItem(key);
+            
+            if (data) {
+                const parsed = JSON.parse(data);
+                results.innerHTML += `
+                    <h3>July 24, 2025 Data</h3>
+                    <p>Location: ${parsed.location_name || 'Unknown'}</p>
+                    <p>Total Checkins: ${parsed.checkins ? parsed.checkins.length : 0}</p>
+                `;
+                
+                if (parsed.checkins && parsed.checkins.length > 0) {
+                    // Show first few patients
+                    results.innerHTML += '<h4>Sample Patients:</h4>';
+                    parsed.checkins.slice(0, 5).forEach(patient => {
+                        results.innerHTML += `
+                            <div style="border: 1px solid #ddd; padding: 10px; margin: 5px 0;">
+                                <strong>${patient.name || patient.patient_name}</strong><br>
+                                service_amounts: ${JSON.stringify(patient.service_amounts)}<br>
+                                service_tips: ${JSON.stringify(patient.service_tips)}<br>
+                                service_payments: ${JSON.stringify(patient.service_payments)}<br>
+                            </div>
+                        `;
+                    });
+                }
+            } else {
+                results.innerHTML += '<p>No data found for July 24, 2025</p>';
+            }
+        }
+    </script>
+</body>
+</html>

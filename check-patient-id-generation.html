@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Patient ID Generation</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 6px;
+        }
+        .result {
+            margin: 10px 0;
+            padding: 10px;
+            background: white;
+            border-radius: 4px;
+        }
+        .success {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .error {
+            color: #dc3545;
+            font-weight: bold;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Check Patient ID Generation</h1>
+        <p>Testing how patient_id (BW-2025-XXXXX) is generated in master_patients table</p>
+        
+        <div class="test-section">
+            <h3>Test 1: Create Patient Without patient_id</h3>
+            <button onclick="testCreateWithoutID()">Create Test Patient</button>
+            <div id="test1Result"></div>
+        </div>
+
+        <div class="test-section">
+            <h3>Test 2: Check Recent Patients</h3>
+            <button onclick="checkRecentPatients()">Check Recent Patients</button>
+            <div id="test2Result"></div>
+        </div>
+
+        <div class="test-section">
+            <h3>Test 3: Fix TT Handler</h3>
+            <p>The TT intake handler needs to:</p>
+            <ol>
+                <li>Set patient_type = 'active' (not 'prospective')</li>
+                <li>Ensure patient_id is generated (if using trigger)</li>
+                <li>Link properly by email</li>
+            </ol>
+            <button onclick="showFixNeeded()">Show Required Fix</button>
+            <div id="test3Result"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        async function testCreateWithoutID() {
+            const resultDiv = document.getElementById('test1Result');
+            resultDiv.innerHTML = '<p>Testing...</p>';
+            
+            const testEmail = `test-id-gen-${Date.now()}@test.com`;
+            
+            try {
+                // Try creating without patient_id
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .insert({
+                        first_name: 'Test',
+                        last_name: 'IDGeneration',
+                        email: testEmail,
+                        phone: '555-0000',
+                        patient_type: 'active'
+                        // NOT including patient_id to see if it auto-generates
+                    })
+                    .select()
+                    .single();
+                
+                if (error) throw error;
+                
+                resultDiv.innerHTML = `
+                    <div class="result">
+                        <p class="success">✓ Patient created successfully!</p>
+                        <p><strong>patient_id:</strong> ${data.patient_id || '<span class="error">NOT GENERATED</span>'}</p>
+                        <p><strong>patient_type:</strong> ${data.patient_type}</p>
+                        <p><strong>email:</strong> ${data.email}</p>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    </div>
+                `;
+                
+                // Clean up test patient
+                await supabase.from('master_patients').delete().eq('id', data.id);
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function checkRecentPatients() {
+            const resultDiv = document.getElementById('test2Result');
+            resultDiv.innerHTML = '<p>Loading...</p>';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .select('patient_id, email, patient_type, tt_enrollment_status, created_at')
+                    .order('created_at', { ascending: false })
+                    .limit(5);
+                
+                if (error) throw error;
+                
+                resultDiv.innerHTML = `
+                    <div class="result">
+                        <h4>Recent Patients:</h4>
+                        ${data.map(p => `
+                            <div style="margin: 10px 0; padding: 10px; background: #f5f5f5;">
+                                <strong>${p.patient_id || '<span class="error">NO ID</span>'}</strong><br>
+                                Email: ${p.email}<br>
+                                Type: ${p.patient_type}<br>
+                                TT: ${p.tt_enrollment_status || 'Not enrolled'}<br>
+                                Created: ${new Date(p.created_at).toLocaleString()}
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        function showFixNeeded() {
+            const resultDiv = document.getElementById('test3Result');
+            resultDiv.innerHTML = `
+                <div class="result">
+                    <h4>Required fixes for tt-intake-handler-secure-fixed.js:</h4>
+                    <pre>
+// When creating new patient (line ~525):
+const { data: newPatient, error: createError } = await supabase
+  .from('master_patients')
+  .insert({
+    first_name: intakeData.first_name,
+    last_name: intakeData.last_name,
+    email: intakeData.email,
+    phone: intakeData.phone,
+    date_of_birth: intakeData.dob,
+    preferred_location: intakeData.preferred_location || 'Birmingham',
+    <span class="success">patient_type: 'active',  // ADD THIS LINE</span>
+    tt_enrollment_status: 'active',
+    tt_current_week: 1,
+    tt_program_id: \`TT-\${new Date().getFullYear()}-\${Date.now().toString().slice(-6)}\`,
+    tt_start_date: new Date().toISOString().split('T')[0]
+  })
+  .select()
+  .single();
+</pre>
+                    <p><strong>Note:</strong> If patient_id is not auto-generating, we may need to:</p>
+                    <ol>
+                        <li>Check if there's a database trigger that generates BW-2025-XXXXX IDs</li>
+                        <li>Or manually generate the ID in the handler</li>
+                    </ol>
+                </div>
+            `;
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Staff Calendar - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 4px;
+        }
+        .section h2 {
+            color: #6B46C1;
+            margin-bottom: 10px;
+        }
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .success {
+            color: #10b981;
+        }
+        .error {
+            color: #ef4444;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #e0e0e0;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: #f5f5f5;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #5a3ab0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Debug Staff Calendar</h1>
+        
+        <div class="section">
+            <h2>Current User Info</h2>
+            <div id="userInfo"></div>
+        </div>
+        
+        <div class="section">
+            <h2>All Staff Members in Database</h2>
+            <div id="allStaff"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Filtered Staff (by location)</h2>
+            <div id="filteredStaff"></div>
+        </div>
+        
+        <div class="section">
+            <h2>Quick Fix Options</h2>
+            <button onclick="updateSilvioLocation()">Update Silvio's Location</button>
+            <button onclick="showAllStaff()">Show All Staff (ignore location)</button>
+        </div>
+        
+        <div id="result"></div>
+    </div>
+    
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        async function loadDebugInfo() {
+            // Get user info
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            document.getElementById('userInfo').innerHTML = `
+                <pre>${JSON.stringify(user, null, 2)}</pre>
+                <p><strong>Location:</strong> ${user.location || 'Birmingham (default)'}</p>
+            `;
+            
+            // Get all staff
+            const { data: allStaff, error: allError } = await supabase
+                .from('staff_members')
+                .select('*')
+                .order('created_at', { ascending: false });
+            
+            if (allError) {
+                document.getElementById('allStaff').innerHTML = `<p class="error">Error: ${allError.message}</p>`;
+            } else {
+                let html = '<table><thead><tr><th>Name</th><th>Location</th><th>Active</th><th>Role</th><th>Created</th></tr></thead><tbody>';
+                allStaff.forEach(staff => {
+                    html += `<tr>
+                        <td>${staff.first_name} ${staff.last_name}</td>
+                        <td><strong>${staff.location || 'NULL'}</strong></td>
+                        <td>${staff.is_active ? 'Yes' : 'No'}</td>
+                        <td>${staff.role || ''}</td>
+                        <td>${new Date(staff.created_at).toLocaleString()}</td>
+                    </tr>`;
+                });
+                html += '</tbody></table>';
+                document.getElementById('allStaff').innerHTML = html;
+            }
+            
+            // Get filtered staff
+            const location = user.location || 'Birmingham';
+            const { data: filteredStaff, error: filteredError } = await supabase
+                .from('staff_members')
+                .select('*')
+                .eq('is_active', true)
+                .eq('location', location)
+                .order('first_name');
+                
+            if (filteredError) {
+                document.getElementById('filteredStaff').innerHTML = `<p class="error">Error: ${filteredError.message}</p>`;
+            } else {
+                document.getElementById('filteredStaff').innerHTML = `
+                    <p>Filtering for location: <strong>${location}</strong></p>
+                    <p>Found ${filteredStaff.length} active staff members</p>
+                    <pre>${JSON.stringify(filteredStaff, null, 2)}</pre>
+                `;
+            }
+        }
+        
+        async function updateSilvioLocation() {
+            const user = JSON.parse(localStorage.getItem('bewell_user') || '{}');
+            const location = user.location || 'Birmingham';
+            
+            // Find Silvio
+            const { data: silvio, error: findError } = await supabase
+                .from('staff_members')
+                .select('*')
+                .ilike('first_name', '%silvio%')
+                .single();
+                
+            if (findError || !silvio) {
+                document.getElementById('result').innerHTML = '<p class="error">Could not find Silvio in database</p>';
+                return;
+            }
+            
+            // Update location
+            const { error: updateError } = await supabase
+                .from('staff_members')
+                .update({ location: location })
+                .eq('id', silvio.id);
+                
+            if (updateError) {
+                document.getElementById('result').innerHTML = `<p class="error">Error updating: ${updateError.message}</p>`;
+            } else {
+                document.getElementById('result').innerHTML = `<p class="success">Updated Silvio's location to ${location}. Reload the calendar to see the change.</p>`;
+                loadDebugInfo();
+            }
+        }
+        
+        function showAllStaff() {
+            alert('To show all staff regardless of location, you would need to modify the calendar code to remove the location filter. For now, make sure staff members have the correct location set.');
+        }
+        
+        // Load on page load
+        window.onload = loadDebugInfo;
+    </script>
+</body>
+</html>

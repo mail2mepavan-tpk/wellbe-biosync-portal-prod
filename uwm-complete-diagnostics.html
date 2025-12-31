@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UWM Complete Diagnostics</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .diagnostic {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .step-number {
+            display: inline-block;
+            width: 30px;
+            height: 30px;
+            background: #6B46C1;
+            color: white;
+            text-align: center;
+            line-height: 30px;
+            border-radius: 50%;
+            margin-right: 10px;
+        }
+        button {
+            background: #6B46C1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #5936A1; }
+        .success { color: #22c55e; font-weight: bold; }
+        .error { color: #ef4444; font-weight: bold; }
+        .warning { color: #f59e0b; font-weight: bold; }
+        .info { color: #3b82f6; }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+        .status-ok { background: #22c55e; }
+        .status-error { background: #ef4444; }
+        .status-pending { background: #f59e0b; }
+    </style>
+</head>
+<body>
+    <h1>🔍 UWM Complete Diagnostics</h1>
+    
+    <div class="diagnostic">
+        <h2><span class="step-number">1</span>Check Database Data</h2>
+        <p>Verify your check-in exists in the database</p>
+        <button onclick="checkDatabase()">Check Database</button>
+        <button onclick="checkSpecificPhone()">Search Your Phone (248-722-2005)</button>
+        <div id="dbResults"></div>
+    </div>
+    
+    <div class="diagnostic">
+        <h2><span class="step-number">2</span>Test Netlify Functions</h2>
+        <p>Verify the functions are deployed and working</p>
+        <button onclick="testCreateFunction()">Test checkin-create</button>
+        <button onclick="testListFunction()">Test checkin-list</button>
+        <div id="functionResults"></div>
+    </div>
+    
+    <div class="diagnostic">
+        <h2><span class="step-number">3</span>Check Local Storage & Queue</h2>
+        <p>See if data is stuck locally</p>
+        <button onclick="checkLocalData()">Check Local Storage</button>
+        <button onclick="checkOfflineQueue()">Check Offline Queue</button>
+        <button onclick="forceFlushQueue()">Force Flush Queue</button>
+        <div id="localResults"></div>
+    </div>
+    
+    <div class="diagnostic">
+        <h2><span class="step-number">4</span>Dashboard Configuration</h2>
+        <p>Verify dashboard is configured correctly</p>
+        <button onclick="checkDashboardConfig()">Check Dashboard Config</button>
+        <button onclick="simulatePoll()">Simulate Dashboard Poll</button>
+        <div id="dashboardResults"></div>
+    </div>
+    
+    <div class="diagnostic">
+        <h2><span class="step-number">5</span>Live Monitor</h2>
+        <p>Watch real-time data flow</p>
+        <button onclick="startMonitor()">Start Live Monitor</button>
+        <button onclick="stopMonitor()">Stop Monitor</button>
+        <div id="monitorResults"></div>
+    </div>
+
+    <script>
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTkzMzcyODQsImV4cCI6MjAzNDkxMzI4NH0.n7SzhpMdPo2JvPL6KW15BY9Y1c-vHVjn217c5zsWlBo';
+        let monitorInterval = null;
+        
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const timestamp = new Date().toLocaleTimeString();
+            const icon = type === 'error' ? '❌' : type === 'success' ? '✅' : type === 'warning' ? '⚠️' : 'ℹ️';
+            element.innerHTML += `<div class="${type}">${icon} [${timestamp}] ${message}</div>`;
+        }
+        
+        async function checkDatabase() {
+            const results = document.getElementById('dbResults');
+            results.innerHTML = '<h3>Checking Database...</h3>';
+            
+            try {
+                const detroitDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+                log('dbResults', `Detroit date: ${detroitDate}`, 'info');
+                
+                const response = await fetch(
+                    `${supabaseUrl}/rest/v1/patient_check_ins?location=eq.UWM&business_date=eq.${detroitDate}&deleted_at=is.null&select=*&order=created_at.desc&limit=10`,
+                    {
+                        headers: {
+                            'apikey': supabaseKey,
+                            'Authorization': `Bearer ${supabaseKey}`
+                        }
+                    }
+                );
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('dbResults', `Found ${data.length} UWM check-ins today`, data.length > 0 ? 'success' : 'warning');
+                    
+                    if (data.length > 0) {
+                        results.innerHTML += '<table style="width: 100%; margin-top: 10px; border-collapse: collapse;">';
+                        results.innerHTML += '<tr style="background: #f0f0f0;"><th>Name</th><th>Phone</th><th>Time</th><th>Status</th><th>Source</th></tr>';
+                        data.forEach(row => {
+                            results.innerHTML += `
+                                <tr style="border-bottom: 1px solid #ddd;">
+                                    <td>${row.patient_name}</td>
+                                    <td>${row.phone || row.patient_phone || 'none'}</td>
+                                    <td>${new Date(row.created_at).toLocaleTimeString()}</td>
+                                    <td>${row.status}</td>
+                                    <td>${row.source || 'unknown'}</td>
+                                </tr>
+                            `;
+                        });
+                        results.innerHTML += '</table>';
+                    } else {
+                        results.innerHTML += '<p class="error">No UWM check-ins found for today!</p>';
+                        results.innerHTML += '<p>This means either:</p>';
+                        results.innerHTML += '<ul><li>Check-ins are not reaching the database</li>';
+                        results.innerHTML += '<li>business_date is not being set correctly</li>';
+                        results.innerHTML += '<li>Data is being filtered out</li></ul>';
+                    }
+                } else {
+                    const error = await response.text();
+                    log('dbResults', `Database error: ${error}`, 'error');
+                }
+            } catch (error) {
+                log('dbResults', `Connection failed: ${error.message}`, 'error');
+            }
+        }
+        
+        async function checkSpecificPhone() {
+            const results = document.getElementById('dbResults');
+            results.innerHTML = '<h3>Searching for 248-722-2005...</h3>';
+            
+            const phone = '2487222005';
+            
+            try {
+                // Search both phone columns
+                const queries = [
+                    fetch(`${supabaseUrl}/rest/v1/patient_check_ins?phone=eq.${phone}&select=*&order=created_at.desc`, {
+                        headers: { 'apikey': supabaseKey, 'Authorization': `Bearer ${supabaseKey}` }
+                    }),
+                    fetch(`${supabaseUrl}/rest/v1/patient_check_ins?patient_phone=eq.${phone}&select=*&order=created_at.desc`, {
+                        headers: { 'apikey': supabaseKey, 'Authorization': `Bearer ${supabaseKey}` }
+                    })
+                ];
+                
+                const responses = await Promise.all(queries);
+                const allData = [];
+                
+                for (const response of responses) {
+                    if (response.ok) {
+                        const data = await response.json();
+                        allData.push(...data);
+                    }
+                }
+                
+                if (allData.length > 0) {
+                    log('dbResults', `Found ${allData.length} check-ins for 248-722-2005`, 'success');
+                    allData.forEach(row => {
+                        results.innerHTML += `
+                            <div style="margin: 10px 0; padding: 10px; background: #e8f5e9; border-radius: 4px;">
+                                <strong>${row.patient_name}</strong> at ${row.location}
+                                <br>Date: ${row.business_date || row.date_in || 'no date'}
+                                <br>Created: ${new Date(row.created_at).toLocaleString()}
+                                <br>Status: ${row.status}
+                                <br>ID: ${row.id}
+                            </div>
+                        `;
+                    });
+                } else {
+                    log('dbResults', 'No check-ins found for 248-722-2005', 'error');
+                    results.innerHTML += '<p>Your check-in did not make it to the database!</p>';
+                }
+            } catch (error) {
+                log('dbResults', `Search failed: ${error.message}`, 'error');
+            }
+        }
+        
+        async function testCreateFunction() {
+            const results = document.getElementById('functionResults');
+            results.innerHTML = '<h3>Testing checkin-create function...</h3>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-create', {
+                    method: 'OPTIONS'
+                });
+                
+                if (response.ok) {
+                    log('functionResults', 'checkin-create CORS test passed', 'success');
+                    
+                    // Try a real create
+                    const testResponse = await fetch('/.netlify/functions/checkin-create', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            patient_name: 'Diagnostic Test ' + Date.now(),
+                            phone: '555000' + Math.floor(Math.random() * 10000),
+                            service_type: 'Test',
+                            location: 'UWM',
+                            source: 'diagnostic'
+                        })
+                    });
+                    
+                    if (testResponse.ok) {
+                        const result = await testResponse.json();
+                        log('functionResults', `Test create successful! ID: ${result.data?.id}`, 'success');
+                    } else {
+                        log('functionResults', `Create failed: ${await testResponse.text()}`, 'error');
+                    }
+                } else if (response.status === 404) {
+                    log('functionResults', 'checkin-create NOT DEPLOYED! (404)', 'error');
+                } else {
+                    log('functionResults', `Unexpected status: ${response.status}`, 'warning');
+                }
+            } catch (error) {
+                log('functionResults', `Network error: ${error.message}`, 'error');
+            }
+        }
+        
+        async function testListFunction() {
+            const results = document.getElementById('functionResults');
+            results.innerHTML += '<h3>Testing checkin-list function...</h3>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-list', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ location: 'UWM' })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('functionResults', `checkin-list returned ${data.rows?.length || 0} rows`, 'success');
+                    
+                    if (data.rows && data.rows.length > 0) {
+                        results.innerHTML += '<pre>' + JSON.stringify(data.rows[0], null, 2) + '</pre>';
+                    }
+                } else if (response.status === 404) {
+                    log('functionResults', 'checkin-list NOT DEPLOYED! (404)', 'error');
+                } else {
+                    const error = await response.text();
+                    log('functionResults', `List error: ${error}`, 'error');
+                }
+            } catch (error) {
+                log('functionResults', `Network error: ${error.message}`, 'error');
+            }
+        }
+        
+        function checkLocalData() {
+            const results = document.getElementById('localResults');
+            results.innerHTML = '<h3>Local Storage Data:</h3>';
+            
+            const allCheckins = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const dashboardLocation = localStorage.getItem('dashboardLocation');
+            const selectedLocation = localStorage.getItem('selectedLocation');
+            
+            log('localResults', `Dashboard Location: ${dashboardLocation}`, dashboardLocation === 'UWM' ? 'success' : 'warning');
+            log('localResults', `Selected Location: ${selectedLocation}`, 'info');
+            log('localResults', `Total check-ins in storage: ${allCheckins.length}`, 'info');
+            
+            const uwmToday = allCheckins.filter(c => 
+                c.location === 'UWM' && 
+                c.dateIn === new Date().toLocaleDateString('en-CA')
+            );
+            
+            log('localResults', `UWM check-ins today in localStorage: ${uwmToday.length}`, uwmToday.length > 0 ? 'success' : 'warning');
+            
+            if (uwmToday.length > 0) {
+                results.innerHTML += '<pre>' + JSON.stringify(uwmToday, null, 2) + '</pre>';
+            }
+        }
+        
+        function checkOfflineQueue() {
+            const results = document.getElementById('localResults');
+            const queue = JSON.parse(localStorage.getItem('kiosk_offline_queue') || '[]');
+            
+            if (queue.length > 0) {
+                log('localResults', `⚠️ ${queue.length} check-ins stuck in offline queue!`, 'error');
+                results.innerHTML += '<pre>' + JSON.stringify(queue, null, 2) + '</pre>';
+            } else {
+                log('localResults', 'Offline queue is empty', 'success');
+            }
+        }
+        
+        async function forceFlushQueue() {
+            if (window.kioskOfflineQueue && typeof window.kioskOfflineQueue.flush === 'function') {
+                log('localResults', 'Forcing queue flush...', 'info');
+                await window.kioskOfflineQueue.flush();
+                log('localResults', 'Queue flush completed', 'success');
+            } else {
+                log('localResults', 'Offline queue not available on this page', 'warning');
+            }
+        }
+        
+        function checkDashboardConfig() {
+            const results = document.getElementById('dashboardResults');
+            results.innerHTML = '<h3>Dashboard Configuration:</h3>';
+            
+            log('dashboardResults', `Current URL: ${window.location.href}`, 'info');
+            log('dashboardResults', `Has ?location=UWM: ${window.location.search.includes('location=UWM') ? 'YES' : 'NO'}`, 
+                window.location.search.includes('location=UWM') ? 'success' : 'error');
+            
+            log('dashboardResults', `window.selectedLocation: ${window.selectedLocation || 'NOT SET'}`, 
+                window.selectedLocation === 'UWM' ? 'success' : 'error');
+            
+            log('dashboardResults', `localStorage.dashboardLocation: ${localStorage.getItem('dashboardLocation') || 'NOT SET'}`,
+                localStorage.getItem('dashboardLocation') === 'UWM' ? 'success' : 'warning');
+        }
+        
+        async function simulatePoll() {
+            const results = document.getElementById('dashboardResults');
+            results.innerHTML += '<h3>Simulating Dashboard Poll:</h3>';
+            
+            try {
+                const response = await fetch('/.netlify/functions/checkin-list', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        location: window.selectedLocation || localStorage.getItem('dashboardLocation') || 'Birmingham'
+                    })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    log('dashboardResults', `Poll returned ${data.rows?.length || 0} check-ins`, 
+                        data.rows?.length > 0 ? 'success' : 'warning');
+                    
+                    if (data.rows && data.rows.length > 0) {
+                        results.innerHTML += '<p>First check-in in response:</p>';
+                        results.innerHTML += '<pre>' + JSON.stringify(data.rows[0], null, 2) + '</pre>';
+                    }
+                } else {
+                    log('dashboardResults', `Poll failed: ${await response.text()}`, 'error');
+                }
+            } catch (error) {
+                log('dashboardResults', `Poll error: ${error.message}`, 'error');
+            }
+        }
+        
+        let pollCount = 0;
+        async function startMonitor() {
+            const results = document.getElementById('monitorResults');
+            results.innerHTML = '<h3>Live Monitoring Active...</h3>';
+            
+            if (monitorInterval) {
+                clearInterval(monitorInterval);
+            }
+            
+            async function poll() {
+                pollCount++;
+                const startTime = Date.now();
+                
+                try {
+                    const response = await fetch('/.netlify/functions/checkin-list', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ location: 'UWM' })
+                    });
+                    
+                    const elapsed = Date.now() - startTime;
+                    
+                    if (response.ok) {
+                        const data = await response.json();
+                        log('monitorResults', 
+                            `Poll #${pollCount}: ${data.rows?.length || 0} rows (${elapsed}ms)`, 
+                            data.rows?.length > 0 ? 'success' : 'info'
+                        );
+                    } else {
+                        log('monitorResults', `Poll #${pollCount} failed: ${response.status}`, 'error');
+                    }
+                } catch (error) {
+                    log('monitorResults', `Poll #${pollCount} error: ${error.message}`, 'error');
+                }
+            }
+            
+            // Initial poll
+            poll();
+            
+            // Poll every 5 seconds
+            monitorInterval = setInterval(poll, 5000);
+        }
+        
+        function stopMonitor() {
+            if (monitorInterval) {
+                clearInterval(monitorInterval);
+                monitorInterval = null;
+                log('monitorResults', 'Monitoring stopped', 'info');
+            }
+        }
+        
+        // Auto-run basic checks on load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkDatabase();
+            checkLocalData();
+        });
+    </script>
+</body>
+</html>

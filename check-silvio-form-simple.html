@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Silvio's Chiropractic Form</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; }
+        .result { background: #f8f9fa; padding: 15px; margin: 10px 0; border-radius: 5px; white-space: pre-wrap; }
+        .error { background: #f8d7da; color: #721c24; }
+        .success { background: #d4edda; color: #155724; }
+        button { background: #007bff; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; margin: 5px; }
+        button:hover { background: #0056b3; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Silvio's Chiropractic Form Investigation</h1>
+        
+        <button onclick="checkFormSubmission()">Check Form Submission</button>
+        <button onclick="checkPatientUploads()">Check File Uploads</button>
+        <button onclick="checkMasterPatient()">Check Master Patient Record</button>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        function showResult(title, data, type = 'info') {
+            const results = document.getElementById('results');
+            const className = type === 'error' ? 'result error' : type === 'success' ? 'result success' : 'result';
+            results.innerHTML += `<div class="${className}"><h3>${title}</h3>${JSON.stringify(data, null, 2)}</div>`;
+        }
+
+        async function checkFormSubmission() {
+            try {
+                showResult("Checking Form Submissions...", "Loading...");
+                
+                // Check patient_forms for today's chiropractic submissions
+                const { data: forms, error: formsError } = await supabase
+                    .from('patient_forms')
+                    .select('*')
+                    .eq('form_type', 'chiropractic-intake')
+                    .gte('created_at', '2025-11-07T00:00:00')
+                    .lte('created_at', '2025-11-07T23:59:59')
+                    .order('created_at', { ascending: false });
+
+                if (formsError) {
+                    showResult("Form Query Error", formsError, 'error');
+                    return;
+                }
+
+                showResult(`Found ${forms?.length || 0} Chiropractic Forms Today`, forms, 'success');
+                
+                // If forms found, check specifically for Silvio
+                if (forms && forms.length > 0) {
+                    const silvioForm = forms.find(f => 
+                        f.form_data?.first_name?.toLowerCase() === 'silvio' || 
+                        f.form_data?.last_name?.toLowerCase() === 'cozzetto'
+                    );
+                    
+                    if (silvioForm) {
+                        showResult("Silvio's Form Found", {
+                            id: silvioForm.id,
+                            created_at: silvioForm.created_at,
+                            form_type: silvioForm.form_type,
+                            uploaded_files: silvioForm.uploaded_files,
+                            has_insurance_data: !!(silvioForm.form_data?.insurance_carrier || silvioForm.form_data?.policy_number),
+                            form_data_keys: Object.keys(silvioForm.form_data || {})
+                        }, 'success');
+                    } else {
+                        showResult("Silvio's Form", "Not found in today's submissions", 'error');
+                    }
+                }
+
+            } catch (error) {
+                showResult("Error", error.message, 'error');
+            }
+        }
+
+        async function checkPatientUploads() {
+            try {
+                showResult("Checking File Uploads...", "Loading...");
+                
+                // Check master_patient_uploads for today
+                const { data: uploads, error: uploadsError } = await supabase
+                    .from('master_patient_uploads')
+                    .select('*')
+                    .gte('created_at', '2025-11-07T00:00:00')
+                    .lte('created_at', '2025-11-07T23:59:59')
+                    .order('created_at', { ascending: false });
+
+                if (uploadsError) {
+                    showResult("Uploads Query Error", uploadsError, 'error');
+                    return;
+                }
+
+                showResult(`Found ${uploads?.length || 0} File Uploads Today`, uploads || [], 'info');
+
+            } catch (error) {
+                showResult("Upload Check Error", error.message, 'error');
+            }
+        }
+
+        async function checkMasterPatient() {
+            try {
+                showResult("Checking Master Patients...", "Loading...");
+                
+                // Check master_patients for Silvio
+                const { data: patients, error: patientsError } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .or('first_name.ilike.%silvio%,last_name.ilike.%cozzetto%,email.ilike.%silvio%')
+                    .order('created_at', { ascending: false });
+
+                if (patientsError) {
+                    showResult("Patient Query Error", patientsError, 'error');
+                    return;
+                }
+
+                showResult(`Found ${patients?.length || 0} Matching Patients`, patients || [], 'info');
+
+            } catch (error) {
+                showResult("Patient Check Error", error.message, 'error');
+            }
+        }
+
+        // Auto-run checks on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            checkFormSubmission();
+        });
+    </script>
+</body>
+</html>

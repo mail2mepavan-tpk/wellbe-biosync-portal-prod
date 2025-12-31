@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnose Notes Issue</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        h2 { color: #555; margin-top: 0; }
+        .database {
+            background: #f0f0f0;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 4px;
+            border-left: 4px solid #007bff;
+        }
+        .found {
+            background: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .not-found {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .note-item {
+            background: #fffacd;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+            border-left: 4px solid #ffd700;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .success { background: #28a745; }
+        .success:hover { background: #218838; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Diagnose Notes Issue</h1>
+    
+    <div class="section">
+        <h2>Timeline Analysis</h2>
+        <ol>
+            <li>Notes were missing from desktop but visible in mobile app</li>
+            <li>Changed desktop to use ecobmlezbqjbmsmhjwgi database and notes appeared</li>
+            <li>Changed mobile app to use same database</li>
+            <li>Now notes are gone from BOTH</li>
+        </ol>
+    </div>
+
+    <div class="section">
+        <h2>1. Checking localStorage</h2>
+        <div id="localStorage-results"></div>
+    </div>
+
+    <div class="section">
+        <h2>2. Checking All Supabase Databases</h2>
+        <div id="supabase-results"></div>
+    </div>
+
+    <div class="section">
+        <h2>3. Analysis & Recovery Options</h2>
+        <div id="analysis-results"></div>
+    </div>
+
+    <script>
+        // Database configurations
+        const databases = {
+            'vkxtmqpghgsrzitmwaon': {
+                name: 'Original/Old Database',
+                url: 'https://vkxtmqpghgsrzitmwaon.supabase.co',
+                key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZreHRtcXBnaGdzcnppdG13YW9uIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MTg5MDIxNzcsImV4cCI6MjAzNDQ3ODE3N30.rqkaLXy0LF-c6pVkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+            },
+            'ecobmlezbqjbmsmhjwgi': {
+                name: 'Notes Database (Current)',
+                url: 'https://ecobmlezbqjbmsmhjwgi.supabase.co',
+                key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVjb2JtbGV6YnFqYm1zbWhqd2dpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjE4NDQyNTAsImV4cCI6MjAzNzQyMDI1MH0.cEBqPURjQXjJqQUZP6tFKTYTRVSPGIBNfLt8WgA8PUw'
+            },
+            'atkfcwdmmwayzyixlpum': {
+                name: 'Tasks/Auth Database',
+                url: 'https://atkfcwdmmwayzyixlpum.supabase.co',
+                key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+            }
+        };
+
+        let allNotesFound = [];
+
+        async function checkLocalStorage() {
+            const results = document.getElementById('localStorage-results');
+            
+            // Check various localStorage keys
+            const keysToCheck = ['stickyNotes', 'bewell_notes', 'notes', 'BeWellMobileDB'];
+            let foundAny = false;
+            
+            for (const key of keysToCheck) {
+                const data = localStorage.getItem(key);
+                if (data) {
+                    foundAny = true;
+                    try {
+                        const parsed = JSON.parse(data);
+                        results.innerHTML += `<div class="found">Found ${Array.isArray(parsed) ? parsed.length : 'data'} in localStorage['${key}']</div>`;
+                        results.innerHTML += `<pre>${JSON.stringify(parsed, null, 2)}</pre>`;
+                    } catch (e) {
+                        results.innerHTML += `<div class="found">Found data in localStorage['${key}'] (not JSON)</div>`;
+                        results.innerHTML += `<pre>${data}</pre>`;
+                    }
+                }
+            }
+            
+            if (!foundAny) {
+                results.innerHTML = '<div class="not-found">No notes found in localStorage</div>';
+            }
+        }
+
+        async function checkSupabase() {
+            const results = document.getElementById('supabase-results');
+            
+            for (const [id, dbConfig] of Object.entries(databases)) {
+                results.innerHTML += `<div class="database"><strong>${dbConfig.name}</strong> (${id})</div>`;
+                
+                try {
+                    const { createClient } = window.supabase;
+                    const supabase = createClient(dbConfig.url, dbConfig.key);
+                    
+                    // Check for notes table
+                    const { data: notes, error: notesError } = await supabase
+                        .from('notes')
+                        .select('*')
+                        .order('created_at', { ascending: false });
+                    
+                    if (notesError) {
+                        if (notesError.message.includes('relation') && notesError.message.includes('does not exist')) {
+                            results.innerHTML += '<div class="not-found">❌ No notes table in this database</div>';
+                        } else {
+                            results.innerHTML += `<div class="warning">⚠️ Error accessing notes: ${notesError.message}</div>`;
+                        }
+                    } else if (notes && notes.length > 0) {
+                        results.innerHTML += `<div class="found">✅ Found ${notes.length} notes!</div>`;
+                        
+                        // Group by user_id
+                        const userGroups = {};
+                        notes.forEach(note => {
+                            const userId = note.user_id || 'no-user-id';
+                            if (!userGroups[userId]) userGroups[userId] = [];
+                            userGroups[userId].push(note);
+                        });
+                        
+                        results.innerHTML += '<div style="margin-left: 20px;">';
+                        for (const [userId, userNotes] of Object.entries(userGroups)) {
+                            results.innerHTML += `<div>User: <strong>${userId}</strong> - ${userNotes.length} notes</div>`;
+                            userNotes.forEach(note => {
+                                results.innerHTML += `<div class="note-item">
+                                    <strong>${note.title || 'No title'}</strong><br>
+                                    ${note.content ? note.content.substring(0, 100) + '...' : 'No content'}<br>
+                                    <small>Created: ${new Date(note.created_at).toLocaleString()}</small>
+                                </div>`;
+                            });
+                        }
+                        results.innerHTML += '</div>';
+                        
+                        // Store for recovery
+                        allNotesFound.push({
+                            database: dbConfig.name,
+                            id: id,
+                            notes: notes
+                        });
+                    } else {
+                        results.innerHTML += '<div class="not-found">No notes found in this database</div>';
+                    }
+                    
+                    // Also check for admin_notes table
+                    const { data: adminNotes, error: adminError } = await supabase
+                        .from('admin_notes')
+                        .select('*')
+                        .order('created_at', { ascending: false });
+                    
+                    if (!adminError && adminNotes && adminNotes.length > 0) {
+                        results.innerHTML += `<div class="found">✅ Also found ${adminNotes.length} in admin_notes table!</div>`;
+                        allNotesFound.push({
+                            database: dbConfig.name,
+                            id: id,
+                            notes: adminNotes,
+                            table: 'admin_notes'
+                        });
+                    }
+                    
+                } catch (error) {
+                    results.innerHTML += `<div class="not-found">Error: ${error.message}</div>`;
+                }
+                
+                results.innerHTML += '<hr>';
+            }
+        }
+
+        async function analyzeResults() {
+            const results = document.getElementById('analysis-results');
+            
+            results.innerHTML = '<h3>What likely happened:</h3>';
+            results.innerHTML += `
+                <div class="warning">
+                    <p><strong>The issue:</strong> The mobile app was using a different notes table configuration than the desktop.</p>
+                    <p>When you changed the mobile app to use the same database (ecobmlezbqjbmsmhjwgi), it started looking for notes with a different user_id structure.</p>
+                </div>
+            `;
+            
+            if (allNotesFound.length > 0) {
+                results.innerHTML += '<h3>Recovery Options:</h3>';
+                results.innerHTML += '<div class="found">Good news! We found your notes. Here are your options:</div>';
+                
+                allNotesFound.forEach((dbNotes, index) => {
+                    results.innerHTML += `
+                        <div style="margin: 10px 0;">
+                            <button onclick="exportNotes(${index})" class="success">
+                                Export ${dbNotes.notes.length} notes from ${dbNotes.database}
+                            </button>
+                        </div>
+                    `;
+                });
+                
+                results.innerHTML += `
+                    <div class="warning" style="margin-top: 20px;">
+                        <h4>To fix the issue:</h4>
+                        <ol>
+                            <li>The desktop notes.html is using USER_ID = 'default-user' (hardcoded on line 580)</li>
+                            <li>The mobile app likely uses the actual logged-in user's ID</li>
+                            <li>This mismatch is why notes appear/disappear</li>
+                        </ol>
+                        <h4>Solution:</h4>
+                        <p>Update the desktop notes.html to use the actual logged-in user's ID instead of 'default-user'</p>
+                    </div>
+                `;
+            }
+        }
+
+        function exportNotes(index) {
+            const dbNotes = allNotesFound[index];
+            const dataStr = JSON.stringify(dbNotes.notes, null, 2);
+            const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+            
+            const exportFileDefaultName = `notes-backup-${dbNotes.id}-${new Date().toISOString().split('T')[0]}.json`;
+            
+            const linkElement = document.createElement('a');
+            linkElement.setAttribute('href', dataUri);
+            linkElement.setAttribute('download', exportFileDefaultName);
+            linkElement.click();
+        }
+
+        // Run all checks
+        async function runDiagnostics() {
+            await checkLocalStorage();
+            await checkSupabase();
+            await analyzeResults();
+        }
+
+        runDiagnostics();
+    </script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug Schedule Data</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: monospace; padding: 20px; }
+        .result { background: #f5f5f5; padding: 10px; margin: 10px 0; border-radius: 5px; }
+        .error { background: #ffebee; color: #c62828; }
+        .success { background: #e8f5e8; color: #2e7d32; }
+        button { padding: 10px 20px; margin: 5px; background: #4CAF50; color: white; border: none; border-radius: 5px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Debug Schedule Data for Silvio Cozzetto</h1>
+    
+    <button onclick="debugScheduleData()">🚀 Debug Silvio's Schedule Data</button>
+    <button onclick="debugBookingSystemLogic()">🔍 Test Booking System Logic</button>
+    
+    <div id="results"></div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+        function addResult(content, type = 'result') {
+            const div = document.createElement('div');
+            div.className = `result ${type}`;
+            div.innerHTML = content;
+            document.getElementById('results').appendChild(div);
+        }
+
+        async function debugScheduleData() {
+            document.getElementById('results').innerHTML = '';
+            addResult('<h2>🔍 Debugging Silvio Schedule Data</h2>');
+
+            try {
+                // Get Silvio's complete record
+                const { data: silvio, error } = await supabase
+                    .from('staff')
+                    .select('*')
+                    .eq('name', 'Silvio Cozzetto')
+                    .single();
+
+                if (error) throw error;
+
+                addResult(`<h3>📋 Silvio's Complete Record:</h3><pre>${JSON.stringify(silvio, null, 2)}</pre>`, 'success');
+
+                // Parse service assignments
+                let assignments = [];
+                if (silvio.service_assignments) {
+                    try {
+                        assignments = typeof silvio.service_assignments === 'string' 
+                            ? JSON.parse(silvio.service_assignments)
+                            : silvio.service_assignments;
+                    } catch (e) {
+                        addResult(`❌ Error parsing service_assignments: ${e.message}`, 'error');
+                        return;
+                    }
+                }
+
+                addResult(`<h3>🎯 Parsed Service Assignments:</h3><pre>${JSON.stringify(assignments, null, 2)}</pre>`, 'success');
+
+                // Check for Chiropractic service
+                const chiroService = assignments.find(a => a.service_id === 'ae2776d2-23eb-4479-a10b-d708b1b6d9c1');
+                if (chiroService) {
+                    addResult(`<h3>🏥 Chiropractic Service Assignment:</h3><pre>${JSON.stringify(chiroService, null, 2)}</pre>`, 'success');
+
+                    // Check UWM location
+                    const uwmLocation = chiroService.locations?.find(l => l.location === 'UWM');
+                    if (uwmLocation) {
+                        addResult(`<h3>🏢 UWM Location Data:</h3><pre>${JSON.stringify(uwmLocation, null, 2)}</pre>`, 'success');
+
+                        // Check Tuesday schedule specifically
+                        if (uwmLocation.daily_schedule?.tuesday) {
+                            addResult(`<h3>📅 UWM Tuesday Schedule:</h3><pre>${JSON.stringify(uwmLocation.daily_schedule.tuesday, null, 2)}</pre>`, 'success');
+                        } else {
+                            addResult(`❌ No Tuesday schedule found in daily_schedule`, 'error');
+                        }
+                    } else {
+                        addResult(`❌ No UWM location found in assignments`, 'error');
+                    }
+                } else {
+                    addResult(`❌ No Chiropractic service assignment found`, 'error');
+                }
+
+            } catch (error) {
+                addResult(`❌ Database Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function debugBookingSystemLogic() {
+            addResult('<h2>🧪 Testing Booking System Logic</h2>');
+
+            // Simulate booking system logic
+            const bookingData = {
+                service: { id: 'ae2776d2-23eb-4479-a10b-d708b1b6d9c1', name: 'Chiropractic' },
+                location: 'UWM'
+            };
+            const dayOfWeek = 'tuesday';
+
+            try {
+                // Get staff data like booking system does
+                const { data: staff, error } = await supabase
+                    .from('staff')
+                    .select('service_assignments')
+                    .not('service_assignments', 'is', null);
+
+                if (error) throw error;
+
+                addResult(`<h3>📊 All Staff with Service Assignments:</h3><pre>${JSON.stringify(staff, null, 2)}</pre>`);
+
+                // Find Silvio
+                const silvioRecord = staff.find(s => s.name === 'Silvio Cozzetto');
+                if (!silvioRecord) {
+                    // Try alternative approach
+                    const allStaff = await supabase.from('staff').select('*');
+                    addResult(`<h3>🔍 All Staff Records:</h3><pre>${JSON.stringify(allStaff.data, null, 2)}</pre>`);
+                    return;
+                }
+
+                // Parse assignments
+                let assignments = silvioRecord.service_assignments;
+                if (typeof assignments === 'string') {
+                    assignments = JSON.parse(assignments);
+                }
+
+                // Find service assignment
+                const serviceAssignment = assignments.find(a => a.service_id === bookingData.service.id);
+                if (!serviceAssignment) {
+                    addResult(`❌ No service assignment found for ${bookingData.service.id}`, 'error');
+                    return;
+                }
+
+                // Find location assignment
+                const locationAssignment = serviceAssignment.locations.find(loc => 
+                    loc.location && loc.location.toLowerCase() === bookingData.location.toLowerCase()
+                );
+
+                if (!locationAssignment) {
+                    addResult(`❌ No location assignment found for ${bookingData.location}`, 'error');
+                    return;
+                }
+
+                addResult(`<h3>🎯 Found Location Assignment:</h3><pre>${JSON.stringify(locationAssignment, null, 2)}</pre>`, 'success');
+
+                // Test schedule reading logic
+                let schedule = null;
+                
+                // Check daily schedule first (new format)
+                if (locationAssignment.daily_schedule && locationAssignment.daily_schedule[dayOfWeek]) {
+                    const daySchedule = locationAssignment.daily_schedule[dayOfWeek];
+                    if (!daySchedule.is_off) {
+                        schedule = {
+                            start: daySchedule.start_time,
+                            end: daySchedule.end_time
+                        };
+                        addResult(`✅ Found daily schedule for ${dayOfWeek}: ${JSON.stringify(schedule)}`, 'success');
+                    } else {
+                        addResult(`⚠️ Provider is marked as OFF on ${dayOfWeek}`, 'error');
+                    }
+                }
+                // Fallback to basic start/end time
+                else if (locationAssignment.start_time && locationAssignment.end_time) {
+                    schedule = {
+                        start: locationAssignment.start_time,
+                        end: locationAssignment.end_time
+                    };
+                    addResult(`📋 Using fallback schedule: ${JSON.stringify(schedule)}`, 'success');
+                } else {
+                    addResult(`❌ No schedule found - would use default 08:00-20:00`, 'error');
+                }
+
+                if (schedule) {
+                    addResult(`<h3>🎯 Final Schedule Result:</h3><pre>Start: ${schedule.start}\nEnd: ${schedule.end}</pre>`, 'success');
+                }
+
+            } catch (error) {
+                addResult(`❌ Error in booking system logic test: ${error.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

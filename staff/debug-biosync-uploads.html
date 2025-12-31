@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug BioSync Uploads</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .section {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #e9ecef;
+            font-weight: bold;
+        }
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-danger { background: #dc3545; color: white; }
+        .code {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            overflow-x: auto;
+            white-space: pre;
+        }
+        .status-ok { color: #28a745; }
+        .status-error { color: #dc3545; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Debug BioSync Uploads</h1>
+        
+        <div class="section">
+            <h2>1. Check Table Structure</h2>
+            <button class="btn btn-primary" onclick="checkTableStructure()">Check Table</button>
+            <div id="table-structure" class="code"></div>
+        </div>
+        
+        <div class="section">
+            <h2>2. Recent Uploads</h2>
+            <button class="btn btn-primary" onclick="checkRecentUploads()">Load Recent Uploads</button>
+            <div id="recent-uploads"></div>
+        </div>
+        
+        <div class="section">
+            <h2>3. Test Upload</h2>
+            <select id="test-report-select">
+                <option value="">Select a report to test upload</option>
+            </select>
+            <input type="file" id="test-file" accept=".pdf,.jpg,.png">
+            <button class="btn btn-success" onclick="testUpload()">Test Upload (Original)</button>
+            <button class="btn btn-primary" onclick="testUploadV2()">Test Upload (V2)</button>
+            <button class="btn btn-primary" onclick="testSimpleUpload()">Test Debug</button>
+            <div id="upload-result" class="code"></div>
+        </div>
+        
+        <div class="section">
+            <h2>4. Storage Bucket Check</h2>
+            <button class="btn btn-primary" onclick="checkStorageBucket()">Check Storage</button>
+            <div id="storage-check" class="code"></div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+        
+        // Load reports for dropdown
+        async function loadReports() {
+            const { data: reports } = await supabase
+                .from('biosync_reports')
+                .select('id, patient_name, created_at')
+                .order('created_at', { ascending: false })
+                .limit(10);
+            
+            const select = document.getElementById('test-report-select');
+            reports?.forEach(report => {
+                const option = document.createElement('option');
+                option.value = report.id;
+                option.textContent = `${report.patient_name || 'Unknown'} - ${new Date(report.created_at).toLocaleDateString()}`;
+                select.appendChild(option);
+            });
+        }
+        
+        async function checkTableStructure() {
+            const result = document.getElementById('table-structure');
+            result.textContent = 'Checking table structure...';
+            
+            try {
+                // Try to query the table
+                const { data, error } = await supabase
+                    .from('biosync_uploaded_files')
+                    .select('*')
+                    .limit(1);
+                
+                if (error) {
+                    result.innerHTML = `<span class="status-error">Table Error: ${error.message}</span>`;
+                    if (error.message.includes('relation') && error.message.includes('does not exist')) {
+                        result.innerHTML += '\n\n<strong>Table does not exist!</strong>\nRun the SQL script: /sql/fix-biosync-uploads-table.sql';
+                    }
+                } else {
+                    result.innerHTML = '<span class="status-ok">✓ Table exists</span>\n';
+                    if (data && data.length > 0) {
+                        const columns = Object.keys(data[0]);
+                        result.innerHTML += '\nColumns found:\n' + columns.map(col => `  - ${col}`).join('\n');
+                    } else {
+                        result.innerHTML += '\nNo data to show column structure. Table is empty.';
+                    }
+                }
+            } catch (e) {
+                result.innerHTML = `<span class="status-error">Error: ${e.message}</span>`;
+            }
+        }
+        
+        async function checkRecentUploads() {
+            const container = document.getElementById('recent-uploads');
+            container.innerHTML = 'Loading...';
+            
+            try {
+                const { data, error } = await supabase
+                    .from('biosync_uploaded_files')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) throw error;
+                
+                if (!data || data.length === 0) {
+                    container.innerHTML = '<p>No uploads found in the database.</p>';
+                    return;
+                }
+                
+                let html = '<table><tr><th>ID</th><th>Report ID</th><th>File Name</th><th>Type</th><th>Size</th><th>Created</th><th>URL</th></tr>';
+                data.forEach(file => {
+                    const url = file.file_url || file.metadata?.public_url || 'No URL';
+                    html += `<tr>
+                        <td>${file.id.substring(0, 8)}...</td>
+                        <td>${file.report_id.substring(0, 8)}...</td>
+                        <td>${file.file_name}</td>
+                        <td>${file.file_type}</td>
+                        <td>${file.file_size ? (file.file_size / 1024).toFixed(1) + ' KB' : 'N/A'}</td>
+                        <td>${new Date(file.created_at).toLocaleString()}</td>
+                        <td>${url !== 'No URL' ? `<a href="${url}" target="_blank" rel="noopener noreferrer">View</a>` : 'No URL'}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+                container.innerHTML = html;
+                
+            } catch (e) {
+                container.innerHTML = `<span class="status-error">Error: ${e.message}</span>`;
+            }
+        }
+        
+        async function testUpload() {
+            const reportId = document.getElementById('test-report-select').value;
+            const fileInput = document.getElementById('test-file');
+            const file = fileInput.files[0];
+            const result = document.getElementById('upload-result');
+            
+            if (!reportId) {
+                result.innerHTML = '<span class="status-error">Please select a report</span>';
+                return;
+            }
+            
+            if (!file) {
+                result.innerHTML = '<span class="status-error">Please select a file</span>';
+                return;
+            }
+            
+            result.textContent = 'Uploading...';
+            
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('report_id', reportId);
+                formData.append('file_type', 'test');
+                formData.append('uploadedBy', 'Debug Tool');
+                
+                const response = await fetch('/.netlify/functions/biosync-upload-file', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const responseText = await response.text();
+                let responseData;
+                try {
+                    responseData = JSON.parse(responseText);
+                } catch (e) {
+                    responseData = { error: 'Invalid JSON response', raw: responseText };
+                }
+                
+                if (response.ok && responseData.success) {
+                    result.innerHTML = `<span class="status-ok">✓ Upload successful!</span>\n\n${JSON.stringify(responseData, null, 2)}`;
+                    
+                    // Refresh recent uploads
+                    checkRecentUploads();
+                } else {
+                    result.innerHTML = `<span class="status-error">✗ Upload failed</span>\n\nStatus: ${response.status}\n\n${JSON.stringify(responseData, null, 2)}`;
+                }
+                
+            } catch (e) {
+                result.innerHTML = `<span class="status-error">Error: ${e.message}</span>`;
+            }
+        }
+        
+        async function checkStorageBucket() {
+            const result = document.getElementById('storage-check');
+            result.textContent = 'Checking storage bucket...';
+            
+            try {
+                // Try to list files in the bucket
+                const { data, error } = await supabase
+                    .storage
+                    .from('biosync-files')
+                    .list('', { limit: 5 });
+                
+                if (error) {
+                    result.innerHTML = `<span class="status-error">Storage Error: ${error.message}</span>`;
+                    if (error.message.includes('not found')) {
+                        result.innerHTML += '\n\n<strong>Bucket does not exist!</strong>\nRun the SQL script to create it.';
+                    }
+                } else {
+                    result.innerHTML = '<span class="status-ok">✓ Storage bucket exists</span>\n';
+                    if (data && data.length > 0) {
+                        result.innerHTML += '\nRecent files:\n' + data.map(f => `  - ${f.name}`).join('\n');
+                    } else {
+                        result.innerHTML += '\nBucket is empty.';
+                    }
+                }
+            } catch (e) {
+                result.innerHTML = `<span class="status-error">Error: ${e.message}</span>`;
+            }
+        }
+        
+        async function testUploadV2() {
+            const reportId = document.getElementById('test-report-select').value;
+            const fileInput = document.getElementById('test-file');
+            const file = fileInput.files[0];
+            const result = document.getElementById('upload-result');
+            
+            if (!reportId) {
+                result.innerHTML = '<span class="status-error">Please select a report</span>';
+                return;
+            }
+            
+            if (!file) {
+                result.innerHTML = '<span class="status-error">Please select a file</span>';
+                return;
+            }
+            
+            result.textContent = 'Uploading with V2 handler...';
+            
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('report_id', reportId);
+                formData.append('file_type', 'test');
+                formData.append('uploadedBy', 'Debug Tool V2');
+                
+                const response = await fetch('/.netlify/functions/biosync-upload-file-v2', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const responseText = await response.text();
+                let responseData;
+                try {
+                    responseData = JSON.parse(responseText);
+                } catch (e) {
+                    responseData = { error: 'Invalid JSON response', raw: responseText };
+                }
+                
+                if (response.ok && responseData.success) {
+                    result.innerHTML = `<span class="status-ok">✓ Upload V2 successful!</span>\n\n${JSON.stringify(responseData, null, 2)}`;
+                    
+                    // Refresh recent uploads
+                    checkRecentUploads();
+                } else {
+                    result.innerHTML = `<span class="status-error">✗ Upload V2 failed</span>\n\nStatus: ${response.status}\n\n${JSON.stringify(responseData, null, 2)}`;
+                }
+                
+            } catch (e) {
+                result.innerHTML = `<span class="status-error">Error: ${e.message}</span>`;
+            }
+        }
+        
+        async function testSimpleUpload() {
+            const fileInput = document.getElementById('test-file');
+            const file = fileInput.files[0];
+            const result = document.getElementById('upload-result');
+            
+            if (!file) {
+                result.innerHTML = '<span class="status-error">Please select a file</span>';
+                return;
+            }
+            
+            result.textContent = 'Testing simple upload...';
+            
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('test', 'true');
+                
+                const response = await fetch('/.netlify/functions/biosync-upload-test', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const responseData = await response.json();
+                
+                result.innerHTML = `<span class="${response.ok ? 'status-ok' : 'status-error'}">Test Upload Result:</span>\n\n${JSON.stringify(responseData, null, 2)}`;
+                
+            } catch (e) {
+                result.innerHTML = `<span class="status-error">Error: ${e.message}</span>`;
+            }
+        }
+        
+        // Initialize
+        window.addEventListener('DOMContentLoaded', () => {
+            loadReports();
+        });
+    </script>
+</body>
+</html>

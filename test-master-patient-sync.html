@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Master Patient Sync</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .result {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f9f9f9;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Master Patient Sync Test</h1>
+
+    <div class="test-section">
+        <h2>1. Submit Test BioSync Intake</h2>
+        <button onclick="submitTestIntake()">Submit Test Intake</button>
+        <div id="intake-result" class="result"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>2. Check Master Patient Database</h2>
+        <button onclick="checkMasterPatient()">Check Master Patient</button>
+        <div id="master-result" class="result"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>3. Backfill Existing Records</h2>
+        <p>Run this SQL in Supabase to sync existing BioSync submissions:</p>
+        <pre>
+insert into master_patients (submission_id, first_name, last_name, email, phone, dob, city, state, zip, preferred_location, created_at)
+select r.submission_id,
+       (r.form_data->>'first_name'),
+       (r.form_data->>'last_name'),
+       lower(r.form_data->>'email'),
+       coalesce(r.form_data->>'phone', r.form_data->>'mobile_phone'),
+       (r.form_data->>'dob'),
+       (r.form_data->>'city'),
+       (r.form_data->>'state'),
+       (r.form_data->>'zip'),
+       (r.form_data->>'preferred_location'),
+       now()
+from biosync_reports r
+left join master_patients m on m.submission_id = r.submission_id
+where m.submission_id is null;
+        </pre>
+    </div>
+
+    <script>
+        let testSubmissionId = null;
+        let testEmail = null;
+
+        async function submitTestIntake() {
+            const resultDiv = document.getElementById('intake-result');
+            resultDiv.innerHTML = 'Submitting test intake...';
+
+            const timestamp = Date.now();
+            testEmail = `test${timestamp}@example.com`;
+            
+            const testData = {
+                first_name: 'Test',
+                last_name: `User${timestamp}`,
+                email: testEmail,
+                mobile_phone: '248-555-1234',
+                dob: '1990-01-01',
+                gender: 'male',
+                city: 'Birmingham',
+                state: 'MI',
+                zip: '48009',
+                preferred_location: 'birmingham',
+                primary_goals: 'Test submission for master patient sync',
+                timeline: 'immediate',
+                services: ['Chiropractic'],
+                medications: 'NONE',
+                supplements: 'NONE',
+                surgeries: 'NONE',
+                final_submit: true
+            };
+
+            try {
+                const response = await fetch('/.netlify/functions/biosync-intake-handler', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(testData)
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    testSubmissionId = result.submission_id;
+                    resultDiv.innerHTML = `
+                        <p class="success">✓ Test intake submitted successfully!</p>
+                        <p>Submission ID: ${testSubmissionId}</p>
+                        <p>Email: ${testEmail}</p>
+                        <p>Report ID: ${result.report_id || 'N/A'}</p>
+                    `;
+                } else {
+                    resultDiv.innerHTML = `
+                        <p class="error">✗ Submission failed</p>
+                        <pre>${JSON.stringify(result, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <p class="error">✗ Error: ${error.message}</p>
+                `;
+            }
+        }
+
+        async function checkMasterPatient() {
+            const resultDiv = document.getElementById('master-result');
+            
+            if (!testSubmissionId) {
+                resultDiv.innerHTML = '<p class="error">Please submit a test intake first!</p>';
+                return;
+            }
+
+            resultDiv.innerHTML = 'Checking master patient database...';
+
+            // Note: In production, you'd check via your API
+            // For now, showing what to look for in Supabase
+            resultDiv.innerHTML = `
+                <p>Check in Supabase with this query:</p>
+                <pre>
+select * from master_patients 
+where submission_id = '${testSubmissionId}'
+or lower(email) = '${testEmail.toLowerCase()}'
+order by created_at desc
+limit 1;
+                </pre>
+                <p>Expected result: Should find a record with the test patient data</p>
+                <p>Check Netlify function logs for: "Master patient upserted successfully: ${testEmail}"</p>
+            `;
+        }
+    </script>
+</body>
+</html>

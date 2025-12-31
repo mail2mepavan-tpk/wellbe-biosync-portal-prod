@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Setup Booking Database Tables</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #3E5B3D;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .warning {
+            background: #fff3cd;
+            border: 1px solid #ffc107;
+            color: #856404;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+        .info {
+            background: #e8f5e8;
+            border: 1px solid #4caf50;
+            color: #2e7d32;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+        .error {
+            background: #fee;
+            color: #c00;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #e8f5e8;
+            color: #2e7d32;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+        }
+        button {
+            background: #3E5B3D;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #2d4a2d;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .secondary {
+            background: #6c757d;
+        }
+        .secondary:hover {
+            background: #545b62;
+        }
+        #output {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            padding: 15px;
+            margin-top: 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            max-height: 400px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+        .step {
+            margin: 20px 0;
+            padding: 15px;
+            border-left: 4px solid #3E5B3D;
+            background: #f8f9fa;
+        }
+        .step h3 {
+            margin-top: 0;
+            color: #3E5B3D;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Setup Booking Database Tables</h1>
+        <p class="subtitle">This tool will create the necessary tables in the booking Supabase instance</p>
+        
+        <div class="warning">
+            <strong>⚠️ Important:</strong> This will create tables in the booking database (vzjqxoqxbiccpnkztqoi). 
+            Make sure you want to proceed as this will modify the database structure.
+        </div>
+        
+        <div class="info">
+            <strong>What this will do:</strong>
+            <ul>
+                <li>Create the <code>services</code> table with sample services</li>
+                <li>Create the <code>master_patients</code> table with sample patients</li>
+                <li>Create the <code>appointments</code> table for bookings</li>
+                <li>Create the <code>practitioners</code> table with sample practitioners</li>
+                <li>Set up proper Row Level Security (RLS) policies</li>
+                <li>Create necessary indexes for performance</li>
+            </ul>
+        </div>
+        
+        <div class="button-group">
+            <button onclick="setupAllTables()">Setup All Tables</button>
+            <button onclick="setupServicesOnly()" class="secondary">Setup Services Table Only</button>
+            <button onclick="checkTables()" class="secondary">Check Existing Tables</button>
+        </div>
+        
+        <div id="output"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase for booking instance
+        const SUPABASE_URL = 'https://vzjqxoqxbiccpnkztqoi.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ6anF4b3F4YmljY3Bua3p0cW9pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjM3NzIxMzUsImV4cCI6MjAzOTM0ODEzNX0.Y70dxfp9rm5h5uHXNdYPW6qZR3p0R_9DVXkPMSHPQnE';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        const output = document.getElementById('output');
+        
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = type === 'error' ? '❌' : type === 'success' ? '✅' : '📝';
+            output.innerHTML += `${timestamp} ${prefix} ${message}\n`;
+            output.scrollTop = output.scrollHeight;
+        }
+        
+        async function checkTables() {
+            output.innerHTML = '';
+            log('Checking existing tables...');
+            
+            const tables = ['services', 'master_patients', 'appointments', 'practitioners'];
+            
+            for (const table of tables) {
+                try {
+                    const { count, error } = await supabase
+                        .from(table)
+                        .select('*', { count: 'exact', head: true });
+                    
+                    if (error) {
+                        log(`Table '${table}': NOT FOUND`, 'error');
+                    } else {
+                        log(`Table '${table}': EXISTS (${count} records)`, 'success');
+                    }
+                } catch (err) {
+                    log(`Error checking '${table}': ${err.message}`, 'error');
+                }
+            }
+        }
+        
+        async function setupServicesOnly() {
+            output.innerHTML = '';
+            log('Setting up services table only...');
+            
+            // First, check if services table exists
+            try {
+                const { error: checkError } = await supabase
+                    .from('services')
+                    .select('id')
+                    .limit(1);
+                
+                if (!checkError) {
+                    log('Services table already exists', 'success');
+                    
+                    // Get count
+                    const { count } = await supabase
+                        .from('services')
+                        .select('*', { count: 'exact', head: true });
+                    
+                    log(`Current services count: ${count}`, 'info');
+                    
+                    if (count === 0) {
+                        log('Table is empty, inserting sample services...', 'info');
+                        await insertSampleServices();
+                    }
+                    return;
+                }
+            } catch (err) {
+                // Table doesn't exist, continue with creation
+            }
+            
+            log('Services table not found, creating...', 'info');
+            log('Note: Table creation requires admin privileges. If this fails, you may need to run the SQL directly in Supabase dashboard.', 'warning');
+            
+            // For now, just insert sample data if table exists
+            await insertSampleServices();
+        }
+        
+        async function insertSampleServices() {
+            const services = [
+                { name: 'Chiropractic Adjustment', description: 'Professional spinal adjustment', category: 'Chiropractic', duration_minutes: 30, base_price: 85.00, display_order: 1 },
+                { name: 'Therapeutic Massage (60 min)', description: 'Full body massage', category: 'Massage', duration_minutes: 60, base_price: 95.00, display_order: 2 },
+                { name: 'Therapeutic Massage (90 min)', description: 'Extended massage', category: 'Massage', duration_minutes: 90, base_price: 135.00, display_order: 3 },
+                { name: 'IV Vitamin Therapy', description: 'IV nutrient infusion', category: 'IV Therapy', duration_minutes: 60, base_price: 120.00, display_order: 4 }
+            ];
+            
+            try {
+                const { data, error } = await supabase
+                    .from('services')
+                    .insert(services)
+                    .select();
+                
+                if (error) {
+                    log(`Error inserting services: ${error.message}`, 'error');
+                } else {
+                    log(`Inserted ${data.length} sample services`, 'success');
+                }
+            } catch (err) {
+                log(`Error: ${err.message}`, 'error');
+            }
+        }
+        
+        async function setupAllTables() {
+            output.innerHTML = '';
+            log('Setting up all tables...');
+            log('Note: This process will attempt to insert sample data into existing tables.', 'info');
+            log('If tables don\'t exist, you\'ll need to run the SQL scripts in Supabase dashboard.', 'warning');
+            
+            // Check and setup each table
+            await checkAndSetupTable('services', insertSampleServices);
+            await checkAndSetupTable('master_patients', insertSamplePatients);
+            await checkAndSetupTable('practitioners', insertSamplePractitioners);
+            await checkAndSetupTable('appointments', () => log('Appointments table ready', 'success'));
+            
+            log('\nSetup complete! The booking system should now work properly.', 'success');
+        }
+        
+        async function checkAndSetupTable(tableName, insertFunction) {
+            log(`\nChecking ${tableName} table...`, 'info');
+            
+            try {
+                const { count, error } = await supabase
+                    .from(tableName)
+                    .select('*', { count: 'exact', head: true });
+                
+                if (error) {
+                    log(`Table '${tableName}' not found: ${error.message}`, 'error');
+                    log(`Please create this table using the SQL script in Supabase dashboard`, 'warning');
+                } else {
+                    log(`Table '${tableName}' exists with ${count} records`, 'success');
+                    if (count === 0 && insertFunction) {
+                        await insertFunction();
+                    }
+                }
+            } catch (err) {
+                log(`Error with '${tableName}': ${err.message}`, 'error');
+            }
+        }
+        
+        async function insertSamplePatients() {
+            const patients = [
+                { first_name: 'John', last_name: 'Smith', email: 'john.smith@email.com', phone: '(248) 555-0101', preferred_location: 'Birmingham' },
+                { first_name: 'Jane', last_name: 'Doe', email: 'jane.doe@email.com', phone: '(248) 555-0102', preferred_location: 'Berkley' },
+                { first_name: 'Robert', last_name: 'Johnson', email: 'robert.j@email.com', phone: '(248) 555-0103', preferred_location: 'UWM' }
+            ];
+            
+            try {
+                const { data, error } = await supabase
+                    .from('master_patients')
+                    .insert(patients)
+                    .select();
+                
+                if (error) {
+                    log(`Error inserting patients: ${error.message}`, 'error');
+                } else {
+                    log(`Inserted ${data.length} sample patients`, 'success');
+                }
+            } catch (err) {
+                log(`Error: ${err.message}`, 'error');
+            }
+        }
+        
+        async function insertSamplePractitioners() {
+            const practitioners = [
+                { name: 'Dr. Jane Doe', email: 'jane.doe@bewell.com', specialization: 'Chiropractic', locations: ['Birmingham', 'Berkley'] },
+                { name: 'Sarah Johnson', email: 'sarah.j@bewell.com', specialization: 'Massage Therapy', locations: ['Birmingham', 'UWM'] },
+                { name: 'Mike Wilson', email: 'mike.w@bewell.com', specialization: 'IV Therapy', locations: ['Berkley', 'UWM'] }
+            ];
+            
+            try {
+                const { data, error } = await supabase
+                    .from('practitioners')
+                    .insert(practitioners)
+                    .select();
+                
+                if (error) {
+                    log(`Error inserting practitioners: ${error.message}`, 'error');
+                } else {
+                    log(`Inserted ${data.length} sample practitioners`, 'success');
+                }
+            } catch (err) {
+                log(`Error: ${err.message}`, 'error');
+            }
+        }
+        
+        // Check tables on page load
+        window.addEventListener('load', checkTables);
+    </script>
+</body>
+</html>

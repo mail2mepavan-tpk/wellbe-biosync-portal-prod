@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BioSync Job Diagnostics</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        h1 { color: #2563eb; }
+        h2 { color: #475569; margin-top: 30px; }
+        .diagnostic-card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 15px 0;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+        .queued { background-color: #fef3c7; color: #92400e; }
+        .running { background-color: #dbeafe; color: #1e40af; }
+        .done { background-color: #d1fae5; color: #065f46; }
+        .error { background-color: #fee2e2; color: #991b1b; }
+        .no_job { background-color: #e5e7eb; color: #374151; }
+        button {
+            background: #3b82f6;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 16px;
+        }
+        button:hover { background: #2563eb; }
+        button:disabled { 
+            background: #9ca3af; 
+            cursor: not-allowed;
+        }
+        .log {
+            background: #1f2937;
+            color: #10b981;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: 'Monaco', 'Consolas', monospace;
+            font-size: 14px;
+            overflow-x: auto;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .error-log { color: #ef4444; }
+        .success-log { color: #10b981; }
+        .warning-log { color: #f59e0b; }
+        .info-log { color: #3b82f6; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            text-align: left;
+            padding: 12px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        th { 
+            background-color: #f9fafb;
+            font-weight: 600;
+        }
+        .fix-section {
+            background: #fef3c7;
+            border: 2px solid #f59e0b;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        .fix-section h3 { color: #92400e; margin-top: 0; }
+        code {
+            background: #f3f4f6;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Monaco', 'Consolas', monospace;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔬 BioSync Job Diagnostics</h1>
+    
+    <div class="diagnostic-card">
+        <h2>🚦 System Status</h2>
+        <div id="system-status">
+            <p>Checking function endpoints...</p>
+        </div>
+    </div>
+
+    <div class="diagnostic-card">
+        <h2>📋 Stuck Jobs Analysis</h2>
+        <p>Known stuck jobs from test page:</p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Job ID</th>
+                    <th>Created</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>cc7663b1-e90a-4fa3-8481-68d120aa504f</code></td>
+                    <td>2025-09-03 00:44:58 UTC</td>
+                    <td><span class="status-badge queued">QUEUED</span></td>
+                    <td>
+                        <button onclick="checkJob('cc7663b1-e90a-4fa3-8481-68d120aa504f')">Check Status</button>
+                        <button onclick="triggerWorker('cc7663b1-e90a-4fa3-8481-68d120aa504f')">Trigger Worker</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><code>5aaf6aa7-7269-4e5a-8631-dad5e783dd32</code></td>
+                    <td>2025-09-03 00:43:42 UTC</td>
+                    <td><span class="status-badge queued">QUEUED</span></td>
+                    <td>
+                        <button onclick="checkJob('5aaf6aa7-7269-4e5a-8631-dad5e783dd32')">Check Status</button>
+                        <button onclick="triggerWorker('5aaf6aa7-7269-4e5a-8631-dad5e783dd32')">Trigger Worker</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="fix-section">
+        <h3>⚠️ Identified Issue</h3>
+        <p><strong>Problem:</strong> Background functions are not being triggered properly.</p>
+        <p><strong>Root Cause:</strong> Netlify background functions require special handling. The current implementation tries to use standard async patterns, but Netlify needs explicit background function configuration.</p>
+        
+        <h3>🔧 Recommended Fix</h3>
+        <ol>
+            <li><strong>Rename the background function file:</strong><br>
+                The file should end with <code>-background.js</code> suffix for Netlify to recognize it as a background function.</li>
+            <li><strong>Update the netlify.toml configuration:</strong><br>
+                Ensure the function name matches the file name exactly.</li>
+            <li><strong>Use proper background function pattern:</strong><br>
+                Background functions should NOT use <code>context.callbackWaitsForEmptyEventLoop = false</code></li>
+        </ol>
+    </div>
+
+    <div class="diagnostic-card">
+        <h2>🔍 Function Endpoint Tests</h2>
+        <button onclick="testAllEndpoints()">Test All Endpoints</button>
+        <button onclick="checkDeployment()">Check Deployment</button>
+        <div id="endpoint-results" class="log" style="margin-top: 15px; min-height: 200px;">
+            Ready to test endpoints...
+        </div>
+    </div>
+
+    <div class="diagnostic-card">
+        <h2>📊 Job Status Monitor</h2>
+        <div id="job-status">
+            <p>Select a job above to monitor its status.</p>
+        </div>
+    </div>
+
+    <script>
+        let activeJobId = null;
+        let statusInterval = null;
+
+        function log(message, type = 'info') {
+            const resultsDiv = document.getElementById('endpoint-results');
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type + '-log';
+            resultsDiv.innerHTML += `<div class="${className}">[${timestamp}] ${message}</div>`;
+            resultsDiv.scrollTop = resultsDiv.scrollHeight;
+        }
+
+        async function testAllEndpoints() {
+            log('Starting endpoint tests...', 'info');
+            
+            const endpoints = [
+                { name: 'biosync-generate-comprehensive-analysis', desc: 'Main trigger' },
+                { name: 'biosync-generate-comprehensive-analysis-async', desc: 'Async trigger' },
+                { name: 'biosync-ai-run-background', desc: 'Background worker v1' },
+                { name: 'biosync-ai-worker-background', desc: 'Background worker v2' },
+                { name: 'biosync-ai-status', desc: 'Status checker' }
+            ];
+
+            for (const endpoint of endpoints) {
+                try {
+                    log(`Testing ${endpoint.name} (${endpoint.desc})...`, 'info');
+                    const response = await fetch(`/.netlify/functions/${endpoint.name}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({})
+                    });
+                    
+                    if (response.status === 404) {
+                        log(`✗ ${endpoint.name}: NOT DEPLOYED (404)`, 'error');
+                    } else if (response.status >= 500) {
+                        log(`✗ ${endpoint.name}: SERVER ERROR (${response.status})`, 'error');
+                    } else {
+                        log(`✓ ${endpoint.name}: AVAILABLE (${response.status})`, 'success');
+                    }
+                } catch (error) {
+                    log(`✗ ${endpoint.name}: NETWORK ERROR - ${error.message}`, 'error');
+                }
+            }
+            
+            log('Endpoint tests complete.', 'info');
+        }
+
+        async function checkJob(jobId) {
+            try {
+                const response = await fetch('/.netlify/functions/biosync-ai-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ job_id: jobId })
+                });
+                
+                const data = await response.json();
+                displayJobStatus(data);
+                
+                // Start monitoring if job is active
+                if (data.job && (data.job.status === 'queued' || data.job.status === 'running')) {
+                    startStatusMonitoring(jobId);
+                }
+            } catch (error) {
+                log(`Error checking job: ${error.message}`, 'error');
+            }
+        }
+
+        async function triggerWorker(jobId) {
+            log(`Attempting to trigger worker for job ${jobId}...`, 'info');
+            
+            // Try both worker endpoints
+            const workers = [
+                'biosync-ai-worker-background',
+                'biosync-ai-run-background'
+            ];
+            
+            for (const worker of workers) {
+                try {
+                    log(`Trying ${worker}...`, 'info');
+                    const response = await fetch(`/.netlify/functions/${worker}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ job_id: jobId })
+                    });
+                    
+                    if (response.ok) {
+                        log(`✓ Successfully triggered ${worker}!`, 'success');
+                        // Start monitoring
+                        setTimeout(() => checkJob(jobId), 2000);
+                        return;
+                    } else {
+                        log(`✗ ${worker} returned ${response.status}`, 'error');
+                    }
+                } catch (error) {
+                    log(`✗ ${worker} failed: ${error.message}`, 'error');
+                }
+            }
+        }
+
+        function displayJobStatus(data) {
+            const statusDiv = document.getElementById('job-status');
+            
+            if (!data.job) {
+                statusDiv.innerHTML = '<p class="error-log">No job found!</p>';
+                return;
+            }
+            
+            const job = data.job;
+            const report = data.report;
+            
+            statusDiv.innerHTML = `
+                <h3>Job Details</h3>
+                <table>
+                    <tr><td><strong>Job ID:</strong></td><td><code>${job.id}</code></td></tr>
+                    <tr><td><strong>Report ID:</strong></td><td><code>${job.report_id}</code></td></tr>
+                    <tr><td><strong>Status:</strong></td><td><span class="status-badge ${job.status}">${job.status.toUpperCase()}</span></td></tr>
+                    <tr><td><strong>Created:</strong></td><td>${new Date(job.created_at).toLocaleString()}</td></tr>
+                    ${job.started_at ? `<tr><td><strong>Started:</strong></td><td>${new Date(job.started_at).toLocaleString()}</td></tr>` : ''}
+                    ${job.finished_at ? `<tr><td><strong>Finished:</strong></td><td>${new Date(job.finished_at).toLocaleString()}</td></tr>` : ''}
+                    ${job.documents_analyzed !== null ? `<tr><td><strong>Documents:</strong></td><td>${job.documents_analyzed}</td></tr>` : ''}
+                    ${job.error_detail ? `<tr><td><strong>Error:</strong></td><td class="error-log">${job.error_detail}</td></tr>` : ''}
+                </table>
+                
+                ${report ? `
+                    <h3>Report Status</h3>
+                    <table>
+                        <tr><td><strong>Report Status:</strong></td><td>${report.report_status || 'pending'}</td></tr>
+                        <tr><td><strong>Has Analysis:</strong></td><td>${report.clinical_analysis ? 'Yes' : 'No'}</td></tr>
+                        ${report.clinical_analysis_generated_at ? `<tr><td><strong>Generated:</strong></td><td>${new Date(report.clinical_analysis_generated_at).toLocaleString()}</td></tr>` : ''}
+                    </table>
+                ` : ''}
+            `;
+        }
+
+        function startStatusMonitoring(jobId) {
+            activeJobId = jobId;
+            if (statusInterval) clearInterval(statusInterval);
+            
+            log(`Starting status monitoring for job ${jobId}...`, 'info');
+            
+            statusInterval = setInterval(async () => {
+                const response = await fetch('/.netlify/functions/biosync-ai-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ job_id: jobId })
+                });
+                
+                const data = await response.json();
+                displayJobStatus(data);
+                
+                // Stop monitoring if job is complete
+                if (data.job && (data.job.status === 'done' || data.job.status === 'error')) {
+                    log(`Job ${jobId} completed with status: ${data.job.status}`, data.job.status === 'done' ? 'success' : 'error');
+                    clearInterval(statusInterval);
+                }
+            }, 3000);
+        }
+
+        async function checkDeployment() {
+            const statusDiv = document.getElementById('system-status');
+            statusDiv.innerHTML = '<p>Checking deployment configuration...</p>';
+            
+            // Check if functions are accessible
+            const functions = {
+                'biosync-generate-comprehensive-analysis': 'Creates job and calls biosync-ai-run-background',
+                'biosync-generate-comprehensive-analysis-async': 'Creates job and calls biosync-ai-worker-background',
+                'biosync-ai-run-background': 'Background worker (version 1)',
+                'biosync-ai-worker-background': 'Background worker (version 2, configured in netlify.toml)',
+                'biosync-ai-status': 'Checks job status'
+            };
+            
+            let html = '<table><thead><tr><th>Function</th><th>Purpose</th><th>Status</th></tr></thead><tbody>';
+            
+            for (const [func, purpose] of Object.entries(functions)) {
+                try {
+                    const response = await fetch(`/.netlify/functions/${func}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({})
+                    });
+                    
+                    const status = response.status === 404 ? 
+                        '<span class="status-badge error">NOT DEPLOYED</span>' :
+                        `<span class="status-badge ${response.status < 500 ? 'done' : 'error'}">HTTP ${response.status}</span>`;
+                    
+                    html += `<tr><td><code>${func}</code></td><td>${purpose}</td><td>${status}</td></tr>`;
+                } catch (error) {
+                    html += `<tr><td><code>${func}</code></td><td>${purpose}</td><td><span class="status-badge error">NETWORK ERROR</span></td></tr>`;
+                }
+            }
+            
+            html += '</tbody></table>';
+            
+            html += `
+                <div style="margin-top: 20px;">
+                    <h4>Configuration Notes:</h4>
+                    <ul>
+                        <li>✓ <code>netlify.toml</code> has configuration for <code>biosync-ai-worker-background</code></li>
+                        <li>✓ Timeout is set to 26 seconds (good for background processing)</li>
+                        <li>✓ Memory is set to 1024 MB</li>
+                        <li>⚠️ Make sure the function file ends with <code>-background.js</code> for Netlify to recognize it</li>
+                    </ul>
+                </div>
+            `;
+            
+            statusDiv.innerHTML = html;
+        }
+
+        // Run initial check
+        checkDeployment();
+    </script>
+</body>
+</html>

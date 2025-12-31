@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Location Sync - Be Well</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .test-section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .warning { color: orange; }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            background: #A47C5B;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #c59968;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Location Sync Testing Tool</h1>
+    
+    <div class="test-section">
+        <h2>1. Check Current Settings</h2>
+        <button onclick="checkSettings()">Check All Settings</button>
+        <div id="settings-result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>2. Test Check-in Save</h2>
+        <label>Location: 
+            <select id="test-location">
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+            </select>
+        </label>
+        <button onclick="testCheckin()">Create Test Check-in</button>
+        <div id="checkin-result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>3. View Database Check-ins</h2>
+        <button onclick="viewDatabase()">View All Today's Check-ins</button>
+        <div id="database-result"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>4. Test Front Desk Filter</h2>
+        <label>Filter Location: 
+            <select id="filter-location">
+                <option value="Birmingham">Birmingham</option>
+                <option value="Berkley">Berkley</option>
+                <option value="UWM">UWM</option>
+                <option value="all">All Locations</option>
+            </select>
+        </label>
+        <button onclick="testFilter()">Test Filter</button>
+        <div id="filter-result"></div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        function checkSettings() {
+            const result = document.getElementById('settings-result');
+            const settings = {
+                'Kiosk Location': localStorage.getItem('kioskLocation'),
+                'Dashboard Location': localStorage.getItem('dashboardLocation'),
+                'Local Check-ins Count': JSON.parse(localStorage.getItem('allCheckins') || '[]').length,
+                'Current URL': window.location.href,
+                'URL Parameters': window.location.search
+            };
+            
+            result.innerHTML = '<h3>Current Settings:</h3><pre>' + JSON.stringify(settings, null, 2) + '</pre>';
+        }
+        
+        async function testCheckin() {
+            const result = document.getElementById('checkin-result');
+            const location = document.getElementById('test-location').value;
+            
+            try {
+                result.innerHTML = '<p class="warning">Creating test check-in...</p>';
+                
+                const testData = {
+                    id: 'test_' + Date.now(),
+                    name: 'Test Patient ' + new Date().toLocaleTimeString(),
+                    phone: '248-555-0123',
+                    first_visit: 'NO',
+                    reason: 'Chiropractic',
+                    sub_reason: '',
+                    date_in: new Date().toISOString().split('T')[0],
+                    time_in: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+                    source: 'Test Tool',
+                    location: location,
+                    status: 'waiting',
+                    comment: 'Test check-in from diagnostic tool'
+                };
+                
+                // Save to Supabase
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .insert([testData])
+                    .select();
+                
+                if (error) throw error;
+                
+                result.innerHTML = `<p class="success">✅ Check-in saved successfully!</p>
+                                   <pre>${JSON.stringify(data[0], null, 2)}</pre>`;
+                
+            } catch (error) {
+                result.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function viewDatabase() {
+            const result = document.getElementById('database-result');
+            
+            try {
+                result.innerHTML = '<p class="warning">Loading database...</p>';
+                
+                const today = new Date().toISOString().split('T')[0];
+                const { data, error } = await supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today)
+                    .order('time_in', { ascending: false });
+                
+                if (error) throw error;
+                
+                // Group by location
+                const byLocation = {};
+                data.forEach(item => {
+                    const loc = item.location || 'Unknown';
+                    if (!byLocation[loc]) byLocation[loc] = [];
+                    byLocation[loc].push(item);
+                });
+                
+                let html = `<h3>Today's Check-ins (${today}):</h3>`;
+                html += `<p>Total: ${data.length} check-ins</p>`;
+                
+                for (const [location, patients] of Object.entries(byLocation)) {
+                    html += `<h4>${location} (${patients.length} patients):</h4>`;
+                    html += '<ul>';
+                    patients.forEach(p => {
+                        html += `<li>${p.time_in} - ${p.name} - ${p.status} - Source: ${p.source}</li>`;
+                    });
+                    html += '</ul>';
+                }
+                
+                result.innerHTML = html;
+                
+            } catch (error) {
+                result.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+        
+        async function testFilter() {
+            const result = document.getElementById('filter-result');
+            const filterLocation = document.getElementById('filter-location').value;
+            
+            try {
+                result.innerHTML = '<p class="warning">Testing filter...</p>';
+                
+                const today = new Date().toISOString().split('T')[0];
+                let query = supabase
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('date_in', today);
+                
+                if (filterLocation !== 'all') {
+                    query = query.eq('location', filterLocation);
+                }
+                
+                const { data, error } = await query.order('time_in', { ascending: false });
+                
+                if (error) throw error;
+                
+                result.innerHTML = `<h3>Filter Results for ${filterLocation}:</h3>
+                                   <p>Found ${data.length} check-ins</p>
+                                   <ul>`;
+                
+                data.forEach(item => {
+                    result.innerHTML += `<li>${item.time_in} - ${item.name} - Location: ${item.location}</li>`;
+                });
+                
+                result.innerHTML += '</ul>';
+                
+            } catch (error) {
+                result.innerHTML = `<p class="error">❌ Error: ${error.message}</p>`;
+            }
+        }
+        
+        // Auto-check settings on load
+        window.addEventListener('DOMContentLoaded', checkSettings);
+    </script>
+</body>
+</html>

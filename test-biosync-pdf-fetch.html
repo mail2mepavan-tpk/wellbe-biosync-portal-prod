@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test BioSync PDF Fetch</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.8/dist/umd/supabase.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .result {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f5f5f5;
+            border-radius: 5px;
+            white-space: pre-wrap;
+        }
+        .error { background: #fee; color: #c00; }
+        .success { background: #efe; }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <h1>Test BioSync PDF Fetch</h1>
+    
+    <div>
+        <p>Testing Amanda Blaine's report: biosync-1756832827473-bfonbbnxs</p>
+        <button onclick="testFetch()">Test PDF Fetch</button>
+        <button onclick="testAIGeneration()">Test AI Generation V2</button>
+        <button onclick="testSimple()">Test Simple V2</button>
+        <button onclick="testDebug()">Debug PDF Processing</button>
+    </div>
+    
+    <div id="result"></div>
+    
+    <script>
+        const { createClient } = supabase;
+        const supabaseClient = createClient(
+            'https://atkfcwdmmwayzyixlpum.supabase.co',
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+        );
+        
+        function showResult(text, isError = false) {
+            const result = document.getElementById('result');
+            result.className = 'result ' + (isError ? 'error' : 'success');
+            result.textContent = text;
+        }
+        
+        async function testFetch() {
+            showResult('Testing PDF fetch...');
+            
+            try {
+                // First get the report
+                const { data: report, error: reportError } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('id')
+                    .eq('submission_id', 'biosync-1756832827473-bfonbbnxs')
+                    .single();
+                
+                if (reportError) {
+                    showResult('Error fetching report: ' + reportError.message, true);
+                    return;
+                }
+                
+                console.log('Report ID:', report.id);
+                
+                // Get uploaded files
+                const { data: files, error: filesError } = await supabaseClient
+                    .from('biosync_uploaded_files')
+                    .select('*')
+                    .eq('report_id', report.id);
+                
+                if (filesError) {
+                    showResult('Error fetching files: ' + filesError.message, true);
+                    return;
+                }
+                
+                console.log('Files found:', files);
+                
+                if (!files || files.length === 0) {
+                    showResult('No files found for this report', true);
+                    return;
+                }
+                
+                let result = 'Files found:\n\n';
+                
+                for (const file of files) {
+                    result += `File: ${file.file_name}\n`;
+                    result += `URL: ${file.file_url}\n`;
+                    result += `Type: ${file.file_type}\n`;
+                    result += `Size: ${file.file_size} bytes\n\n`;
+                    
+                    // Try to fetch the file
+                    try {
+                        console.log('Fetching:', file.file_url);
+                        const response = await fetch(file.file_url);
+                        result += `Fetch status: ${response.status} ${response.statusText}\n`;
+                        result += `Content-Type: ${response.headers.get('content-type')}\n`;
+                        
+                        if (response.ok) {
+                            const blob = await response.blob();
+                            result += `Downloaded: ${blob.size} bytes\n`;
+                            result += `✅ File is accessible\n`;
+                        } else {
+                            result += `❌ File fetch failed\n`;
+                        }
+                    } catch (fetchError) {
+                        result += `❌ Fetch error: ${fetchError.message}\n`;
+                    }
+                    
+                    result += '\n---\n\n';
+                }
+                
+                showResult(result);
+                
+            } catch (error) {
+                showResult('Error: ' + error.message, true);
+            }
+        }
+        
+        async function testAIGeneration() {
+            showResult('Testing AI Generation V2...');
+            
+            try {
+                // Get report ID first
+                const { data: report } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('id')
+                    .eq('submission_id', 'biosync-1756832827473-bfonbbnxs')
+                    .single();
+                
+                if (!report) {
+                    showResult('Report not found', true);
+                    return;
+                }
+                
+                const response = await fetch('/.netlify/functions/biosync-generate-comprehensive-analysis-v2', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        report_id: report.id,
+                        force: true
+                    })
+                });
+                
+                const text = await response.text();
+                console.log('Response:', text);
+                
+                try {
+                    const data = JSON.parse(text);
+                    if (data.success) {
+                        showResult('AI Generation successful!\n\nDocuments analyzed: ' + (data.documents_analyzed || 0) + '\n\nCheck the report editor to see the results.');
+                    } else {
+                        showResult('AI Generation failed:\n' + JSON.stringify(data, null, 2), true);
+                    }
+                } catch {
+                    showResult('Response (not JSON):\n' + text, true);
+                }
+                
+            } catch (error) {
+                showResult('Error: ' + error.message, true);
+            }
+        }
+        
+        async function testSimple() {
+            showResult('Testing Simple V2 endpoint...');
+            
+            try {
+                // Get report ID first
+                const { data: report } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('id')
+                    .eq('submission_id', 'biosync-1756832827473-bfonbbnxs')
+                    .single();
+                
+                if (!report) {
+                    showResult('Report not found', true);
+                    return;
+                }
+                
+                const response = await fetch('/.netlify/functions/biosync-test-v2-simple', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        report_id: report.id
+                    })
+                });
+                
+                const data = await response.json();
+                
+                showResult('Simple V2 Test Result:\n' + JSON.stringify(data, null, 2), !data.success);
+                
+            } catch (error) {
+                showResult('Error: ' + error.message, true);
+            }
+        }
+        
+        async function testDebug() {
+            showResult('Running PDF debug...');
+            
+            try {
+                // Get report ID first
+                const { data: report } = await supabaseClient
+                    .from('biosync_reports')
+                    .select('id')
+                    .eq('submission_id', 'biosync-1756832827473-bfonbbnxs')
+                    .single();
+                
+                if (!report) {
+                    showResult('Report not found', true);
+                    return;
+                }
+                
+                const response = await fetch('/.netlify/functions/biosync-debug-pdf-v2', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        report_id: report.id
+                    })
+                });
+                
+                const data = await response.json();
+                
+                let result = 'Debug Results:\n\n';
+                result += `Files Found: ${data.filesFound}\n\n`;
+                
+                if (data.debugLog) {
+                    result += 'Debug Log:\n';
+                    data.debugLog.forEach(entry => {
+                        result += `\n[${entry.time}] ${entry.msg}\n`;
+                        if (entry.data) {
+                            result += JSON.stringify(entry.data, null, 2) + '\n';
+                        }
+                    });
+                }
+                
+                showResult(result, !data.success);
+                
+            } catch (error) {
+                showResult('Error: ' + error.message, true);
+            }
+        }
+    </script>
+</body>
+</html>

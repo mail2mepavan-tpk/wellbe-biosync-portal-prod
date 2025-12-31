@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Cleanup with Dependencies</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #A47C5B;
+            margin-bottom: 20px;
+        }
+        .patient-card {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            background: #f8f9fa;
+        }
+        .patient-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        .patient-info {
+            flex: 1;
+        }
+        .patient-name {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #333;
+        }
+        .patient-email {
+            color: #666;
+            margin-top: 5px;
+        }
+        .dependencies {
+            margin-top: 15px;
+            padding: 15px;
+            background: white;
+            border-radius: 6px;
+        }
+        .dependency-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .dependency-item:last-child {
+            border-bottom: none;
+        }
+        .count-badge {
+            background: #e3f2fd;
+            color: #1976d2;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 0.9em;
+        }
+        button {
+            background: #A47C5B;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-left: 5px;
+        }
+        button:hover {
+            background: #8a6648;
+        }
+        .danger {
+            background: #dc3545;
+        }
+        .danger:hover {
+            background: #c82333;
+        }
+        .warning {
+            background: #ffc107;
+            color: black;
+        }
+        .success {
+            background: #28a745;
+        }
+        .info-box {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        .no-data {
+            text-align: center;
+            padding: 40px;
+            color: #999;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Patient Cleanup with Dependencies</h1>
+        
+        <div class="info-box">
+            <strong>Safe Deletion Tool:</strong> This shows all related records that must be deleted before removing a patient.
+            <br>Use "Delete All Dependencies" to safely remove a patient and all their data.
+        </div>
+
+        <div id="content">
+            <div class="loading">Loading patients...</div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Supabase
+        const supabaseUrl = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+        async function loadPatients() {
+            const contentDiv = document.getElementById('content');
+            
+            try {
+                // Get test patients
+                const { data: patients, error } = await supabase
+                    .from('master_patients')
+                    .select('*')
+                    .or('email.ilike.%test%,email.ilike.%demo%,email.ilike.%example.com%,email.ilike.%bewelltest%,email.ilike.%infinitymgtsys%')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+                
+                if (!patients || patients.length === 0) {
+                    contentDiv.innerHTML = '<div class="no-data">No test patients found</div>';
+                    return;
+                }
+                
+                // Load dependencies for each patient
+                const patientCards = await Promise.all(patients.map(async (patient) => {
+                    const deps = await loadDependencies(patient.id);
+                    return createPatientCard(patient, deps);
+                }));
+                
+                contentDiv.innerHTML = patientCards.join('');
+                
+            } catch (error) {
+                contentDiv.innerHTML = `<div class="danger">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function loadDependencies(patientId) {
+            const dependencies = {};
+            
+            // Check each table for related records
+            const tables = [
+                { name: 'biosync_reports', column: 'master_patient_id' },
+                { name: 'tt_intakes', column: 'patient_id' },
+                { name: 'tt_weekly_plans', column: 'patient_id' },
+                { name: 'checkin_patients', column: 'patient_id' },
+                { name: 'patient_notes', column: 'patient_id' }
+            ];
+            
+            for (const table of tables) {
+                try {
+                    const { count } = await supabase
+                        .from(table.name)
+                        .select('*', { count: 'exact', head: true })
+                        .eq(table.column, patientId);
+                    
+                    if (count > 0) {
+                        dependencies[table.name] = count;
+                    }
+                } catch (e) {
+                    // Table might not exist or no access
+                    console.log(`Could not check ${table.name}:`, e.message);
+                }
+            }
+            
+            return dependencies;
+        }
+
+        function createPatientCard(patient, dependencies) {
+            const depCount = Object.values(dependencies).reduce((a, b) => a + b, 0);
+            
+            return `
+                <div class="patient-card">
+                    <div class="patient-header">
+                        <div class="patient-info">
+                            <div class="patient-name">${patient.first_name} ${patient.last_name}</div>
+                            <div class="patient-email">${patient.patient_id} - ${patient.email}</div>
+                        </div>
+                        <div>
+                            ${patient.tt_enrollment_status ? 
+                                `<button class="warning" onclick="clearTTEnrollment('${patient.id}')">Clear TT Only</button>` : ''
+                            }
+                            ${depCount > 0 ?
+                                `<button class="danger" onclick="deleteWithDependencies('${patient.id}')">Delete All Dependencies</button>` :
+                                `<button class="danger" onclick="deletePatient('${patient.id}')">Delete Patient</button>`
+                            }
+                        </div>
+                    </div>
+                    
+                    ${depCount > 0 ? `
+                        <div class="dependencies">
+                            <strong>Related Records (must be deleted first):</strong>
+                            ${Object.entries(dependencies).map(([table, count]) => `
+                                <div class="dependency-item">
+                                    <span>${formatTableName(table)}</span>
+                                    <span class="count-badge">${count} record${count > 1 ? 's' : ''}</span>
+                                </div>
+                            `).join('')}
+                        </div>
+                    ` : '<div class="success" style="padding: 10px; text-align: center;">No dependencies - safe to delete</div>'}
+                </div>
+            `;
+        }
+
+        function formatTableName(table) {
+            const names = {
+                'biosync_reports': 'BioSync Reports',
+                'tt_intakes': 'TT Intake Forms',
+                'tt_weekly_plans': 'TT Weekly Plans',
+                'checkin_patients': 'Check-in Records',
+                'patient_notes': 'Patient Notes'
+            };
+            return names[table] || table;
+        }
+
+        async function clearTTEnrollment(patientId) {
+            if (!confirm('Clear TT enrollment data only?')) return;
+            
+            try {
+                const { error } = await supabase
+                    .from('master_patients')
+                    .update({
+                        tt_enrollment_status: null,
+                        tt_program_id: null,
+                        tt_current_week: null,
+                        tt_start_date: null
+                    })
+                    .eq('id', patientId);
+                
+                if (error) throw error;
+                
+                alert('TT enrollment cleared!');
+                loadPatients();
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+
+        async function deletePatient(patientId) {
+            if (!confirm('Delete this patient? This cannot be undone.')) return;
+            
+            try {
+                const { error } = await supabase
+                    .from('master_patients')
+                    .delete()
+                    .eq('id', patientId);
+                
+                if (error) throw error;
+                
+                alert('Patient deleted successfully!');
+                loadPatients();
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+
+        async function deleteWithDependencies(patientId) {
+            if (!confirm('This will delete the patient AND all related records (BioSync reports, TT data, etc.). Continue?')) return;
+            if (!confirm('Are you absolutely sure? This cannot be undone.')) return;
+            
+            try {
+                // Delete in order to respect foreign keys
+                const deletions = [
+                    { table: 'tt_weekly_plans', column: 'patient_id' },
+                    { table: 'tt_intakes', column: 'patient_id' },
+                    { table: 'biosync_reports', column: 'master_patient_id' },
+                    { table: 'checkin_patients', column: 'patient_id' },
+                    { table: 'patient_notes', column: 'patient_id' }
+                ];
+                
+                for (const { table, column } of deletions) {
+                    try {
+                        await supabase.from(table).delete().eq(column, patientId);
+                    } catch (e) {
+                        console.log(`Could not delete from ${table}:`, e.message);
+                    }
+                }
+                
+                // Finally delete the patient
+                const { error } = await supabase
+                    .from('master_patients')
+                    .delete()
+                    .eq('id', patientId);
+                
+                if (error) throw error;
+                
+                alert('Patient and all dependencies deleted successfully!');
+                loadPatients();
+                
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+
+        // Load on page load
+        window.onload = loadPatients;
+    </script>
+</body>
+</html>

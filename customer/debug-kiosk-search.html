@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug Kiosk Search</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            max-width: 600px;
+            margin: 0 auto;
+            background: #f5f5f5;
+        }
+        
+        .debug-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+        }
+        
+        input {
+            width: 100%;
+            padding: 12px;
+            font-size: 1.1rem;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            margin-bottom: 10px;
+        }
+        
+        button {
+            width: 100%;
+            padding: 12px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 1rem;
+        }
+        
+        button:hover {
+            background: #5a5cb8;
+        }
+        
+        #results {
+            margin-top: 20px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .patient-item {
+            padding: 15px;
+            margin-bottom: 10px;
+            background: #f0f0f0;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        
+        .patient-item:hover {
+            background: #e0e0e0;
+        }
+        
+        .status {
+            padding: 10px;
+            margin-top: 10px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+        
+        .status.error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        
+        .status.success {
+            background: #d1fae5;
+            color: #065f46;
+        }
+        
+        .status.info {
+            background: #e0e7ff;
+            color: #3730a3;
+        }
+    </style>
+</head>
+<body>
+    <h1>Debug Kiosk Reserve Search</h1>
+    
+    <div class="debug-card">
+        <h2>Test Supabase Connection</h2>
+        <button onclick="testConnection()">Test Database Connection</button>
+        <div id="connectionStatus"></div>
+    </div>
+    
+    <div class="debug-card">
+        <h2>Search Patients</h2>
+        <input type="text" id="searchInput" placeholder="Enter name (e.g., Silvio)">
+        <button onclick="searchPatients()">
+            <i class="fas fa-search"></i> Search
+        </button>
+        <div id="searchStatus"></div>
+        <div id="results"></div>
+    </div>
+    
+    <div class="debug-card">
+        <h2>Selected Card Info</h2>
+        <div id="cardInfo">No patient selected</div>
+    </div>
+    
+    <script>
+        let supabase;
+        
+        // Initialize Supabase on load
+        window.addEventListener('load', () => {
+            supabase = window.supabase.createClient(
+                'https://atkfcwdmmwayzyixlpum.supabase.co',
+                'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI'
+            );
+            console.log('Supabase initialized:', supabase);
+        });
+        
+        async function testConnection() {
+            const statusDiv = document.getElementById('connectionStatus');
+            statusDiv.className = 'status info';
+            statusDiv.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Testing connection...';
+            
+            try {
+                // Try to count patients in master_patients table
+                const { count, error } = await supabase
+                    .from('master_patients')
+                    .select('*', { count: 'exact', head: true });
+                
+                if (error) throw error;
+                
+                statusDiv.className = 'status success';
+                statusDiv.innerHTML = `✅ Connected! Found ${count} patients in database`;
+            } catch (error) {
+                console.error('Connection error:', error);
+                statusDiv.className = 'status error';
+                statusDiv.innerHTML = `❌ Error: ${error.message}`;
+            }
+        }
+        
+        async function searchPatients() {
+            const searchInput = document.getElementById('searchInput').value.trim();
+            const statusDiv = document.getElementById('searchStatus');
+            const resultsDiv = document.getElementById('results');
+            
+            if (!searchInput) {
+                statusDiv.className = 'status error';
+                statusDiv.innerHTML = 'Please enter a name to search';
+                return;
+            }
+            
+            statusDiv.className = 'status info';
+            statusDiv.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Searching...';
+            resultsDiv.innerHTML = '';
+            
+            try {
+                console.log('Searching for:', searchInput);
+                
+                const { data: patients, error } = await supabase
+                    .from('master_patients')
+                    .select('id, first_name, last_name')
+                    .or(`first_name.ilike.%${searchInput}%,last_name.ilike.%${searchInput}%`)
+                    .order('last_name', { ascending: true })
+                    .limit(10);
+                
+                console.log('Search results:', { patients, error });
+                
+                if (error) throw error;
+                
+                if (!patients || patients.length === 0) {
+                    statusDiv.className = 'status info';
+                    statusDiv.innerHTML = 'No patients found';
+                    return;
+                }
+                
+                statusDiv.className = 'status success';
+                statusDiv.innerHTML = `Found ${patients.length} patient(s)`;
+                
+                // Display results
+                resultsDiv.innerHTML = patients.map(patient => `
+                    <div class="patient-item" onclick="selectPatient('${patient.id}', '${patient.first_name}', '${patient.last_name}')">
+                        <strong>${patient.first_name} ${patient.last_name}</strong>
+                        <div style="font-size: 0.8rem; color: #666; margin-top: 5px;">ID: ${patient.id}</div>
+                    </div>
+                `).join('');
+                
+            } catch (error) {
+                console.error('Search error:', error);
+                statusDiv.className = 'status error';
+                statusDiv.innerHTML = `Error: ${error.message}`;
+            }
+        }
+        
+        async function selectPatient(patientId, firstName, lastName) {
+            const cardInfoDiv = document.getElementById('cardInfo');
+            cardInfoDiv.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Loading card info...';
+            
+            try {
+                console.log('Fetching wallet for patient:', patientId);
+                
+                const { data: walletAccount, error } = await supabase
+                    .from('wallet_accounts')
+                    .select('wallet_number, wallet_status, wallet_pin_hash, created_at')
+                    .eq('patient_id', patientId)
+                    .eq('wallet_status', 'active')
+                    .single();
+                
+                console.log('Wallet result:', { walletAccount, error });
+                
+                if (error || !walletAccount) {
+                    cardInfoDiv.innerHTML = `
+                        <div class="status error">
+                            No active Reserve card found for ${firstName} ${lastName}
+                        </div>
+                    `;
+                    return;
+                }
+                
+                cardInfoDiv.innerHTML = `
+                    <div class="status success">
+                        <strong>${firstName} ${lastName}</strong><br>
+                        Card Number: ${walletAccount.wallet_number}<br>
+                        Status: ${walletAccount.wallet_status}<br>
+                        Has PIN: ${walletAccount.wallet_pin_hash ? 'Yes' : 'No'}<br>
+                        Created: ${new Date(walletAccount.created_at).toLocaleDateString()}
+                    </div>
+                `;
+                
+            } catch (error) {
+                console.error('Error fetching wallet:', error);
+                cardInfoDiv.innerHTML = `
+                    <div class="status error">
+                        Error: ${error.message}
+                    </div>
+                `;
+            }
+        }
+        
+        // Handle Enter key
+        document.getElementById('searchInput').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                searchPatients();
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Checkin Notes Column - Berkeley & Birmingham</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+        }
+        .location-test {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            background-color: #f9f9f9;
+        }
+        .success {
+            color: #4caf50;
+        }
+        .error {
+            color: #f44336;
+        }
+        .warning {
+            color: #ff9800;
+        }
+        button {
+            background: #2196f3;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #1976d2;
+        }
+        .results {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f0f4f8;
+            border-radius: 5px;
+            font-family: monospace;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Test Checkin Notes Column - Berkeley & Birmingham</h1>
+        
+        <button onclick="testNotesColumn()">Test Notes Column in Database</button>
+        <button onclick="testBerkeley()">Test Berkeley Location</button>
+        <button onclick="testBirmingham()">Test Birmingham Location</button>
+        <button onclick="testAllLocations()">Test All Locations</button>
+        
+        <div id="results" class="results"></div>
+        
+        <div class="location-test" id="berkeley-test">
+            <h3>Berkeley Location Test</h3>
+            <div id="berkeley-results">Not tested yet</div>
+        </div>
+        
+        <div class="location-test" id="birmingham-test">
+            <h3>Birmingham Location Test</h3>
+            <div id="birmingham-results">Not tested yet</div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        
+        const resultsDiv = document.getElementById('results');
+        
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const color = type === 'error' ? '#f44336' : type === 'success' ? '#4caf50' : '#333';
+            resultsDiv.innerHTML += `<span style="color: ${color}">[${timestamp}] ${message}</span>\n`;
+            console.log(message);
+        }
+        
+        async function testNotesColumn() {
+            log('🔍 Testing notes column in patient_checkins table...');
+            
+            try {
+                // Try to select the notes column
+                const { data, error } = await supabaseClient
+                    .from('patient_checkins')
+                    .select('id, name, notes')
+                    .limit(1);
+                
+                if (error && error.message.includes('notes')) {
+                    log('❌ ERROR: Notes column is MISSING from patient_checkins table!', 'error');
+                    log('This is why the sync is failing. The database needs to be updated.', 'error');
+                    log('SQL to fix: ALTER TABLE patient_checkins ADD COLUMN notes TEXT;', 'warning');
+                } else if (error) {
+                    log(`❌ Database error: ${error.message}`, 'error');
+                } else {
+                    log('✅ Notes column EXISTS in patient_checkins table', 'success');
+                    log('Database schema is correct', 'success');
+                }
+                
+                // Also test if we can update with notes
+                if (!error) {
+                    const testId = data && data[0] ? data[0].id : null;
+                    if (testId) {
+                        const { error: updateError } = await supabaseClient
+                            .from('patient_checkins')
+                            .update({ notes: 'Test note from schema check' })
+                            .eq('id', testId);
+                        
+                        if (updateError) {
+                            log(`❌ Cannot update notes: ${updateError.message}`, 'error');
+                        } else {
+                            log('✅ Successfully updated notes field', 'success');
+                        }
+                    }
+                }
+            } catch (err) {
+                log(`❌ Test failed: ${err.message}`, 'error');
+            }
+        }
+        
+        async function testLocation(location, resultsId) {
+            const resultsDiv = document.getElementById(resultsId);
+            resultsDiv.innerHTML = '<strong>Testing...</strong>';
+            
+            const today = new Date().toLocaleDateString('en-CA');
+            const results = [];
+            
+            try {
+                // Test 1: Fetch data from server endpoint
+                log(`\n📍 Testing ${location} location...`);
+                const serverResponse = await fetch(`/.netlify/functions/checkin-sync-supabase?date_in=${today}&location=${location}`);
+                const serverData = await serverResponse.json();
+                
+                if (serverData.success) {
+                    results.push(`✅ Server fetch: ${serverData.checkins.length} checkins found`);
+                    
+                    // Check if any have notes field
+                    const withNotes = serverData.checkins.filter(c => c.notes !== undefined);
+                    if (withNotes.length === 0) {
+                        results.push('⚠️ WARNING: Server response does NOT include notes field!');
+                        log(`⚠️ ${location}: Server endpoint not returning notes field`, 'warning');
+                    } else {
+                        results.push(`✅ Notes field included: ${withNotes.length} checkins have notes`);
+                    }
+                } else {
+                    results.push(`❌ Server error: ${serverData.error}`);
+                    log(`❌ ${location}: ${serverData.error}`, 'error');
+                }
+                
+                // Test 2: Direct Supabase query
+                const { data: directData, error: directError } = await supabaseClient
+                    .from('patient_checkins')
+                    .select('*')
+                    .eq('location', location)
+                    .eq('date_in', today);
+                
+                if (directError) {
+                    results.push(`❌ Direct query error: ${directError.message}`);
+                    if (directError.message.includes('notes')) {
+                        results.push('❌ CRITICAL: Notes column missing from database!');
+                    }
+                } else {
+                    results.push(`✅ Direct query: ${directData.length} checkins found`);
+                    
+                    // Test if notes field exists in response
+                    if (directData.length > 0 && directData[0].hasOwnProperty('notes')) {
+                        results.push('✅ Notes column exists in database response');
+                    } else if (directData.length > 0) {
+                        results.push('⚠️ Notes column may not exist in database');
+                    }
+                }
+                
+                // Test 3: Check localStorage
+                const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const localLocationData = localData.filter(c => c.location === location && c.dateIn === today);
+                results.push(`📦 Local storage: ${localLocationData.length} checkins for today`);
+                
+                // Test 4: Try to create a test checkin with notes
+                const testCheckin = {
+                    id: `test-${Date.now()}`,
+                    name: 'Test Patient for Notes',
+                    location: location,
+                    date_in: today,
+                    time_in: new Date().toLocaleTimeString('en-US', { hour12: false }).slice(0, 5),
+                    status: 'waiting',
+                    notes: 'This is a test note to verify notes column'
+                };
+                
+                const { error: insertError } = await supabaseClient
+                    .from('patient_checkins')
+                    .insert(testCheckin);
+                
+                if (insertError) {
+                    if (insertError.message.includes('notes')) {
+                        results.push('❌ CONFIRMED: Notes column is MISSING!');
+                        log(`❌ ${location}: Cannot insert notes - column missing!`, 'error');
+                    } else {
+                        results.push(`❌ Insert test failed: ${insertError.message}`);
+                    }
+                } else {
+                    results.push('✅ Successfully created test checkin with notes');
+                    
+                    // Clean up test data
+                    await supabaseClient
+                        .from('patient_checkins')
+                        .delete()
+                        .eq('id', testCheckin.id);
+                }
+                
+            } catch (err) {
+                results.push(`❌ Test error: ${err.message}`);
+                log(`❌ ${location} test failed: ${err.message}`, 'error');
+            }
+            
+            // Update results display
+            resultsDiv.innerHTML = results.map(r => {
+                const className = r.includes('❌') ? 'error' : r.includes('⚠️') ? 'warning' : 'success';
+                return `<div class="${className}">${r}</div>`;
+            }).join('');
+        }
+        
+        function testBerkeley() {
+            testLocation('Berkley', 'berkeley-results'); // Note the spelling
+        }
+        
+        function testBirmingham() {
+            testLocation('Birmingham', 'birmingham-results');
+        }
+        
+        async function testAllLocations() {
+            await testNotesColumn();
+            await testBerkeley();
+            await testBirmingham();
+            log('\n✅ All tests completed', 'success');
+        }
+    </script>
+</body>
+</html>

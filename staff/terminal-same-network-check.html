@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Terminal Network Check</title>
+    <script src="/customer/cafe-kiosk-config.js"></script>
+    <script src="https://js.stripe.com/v3/"></script>
+    <script src="https://js.stripe.com/terminal/v1/"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 600px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .check {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        button {
+            width: 100%;
+            padding: 15px;
+            font-size: 18px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        .log {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            margin: 20px 0;
+        }
+        code {
+            background: #e9ecef;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Terminal Same Network Check</h1>
+        
+        <div class="warning">
+            <strong>Critical Network Requirements:</strong>
+            <ul>
+                <li>iPad and Reader must be on the SAME subnet (e.g., both 192.168.1.x)</li>
+                <li>No AP isolation (devices must see each other)</li>
+                <li>No VPN or proxy active</li>
+            </ul>
+        </div>
+
+        <div class="check">
+            <h3>📱 iPad Network Info</h3>
+            <p>On iPad: Settings → Wi-Fi → (i) next to your network</p>
+            <p><strong>Your iPad IP:</strong> <span id="ipadIP">(check manually)</span></p>
+            <p><strong>Router:</strong> <span id="routerIP">(check manually)</span></p>
+        </div>
+
+        <div class="check">
+            <h3>🖥️ WisePOS E Network Info</h3>
+            <p>On Reader: Swipe right → Settings → PIN 07139 → WiFi Settings</p>
+            <p><strong>Reader IP:</strong> Should be similar to iPad (e.g., 192.168.1.x)</p>
+            <p><strong>Status:</strong> Should show "Connected"</p>
+        </div>
+
+        <button onclick="runDetailedCheck()">Run Detailed Connection Check</button>
+        <button onclick="testSimulatedReader()">Test with Simulated Reader</button>
+        <button onclick="checkReaderAPI()">Check Reader via API</button>
+
+        <div id="results"></div>
+        <div id="log" class="log"></div>
+    </div>
+
+    <script>
+        function log(msg, type = 'info') {
+            const logDiv = document.getElementById('log');
+            const time = new Date().toLocaleTimeString();
+            const color = type === 'error' ? 'red' : type === 'success' ? 'green' : 'black';
+            logDiv.innerHTML += `<div style="color: ${color}">[${time}] ${msg}</div>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(msg);
+        }
+
+        function showResult(message, type = 'info') {
+            const results = document.getElementById('results');
+            const className = type === 'error' ? 'error' : type === 'success' ? 'success' : 'warning';
+            results.innerHTML = `<div class="${className}">${message}</div>`;
+        }
+
+        async function runDetailedCheck() {
+            log('Starting detailed connection check...');
+            
+            try {
+                // Initialize terminal with detailed logging
+                log('Creating terminal instance...');
+                const terminal = StripeTerminal.create({
+                    onFetchConnectionToken: async () => {
+                        log('Fetching connection token...');
+                        const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ location: 'Birmingham' })
+                        });
+                        const data = await response.json();
+                        log('Connection token received');
+                        return data.secret;
+                    },
+                    onUnexpectedReaderDisconnect: () => {
+                        log('Reader disconnected unexpectedly', 'error');
+                    },
+                    onConnectionStatusChange: (event) => {
+                        log(`Connection status: ${event.status}`);
+                    }
+                });
+
+                log('Terminal created, discovering readers...');
+                
+                // Try discovery with timeout
+                const discoverPromise = terminal.discoverReaders({ 
+                    simulated: false,
+                    location: 'tml_Ec1ew5JmBCOox5' // Birmingham location ID
+                });
+                
+                const timeoutPromise = new Promise((_, reject) => 
+                    setTimeout(() => reject(new Error('Discovery timeout after 30 seconds')), 30000)
+                );
+                
+                const result = await Promise.race([discoverPromise, timeoutPromise]);
+                
+                if (result.error) {
+                    log(`Discovery error: ${JSON.stringify(result.error)}`, 'error');
+                    showResult(`Discovery failed: ${result.error.message}`, 'error');
+                    
+                    // Try without location filter
+                    log('Trying discovery without location filter...');
+                    const allResult = await terminal.discoverReaders({ simulated: false });
+                    
+                    if (allResult.discoveredReaders && allResult.discoveredReaders.length > 0) {
+                        log(`Found ${allResult.discoveredReaders.length} readers without location filter`, 'warning');
+                        allResult.discoveredReaders.forEach(r => {
+                            log(`Reader: ${r.label || r.id} at location ${r.location || 'unknown'}`);
+                        });
+                        showResult('Found readers but they may be assigned to wrong location', 'warning');
+                    } else {
+                        showResult('No readers found on network. Check network isolation settings.', 'error');
+                    }
+                    return;
+                }
+                
+                log(`Found ${result.discoveredReaders.length} readers`, 'success');
+                
+                if (result.discoveredReaders.length === 0) {
+                    showResult('No readers discovered. Network isolation may be enabled.', 'error');
+                    return;
+                }
+                
+                const reader = result.discoveredReaders[0];
+                log(`Attempting to connect to: ${reader.label || reader.id}`);
+                
+                const connectResult = await terminal.connectReader(reader);
+                
+                if (connectResult.error) {
+                    log(`Connect error: ${JSON.stringify(connectResult.error)}`, 'error');
+                    
+                    if (connectResult.error.code === 'reader_busy') {
+                        showResult('Reader is busy - connected to another device. Power cycle the reader.', 'error');
+                    } else {
+                        showResult(`Connection failed: ${connectResult.error.message}`, 'error');
+                    }
+                } else {
+                    log('Successfully connected!', 'success');
+                    showResult('✅ Successfully connected to reader!', 'success');
+                    
+                    // Disconnect after test
+                    await terminal.disconnectReader();
+                }
+                
+            } catch (error) {
+                log(`Unexpected error: ${error.message}`, 'error');
+                showResult(`Error: ${error.message}`, 'error');
+            }
+        }
+
+        async function testSimulatedReader() {
+            log('Testing with simulated reader...');
+            
+            try {
+                const terminal = StripeTerminal.create({
+                    onFetchConnectionToken: async () => {
+                        const response = await fetch('/.netlify/functions/stripe-terminal-connection-token', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ location: 'Birmingham' })
+                        });
+                        const data = await response.json();
+                        return data.secret;
+                    }
+                });
+
+                const result = await terminal.discoverReaders({ simulated: true });
+                
+                if (result.discoveredReaders.length > 0) {
+                    log('Simulated reader found, connecting...', 'success');
+                    const connectResult = await terminal.connectReader(result.discoveredReaders[0]);
+                    
+                    if (connectResult.reader) {
+                        showResult('✅ Simulated reader works! This confirms SDK is working.', 'success');
+                        await terminal.disconnectReader();
+                    }
+                } else {
+                    showResult('No simulated readers available', 'error');
+                }
+                
+            } catch (error) {
+                log(`Simulated reader error: ${error.message}`, 'error');
+            }
+        }
+
+        async function checkReaderAPI() {
+            log('Checking reader status via API...');
+            
+            try {
+                const response = await fetch('/.netlify/functions/list-terminal-readers');
+                const data = await response.json();
+                
+                if (data.success && data.readers) {
+                    log(`Found ${data.readers.length} readers in Stripe account`);
+                    
+                    let html = '<div class="warning"><strong>Readers in your Stripe account:</strong><br>';
+                    data.readers.forEach(r => {
+                        const isOnline = r.status === 'online';
+                        html += `${isOnline ? '✅' : '❌'} ${r.label || r.id} - ${r.status} at ${r.location}<br>`;
+                        
+                        if (r.id === 'tmr_F30VsAb6Kyfigo') {
+                            log(`Your BBPOS WisePOS E is ${r.status}`, isOnline ? 'success' : 'error');
+                        }
+                    });
+                    html += '</div>';
+                    
+                    document.getElementById('results').innerHTML += html;
+                }
+            } catch (error) {
+                log(`API check error: ${error.message}`, 'error');
+            }
+        }
+
+        // Check network info
+        window.onload = () => {
+            log('Terminal network check ready');
+            
+            // Try to get some network info
+            if (window.RTCPeerConnection) {
+                const pc = new RTCPeerConnection({iceServers: []});
+                pc.createDataChannel('');
+                pc.createOffer().then(offer => pc.setLocalDescription(offer));
+                pc.onicecandidate = (ice) => {
+                    if (!ice || !ice.candidate || !ice.candidate.candidate) return;
+                    const myIP = /([0-9]{1,3}(\.[0-9]{1,3}){3})/.exec(ice.candidate.candidate);
+                    if (myIP && myIP[1]) {
+                        document.getElementById('ipadIP').textContent = myIP[1];
+                        log(`iPad IP detected: ${myIP[1]}`);
+                    }
+                    pc.onicecandidate = null;
+                };
+            }
+        };
+    </script>
+</body>
+</html>

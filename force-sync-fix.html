@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Force Sync Fix - Be Well</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 20px;
+            background-color: #f5f7fa;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1a5963;
+        }
+        .btn {
+            padding: 15px 30px;
+            margin: 10px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 18px;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+        .btn-primary {
+            background: #1a5963;
+            color: white;
+        }
+        .btn-danger {
+            background: #dc2626;
+            color: white;
+        }
+        .btn-success {
+            background: #10b981;
+            color: white;
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        .alert {
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 6px;
+            font-size: 16px;
+        }
+        .alert-danger {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+        .alert-warning {
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #fde68a;
+        }
+        .alert-success {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #a7f3d0;
+        }
+        pre {
+            background: #1f2937;
+            color: #f9fafb;
+            padding: 15px;
+            border-radius: 6px;
+            overflow-x: auto;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .step {
+            background: #f3f4f6;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            border-left: 4px solid #1a5963;
+        }
+        .computer-section {
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        .computer-1 {
+            border-color: #3b82f6;
+            background: #eff6ff;
+        }
+        .computer-2 {
+            border-color: #10b981;
+            background: #f0fdf4;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 Force Sync Fix - Critical Sync Issue</h1>
+        
+        <div class="alert alert-danger">
+            <strong>Problem:</strong> You checked in Steven Ricci and David King on your computer, but Gabby still sees them as needing to be checked out. This indicates a serious sync failure.
+        </div>
+
+        <h2>Choose Which Computer Has the Correct Data:</h2>
+        
+        <div class="computer-section computer-1">
+            <h3>🖥️ Option 1: Your Computer is Correct</h3>
+            <p>Steven Ricci and David King are checked IN (active status)</p>
+            <button class="btn btn-primary" onclick="syncFromThisComputer()">
+                Use THIS Computer's Data
+            </button>
+            <p><small>Run this on YOUR computer</small></p>
+        </div>
+        
+        <div class="computer-section computer-2">
+            <h3>💻 Option 2: Gabby's Computer is Correct</h3>
+            <p>Steven Ricci and David King need to be checked OUT</p>
+            <button class="btn btn-success" onclick="syncFromGabbysComputer()">
+                Use GABBY's Computer Data
+            </button>
+            <p><small>Run this on GABBY's computer</small></p>
+        </div>
+
+        <hr style="margin: 40px 0;">
+
+        <h2>Nuclear Option - Complete Reset:</h2>
+        <button class="btn btn-danger" onclick="pullFromCloudOnly()">
+            🔄 Force Pull Everything from Cloud
+        </button>
+        <p>This will discard all local changes and use only what's in the cloud database</p>
+
+        <div id="results"></div>
+        
+        <h3>Debug Log:</h3>
+        <pre id="debugLog"></pre>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://atkfcwdmmwayzyixlpum.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0a2Zjd2RtbXdheXp5aXhscHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTE2NTIzODYsImV4cCI6MjA2NzIyODM4Nn0.VkFA1SIOLgddP-P_KjFdvDyiNdUSgYfbcP5UvOardKI';
+        
+        const LOCATION = new URLSearchParams(window.location.search).get('location') || 'Birmingham';
+        
+        function log(message, data = null) {
+            const debugLog = document.getElementById('debugLog');
+            const timestamp = new Date().toLocaleTimeString();
+            let entry = `[${timestamp}] ${message}`;
+            if (data) {
+                entry += '\n' + JSON.stringify(data, null, 2);
+            }
+            debugLog.textContent += entry + '\n\n';
+            console.log(message, data);
+        }
+
+        async function syncFromThisComputer() {
+            if (!confirm('This will push YOUR computer\'s data to the cloud and force Gabby\'s computer to use it. Continue?')) return;
+            
+            const output = document.getElementById('results');
+            output.innerHTML = '<div class="alert alert-warning">Syncing from this computer...</div>';
+            
+            try {
+                // Get local data
+                const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const today = new Date().toLocaleDateString('en-CA');
+                const todayData = localData.filter(p => p.dateIn === today);
+                
+                log(`Found ${todayData.length} patients to sync`);
+                
+                // Delete all today's data from cloud first
+                const deleteResponse = await fetch(
+                    `${SUPABASE_URL}/rest/v1/patient_checkins?date_in=eq.${today}&location=eq.${LOCATION}`,
+                    {
+                        method: 'DELETE',
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                        }
+                    }
+                );
+                
+                log('Deleted existing cloud data', deleteResponse.ok);
+                
+                // Push all local data to cloud
+                let successCount = 0;
+                for (const patient of todayData) {
+                    try {
+                        const dbData = {
+                            id: patient.id,
+                            name: patient.name,
+                            phone: patient.phone,
+                            first_visit: patient.firstVisit || 'NO',
+                            status: patient.status,
+                            reason: patient.reason,
+                            sub_reason: patient.subReason || '',
+                            date_in: patient.dateIn,
+                            time_in: patient.timeIn,
+                            location: patient.location || LOCATION,
+                            comment: patient.comment || '',
+                            source: patient.source || 'Unknown',
+                            ack_time: patient.ackTime || null,
+                            ack_by: patient.ackBy || null,
+                            out_time: patient.outTime || null,
+                            out_by: patient.outBy || null,
+                            timestamp: patient.timestamp || new Date().toISOString()
+                        };
+                        
+                        const response = await fetch(`${SUPABASE_URL}/rest/v1/patient_checkins`, {
+                            method: 'POST',
+                            headers: {
+                                'apikey': SUPABASE_ANON_KEY,
+                                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                                'Content-Type': 'application/json',
+                                'Prefer': 'return=minimal'
+                            },
+                            body: JSON.stringify(dbData)
+                        });
+                        
+                        if (response.ok) {
+                            successCount++;
+                            log(`✅ Synced ${patient.name}`);
+                        } else {
+                            const error = await response.text();
+                            log(`❌ Failed to sync ${patient.name}:`, error);
+                        }
+                    } catch (error) {
+                        log(`❌ Error syncing ${patient.name}:`, error.message);
+                    }
+                }
+                
+                // Force broadcast to any open tabs
+                const bc = new BroadcastChannel('checkin_sync');
+                bc.postMessage({
+                    type: 'FORCE_RELOAD',
+                    message: 'Complete data sync from primary computer',
+                    timestamp: Date.now()
+                });
+                
+                // Set a flag for other computers to pull from cloud
+                localStorage.setItem('FORCE_CLOUD_PULL', Date.now().toString());
+                
+                output.innerHTML = `
+                    <div class="alert alert-success">
+                        <h3>✅ Sync Complete!</h3>
+                        <p>Successfully synced ${successCount} out of ${todayData.length} patients to cloud.</p>
+                        <hr>
+                        <h4>Next Steps:</h4>
+                        <ol>
+                            <li>Have Gabby go to: <strong>bewelllifestylecenters.com/force-sync-fix.html</strong></li>
+                            <li>Have her click the "Force Pull Everything from Cloud" button</li>
+                            <li>Both computers should then show the same data</li>
+                        </ol>
+                    </div>
+                `;
+                
+            } catch (error) {
+                output.innerHTML = `<div class="alert alert-danger">Error: ${error.message}</div>`;
+                log('Sync error:', error);
+            }
+        }
+
+        async function syncFromGabbysComputer() {
+            alert('Please run this function on Gabby\'s computer instead.');
+        }
+
+        async function pullFromCloudOnly() {
+            if (!confirm('This will REPLACE all local data with cloud data. Any unsaved changes will be lost. Continue?')) return;
+            
+            const output = document.getElementById('results');
+            output.innerHTML = '<div class="alert alert-warning">Pulling all data from cloud...</div>';
+            
+            try {
+                const today = new Date().toLocaleDateString('en-CA');
+                
+                // Get all data from cloud
+                const response = await fetch(
+                    `${SUPABASE_URL}/rest/v1/patient_checkins?date_in=eq.${today}&order=time_in.asc`,
+                    {
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                        }
+                    }
+                );
+                
+                if (!response.ok) {
+                    throw new Error('Failed to fetch cloud data');
+                }
+                
+                const cloudData = await response.json();
+                log(`Found ${cloudData.length} patients in cloud`);
+                
+                // Convert to local format
+                const localFormat = cloudData.map(p => ({
+                    id: p.id,
+                    name: p.name,
+                    phone: p.phone,
+                    firstVisit: p.first_visit === 'YES' ? 'YES' : 'NO',
+                    reason: p.reason,
+                    subReason: p.sub_reason || '',
+                    dateIn: p.date_in,
+                    timeIn: p.time_in,
+                    source: p.source,
+                    location: p.location,
+                    ackTime: p.ack_time || '',
+                    ackBy: p.ack_by || '',
+                    acknowledgedAt: p.ack_time ? new Date().toISOString() : '',
+                    acknowledgedBy: p.ack_by || '',
+                    outTime: p.out_time || '',
+                    outBy: p.out_by || '',
+                    comment: p.comment || '',
+                    status: p.status,
+                    timestamp: p.timestamp || p.created_at
+                }));
+                
+                // Get existing local data for other days
+                const existingData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+                const otherDays = existingData.filter(p => p.dateIn !== today);
+                
+                // Combine and save
+                const newData = [...otherDays, ...localFormat];
+                localStorage.setItem('allCheckins', JSON.stringify(newData));
+                
+                // Clear the force pull flag
+                localStorage.removeItem('FORCE_CLOUD_PULL');
+                
+                // Broadcast update
+                const bc = new BroadcastChannel('checkin_sync');
+                bc.postMessage({
+                    type: 'CLOUD_PULL_COMPLETE',
+                    timestamp: Date.now()
+                });
+                
+                output.innerHTML = `
+                    <div class="alert alert-success">
+                        <h3>✅ Cloud Pull Complete!</h3>
+                        <p>Successfully pulled ${localFormat.length} patients from cloud.</p>
+                        <p><strong>The page will refresh in 3 seconds...</strong></p>
+                    </div>
+                `;
+                
+                // Show patient status summary
+                const statusCounts = {
+                    waiting: localFormat.filter(p => p.status === 'waiting').length,
+                    active: localFormat.filter(p => p.status === 'active').length,
+                    completed: localFormat.filter(p => p.status === 'completed').length
+                };
+                
+                output.innerHTML += `
+                    <div class="step">
+                        <h4>Current Status Summary:</h4>
+                        <p>Waiting: ${statusCounts.waiting}</p>
+                        <p>Active (Checked In): ${statusCounts.active}</p>
+                        <p>Completed: ${statusCounts.completed}</p>
+                    </div>
+                `;
+                
+                // Refresh page after 3 seconds
+                setTimeout(() => {
+                    window.location.href = '/front-desk-dashboard.html?location=' + LOCATION;
+                }, 3000);
+                
+            } catch (error) {
+                output.innerHTML = `<div class="alert alert-danger">Error: ${error.message}</div>`;
+                log('Pull error:', error);
+            }
+        }
+
+        // Check for specific patients
+        async function checkSpecificPatients() {
+            const names = ['Steven Ricci', 'David King'];
+            const localData = JSON.parse(localStorage.getItem('allCheckins') || '[]');
+            const today = new Date().toLocaleDateString('en-CA');
+            
+            log('Checking specific patients:');
+            names.forEach(name => {
+                const patient = localData.find(p => 
+                    p.name.toLowerCase().includes(name.toLowerCase()) && 
+                    p.dateIn === today
+                );
+                if (patient) {
+                    log(`${name}:`, {
+                        status: patient.status,
+                        ackTime: patient.ackTime,
+                        ackBy: patient.ackBy
+                    });
+                } else {
+                    log(`${name}: NOT FOUND`);
+                }
+            });
+        }
+
+        // Auto-check on load
+        window.addEventListener('DOMContentLoaded', () => {
+            log('Force Sync Fix loaded');
+            log('Location:', LOCATION);
+            checkSpecificPatients();
+        });
+    </script>
+</body>
+</html>
